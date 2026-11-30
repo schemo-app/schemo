@@ -70,8 +70,8 @@ github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
 github.com/rivo/uniseg v0.4.7 h1:WUdvkW8uEhrYfLC4ZzdpI2ztxP1I582+49Oc5Mq64VQ=
 github.com/rivo/uniseg v0.4.7/go.mod h1:FN3SvrM+Zdj16jyLfmOkMNblXMcoc8DfTHruCPUcx88=
-github.com/schemo-app/proto v0.8.0 h1:jYCMmEOhtn3W7OiQOusiRpBNeLE8cw4SXauphq1LLrI=
-github.com/schemo-app/proto v0.8.0/go.mod h1:UqxczpcKJJC/Do3NrpSQ1bpzy7ArFj+GCQ00vdQfrSI=
+github.com/schemo-app/proto v0.9.0 h1:V/NxIiRFq9H5tT5DQczAiAWa9QpFyiX1Sb5fQAGGUDc=
+github.com/schemo-app/proto v0.9.0/go.mod h1:UqxczpcKJJC/Do3NrpSQ1bpzy7ArFj+GCQ00vdQfrSI=
 github.com/segmentio/asm v1.2.1 h1:DTNbBqs57ioxAD4PrArqftgypG4/qNpXoJx8TVXxPR0=
 github.com/segmentio/asm v1.2.1/go.mod h1:BqMnlJP91P8d+4ibuonYZw9mfnzI9HfxselHZr5aAcs=
 github.com/segmentio/encoding v0.5.4 h1:OW1VRern8Nw6ITAtwSZ7Idrl3MXCFwXHPgqESYfvNt0=
