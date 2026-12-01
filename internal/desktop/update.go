@@ -37,7 +37,7 @@ type UpdateStatus struct {
 	Development bool     `json:"development,omitempty"`
 }
 
-// Updates manages release checks, background downloads, and installation for the desktop windows.
+// Updates checks for releases, downloads them in the background and installs them.
 type Updates struct {
 	releases Releases
 	store    *db.Store

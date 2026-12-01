@@ -1,69 +1,67 @@
 package workspace
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
-	"schemo/internal/domain"
+	"fmt"
 	"strings"
 	"testing"
+
+	"schemo/internal/db"
+	"schemo/internal/db/dbtest"
+	"schemo/internal/domain"
+	"schemo/internal/platform"
 )
 
-// fakeIndex is every area at once, so that a test can fill the one it is about and leave the rest
-// empty. Failures are per area for the same reason.
-type fakeIndex struct {
-	requests     []domain.SearchHit
-	collections  []domain.SearchHit
-	environments []domain.SearchHit
-	history      []domain.SearchHit
-	fail         domain.SearchKind
-	asked        []string
+// searchFixture is a real store with the personal workspace as the window's, filled per test.
+type searchFixture struct {
+	t           *testing.T
+	store       *db.Store
+	collections *Collections
 }
 
-func (f *fakeIndex) note(workspaceID string, kind domain.SearchKind) error {
-	f.asked = append(f.asked, workspaceID)
-	if f.fail == kind {
-		return errors.New("the index is down")
+func newSearchFixture(t *testing.T) searchFixture {
+	store := dbtest.New(t)
+	return searchFixture{t: t, store: store,
+		collections: NewCollections(store, domain.WorkspaceScope(ws), platform.NewIDGen())}
+}
+
+func (f searchFixture) collection(name string) string {
+	f.t.Helper()
+	created, err := f.collections.CreateCollection(f.t.Context(), name, "", "")
+	if err != nil {
+		f.t.Fatal(err)
 	}
-	return nil
+	return created.ID
 }
 
-func (f *fakeIndex) FindRequests(
-	_ context.Context,
-	workspaceID string,
-) ([]domain.SearchHit, error) {
-	return f.requests, f.note(workspaceID, domain.SearchRequest)
+func (f searchFixture) request(collectionID, url string) {
+	f.t.Helper()
+	if _, err := f.collections.CreateNode(f.t.Context(),
+		RequestDraft{CollectionID: collectionID, Name: url, URL: url}); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
-func (f *fakeIndex) FindCollections(
-	_ context.Context,
-	workspaceID string,
-) ([]domain.SearchHit, error) {
-	return f.collections, f.note(workspaceID, domain.SearchCollection)
+func (f searchFixture) record(workspace, id, url string, at int64) {
+	f.t.Helper()
+	if err := f.store.SaveRecord(f.t.Context(), workspace, domain.Record{RecordSummary: domain.RecordSummary{
+		ID: id, Source: domain.SourceManual, Method: "GET", URL: url, StartedAt: at,
+	}}); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
-func (f *fakeIndex) FindEnvironments(
-	_ context.Context,
-	workspaceID string,
-) ([]domain.SearchHit, error) {
-	return f.environments, f.note(workspaceID, domain.SearchEnvironment)
-}
-
-func (f *fakeIndex) FindHistory(_ context.Context, workspaceID string) ([]domain.SearchHit, error) {
-	return f.history, f.note(workspaceID, domain.SearchHistory)
+func (f searchFixture) find(in Query) domain.SearchResult {
+	f.t.Helper()
+	result, err := NewSearch(f.store, domain.WorkspaceScope(ws)).Find(f.t.Context(), in)
+	if err != nil {
+		f.t.Fatalf("querying: %v", err)
+	}
+	return result
 }
 
 // narrowed is an area chosen: the query takes a pointer, and no area at all is nil.
 func narrowed(kind domain.SearchKind) *domain.SearchKind { return &kind }
-
-func search(t *testing.T, index Index, in Query) domain.SearchResult {
-	t.Helper()
-	result, err := NewSearch(index, domain.WorkspaceScope(domain.WorkspacePersonalID)).Find(context.Background(), in)
-	if err != nil {
-		t.Fatalf("querying: %v", err)
-	}
-	return result
-}
 
 // group pulls the one group a test is asking about out of the answer.
 func group(t *testing.T, result domain.SearchResult, kind domain.SearchKind) domain.SearchGroup {
@@ -80,11 +78,11 @@ func group(t *testing.T, result domain.SearchResult, kind domain.SearchKind) dom
 // An area that found nothing is absent rather than empty: a heading over no rows is a heading the
 // window would have to know to skip.
 func TestQueryLeavesOutTheAreasThatFoundNothing(t *testing.T) {
-	result := search(t, &fakeIndex{
-		collections: []domain.SearchHit{{Kind: domain.SearchCollection, ID: "c1", Title: "Users"}},
-		requests:    []domain.SearchHit{{Kind: domain.SearchRequest, ID: "r1", Title: "/orders"}},
-	}, Query{Text: "user"})
+	f := newSearchFixture(t)
+	f.collection("Users")
+	f.request(f.collection("Shop"), "/orders")
 
+	result := f.find(Query{Text: "user"})
 	if len(result.Groups) != 1 {
 		t.Fatalf("groups = %+v, want the collection alone", result.Groups)
 	}
@@ -96,14 +94,12 @@ func TestQueryLeavesOutTheAreasThatFoundNothing(t *testing.T) {
 // The heading counts what was found, not what is drawn: "Requests · 8" over five rows is what the
 // heading says, and a group cut to five must still say eight.
 func TestQueryCountsEverythingItFound(t *testing.T) {
-	hits := []domain.SearchHit{}
-	for _, name := range []string{"user 1", "user 2", "user 3", "user 4", "user 5", "user 6",
-		"user 7"} {
-		hits = append(hits, domain.SearchHit{Kind: domain.SearchCollection, ID: name, Title: name})
+	f := newSearchFixture(t)
+	for i := range 7 {
+		f.collection(fmt.Sprintf("user %d", i+1))
 	}
 
-	found := group(t, search(t, &fakeIndex{collections: hits}, Query{Text: "user"}),
-		domain.SearchCollection)
+	found := group(t, f.find(Query{Text: "user"}), domain.SearchCollection)
 	if found.Total != 7 {
 		t.Fatalf("total = %d, want 7", found.Total)
 	}
@@ -115,39 +111,30 @@ func TestQueryCountsEverythingItFound(t *testing.T) {
 // A chosen area is a list the user asked for, and it gets the room every area at once does not
 // have.
 func TestQueryWidensTheAreaThatWasChosen(t *testing.T) {
-	hits := []domain.SearchHit{}
-	for i := range perGroupOne + 3 {
-		hits = append(hits,
-			domain.SearchHit{Kind: domain.SearchCollection, ID: string(rune('a' + i)),
-				Title: "Users"})
+	f := newSearchFixture(t)
+	for range perGroupOne + 3 {
+		f.collection("Users")
 	}
-	index := &fakeIndex{collections: hits}
+	f.request(f.collection("Shop"), "/users")
 
-	narrow := group(t, search(t, index, Query{Text: "user", Kind: narrowed(domain.SearchCollection)}),
-		domain.SearchCollection)
-	if len(narrow.Hits) != perGroupOne {
+	result := f.find(Query{Text: "user", Kind: narrowed(domain.SearchCollection)})
+	if len(result.Groups) != 1 {
+		t.Fatalf("groups = %+v, want the chosen area alone", result.Groups)
+	}
+	if narrow := group(t, result, domain.SearchCollection); len(narrow.Hits) != perGroupOne {
 		t.Fatalf("drawn = %d, want %d", len(narrow.Hits), perGroupOne)
-	}
-
-	// Only the area that was asked for is read at all.
-	if len(index.asked) != 1 {
-		t.Fatalf("areas read = %d, want 1", len(index.asked))
 	}
 }
 
 // An empty field is not "everything". It is the palette offering what the user was doing last, and
 // only the history has an answer to that — every other area would answer with its whole contents.
 func TestQueryAnswersAnEmptyFieldWithHistoryAlone(t *testing.T) {
-	index := &fakeIndex{
-		collections: []domain.SearchHit{{Kind: domain.SearchCollection, ID: "c1", Title: "Users"}},
-		requests:    []domain.SearchHit{{Kind: domain.SearchRequest, ID: "r1", Title: "/users"}},
-		history: []domain.SearchHit{
-			{Kind: domain.SearchHistory, ID: "h2", Title: "/articles", At: 200},
-			{Kind: domain.SearchHistory, ID: "h1", Title: "/users", At: 100},
-		},
-	}
+	f := newSearchFixture(t)
+	f.request(f.collection("Users"), "/users")
+	f.record(ws, "h1", "/users", 100)
+	f.record(ws, "h2", "/articles", 200)
 
-	result := search(t, index, Query{})
+	result := f.find(Query{})
 	if len(result.Groups) != 1 || result.Groups[0].Kind != domain.SearchHistory {
 		t.Fatalf("groups = %+v, want the history alone", result.Groups)
 	}
@@ -159,14 +146,11 @@ func TestQueryAnswersAnEmptyFieldWithHistoryAlone(t *testing.T) {
 // An empty field over one area is a different question from an empty field over all of them: the
 // chip says "show me these", and there is nothing to narrow by yet.
 func TestQueryAnswersAnEmptyFieldInTheAreaThatWasChosen(t *testing.T) {
-	index := &fakeIndex{
-		collections: []domain.SearchHit{
-			{Kind: domain.SearchCollection, ID: "c1", Title: "Users"},
-			{Kind: domain.SearchCollection, ID: "c2", Title: "Orders"},
-		},
-	}
-	result := search(t, index, Query{Kind: narrowed(domain.SearchCollection)})
+	f := newSearchFixture(t)
+	f.collection("Users")
+	f.collection("Orders")
 
+	result := f.find(Query{Kind: narrowed(domain.SearchCollection)})
 	if got := group(t, result, domain.SearchCollection).Total; got != 2 {
 		t.Fatalf("total = %d, want every collection of the area", got)
 	}
@@ -175,27 +159,29 @@ func TestQueryAnswersAnEmptyFieldInTheAreaThatWasChosen(t *testing.T) {
 // The workspace is resolved once and every area is asked in it: an area resolving it again could
 // answer about a workspace the window has already left.
 func TestQuerySearchesTheWorkspaceTheWindowIsIn(t *testing.T) {
-	index := &fakeIndex{history: []domain.SearchHit{
-		{Kind: domain.SearchHistory, ID: "h1", Title: "/users"},
-	}}
-	if _, err := NewSearch(index,
-		domain.WorkspaceScope("team-1")).Find(context.Background(), Query{}); err != nil {
+	f := newSearchFixture(t)
+	team := addWorkspace(t, f.store, "team-1")
+	f.record(ws, "personal-call", "/users", 100)
+	f.record(team, "team-call", "/users", 100)
+
+	result, err := NewSearch(f.store, domain.WorkspaceScope(team)).Find(t.Context(), Query{})
+	if err != nil {
 		t.Fatalf("querying: %v", err)
 	}
-
-	for _, asked := range index.asked {
-		if asked != "team-1" {
-			t.Fatalf("asked in %q, want team-1", asked)
-		}
+	hits := group(t, result, domain.SearchHistory).Hits
+	if len(hits) != 1 || hits[0].ID != "team-call" {
+		t.Fatalf("history = %+v, want the team's call alone", hits)
 	}
 }
 
 // An area that fails fails the whole answer: half a palette drawn from a database that is not
 // answering is worse than the window saying so.
 func TestQueryFailsWhenAnAreaDoes(t *testing.T) {
-	_, err := NewSearch(&fakeIndex{fail: domain.SearchHistory}, domain.WorkspaceScope(domain.WorkspacePersonalID)).
-		Find(context.Background(), Query{Text: "Users"})
-	if err == nil {
+	f := newSearchFixture(t)
+	if err := f.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewSearch(f.store, domain.WorkspaceScope(ws)).Find(t.Context(), Query{Text: "Users"}); err == nil {
 		t.Fatal("want a failure")
 	}
 }

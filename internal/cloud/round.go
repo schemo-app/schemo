@@ -339,31 +339,49 @@ func (s *Sync) createWaiting(
 			}
 		}
 
-		remoteID := workspace.RemoteID
-		if remoteID == "" {
-			remoteID = s.ids()
-			if err := s.store.MarkLinkPending(ctx, workspace.ID, remoteID, mine); err != nil {
-				return made, refused, err
-			}
-			made = true
-		}
-
-		created, err := s.server.Create(ctx, caller, orgID, remoteID,
-			workspace.Name, workspace.Color, workspace.Kind)
+		did, failed, err := s.createRemote(ctx, caller, orgID, workspace, mine)
+		made = made || did
 		if err != nil {
-			s.recordFailure(workspace, err)
-			if refused == nil {
-				refused = err
-			}
-			continue
-		}
-		if err := s.store.Link(ctx, workspace.ID, created, mine); err != nil {
 			return made, refused, err
 		}
-		s.noteSeen(created.ID)
-		made = true
+		if failed != nil {
+			s.recordFailure(workspace, failed)
+			if refused == nil {
+				refused = failed
+			}
+		}
 	}
 	return made, refused, nil
+}
+
+// createRemote makes the account's copy of a local workspace. The remote id is kept before asking, so
+// a retry after a lost answer creates nothing twice. `refused` is the server's answer, `err` a local
+// failure, and `changed` whether anything was written here.
+func (s *Sync) createRemote(
+	ctx context.Context,
+	caller domain.Caller,
+	orgID string,
+	workspace domain.SyncWorkspace,
+	mine string,
+) (changed bool, refused, err error) {
+	remoteID := workspace.RemoteID
+	if remoteID == "" {
+		remoteID = s.ids()
+		if err := s.store.MarkLinkPending(ctx, workspace.ID, remoteID, mine); err != nil {
+			return false, nil, err
+		}
+		changed = true
+	}
+	created, refused := s.server.Create(ctx, caller, orgID, remoteID,
+		workspace.Name, workspace.Color, workspace.Kind)
+	if refused != nil {
+		return changed, refused, nil
+	}
+	if err := s.store.Link(ctx, workspace.ID, created, mine); err != nil {
+		return changed, nil, err
+	}
+	s.noteSeen(created.ID)
+	return true, nil, nil
 }
 
 // LinkNow immediately creates a remote workspace and links it to a local workspace.
@@ -387,42 +405,22 @@ func (s *Sync) linkNow(ctx context.Context, workspaceID string) error {
 		return err
 	}
 
-	var workspace domain.SyncWorkspace
-	found := false
-	for _, one := range workspaces {
-		if one.ID == workspaceID {
-			workspace, found = one, true
-			break
-		}
-	}
-	if !found {
+	workspace := findWorkspace(workspaces, workspaceID)
+	if workspace == nil {
 		return domain.Refuse(domain.CodeWorkspaceMissing, domain.ErrNotFound, nil)
 	}
 
-	mine, err := s.accountKey(ctx, caller)
+	who, err := s.resolveIdentity(ctx, caller)
 	if err != nil {
 		return err
 	}
-	if isForeign(workspace, mine) {
+	if isForeign(*workspace, who.Key) {
 		return domain.Refuse(domain.CodeWorkspaceMissing, domain.ErrNotFound, nil)
 	}
-	remoteID := workspace.RemoteID
-	if remoteID == "" {
-		remoteID = s.ids()
-		if err := s.store.MarkLinkPending(ctx, workspace.ID, remoteID, mine); err != nil {
-			return err
-		}
-	}
-
-	made, err := s.server.Create(ctx, caller, account.OwnOrgID, remoteID,
-		workspace.Name, workspace.Color, workspace.Kind)
-	if err != nil {
+	_, refused, err := s.createRemote(ctx, caller, account.OwnOrgID, *workspace, who.Key)
+	if err := cmp.Or(err, refused); err != nil {
 		return err
 	}
-	if err := s.store.Link(ctx, workspace.ID, made, mine); err != nil {
-		return err
-	}
-	s.noteSeen(made.ID)
 
 	s.noteContentArrived()
 	s.Wake()
@@ -471,11 +469,6 @@ func (s *Sync) resolveIdentity(ctx context.Context, caller domain.Caller) (domai
 		return domain.Identity{}, domain.Refuse(domain.CodeNotSignedIn, domain.ErrNotAllowed, nil)
 	}
 	return domain.Identity{Key: domain.AccountKey(caller.Address, me.Email), UserID: me.UserID}, nil
-}
-
-func (s *Sync) accountKey(ctx context.Context, caller domain.Caller) (string, error) {
-	who, err := s.resolveIdentity(ctx, caller)
-	return who.Key, err
 }
 
 // rebindIfRecreated handles account re-creation cases on the server (e.g. database resets).

@@ -35,15 +35,15 @@ func (r *reach) now() Reachability {
 	return r.state
 }
 
-// watched records whether the server answered each call. Every method is spelled out so a new call
-// cannot skip the recording.
+// watched records whether the server answered each call of the signed-in account. A new method must
+// be spelled out here, or the embedded interface lets it skip the recording. DeleteAccount skips it on
+// purpose: the account is forgotten right after.
 type watched struct {
 	AccountServer
 	account *Account
 }
 
-// Discover is the one call that is not written down: the notebook is about the account's own
-// server, and checking an address is a question about a server this device may have no account on.
+// Discover is not recorded: checking an address asks about a server this device may have no account on.
 func (w watched) Discover(ctx context.Context, address string) error {
 	return w.AccountServer.Discover(ctx, address)
 }

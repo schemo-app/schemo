@@ -3,7 +3,6 @@ package lens
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/ettle/strcase"
@@ -195,12 +194,11 @@ func goType(t *typ) string {
 func emitPython(t *typ, rootName string) string {
 	var b strings.Builder
 	objects := t.objects()
-	uses := []string{"Any", "TypedDict"}
+	uses := "Any, TypedDict"
 	if anyOptional(objects) {
-		uses = append(uses, "NotRequired")
+		uses = "Any, NotRequired, TypedDict"
 	}
-	sortUnique(&uses)
-	fmt.Fprintf(&b, "from typing import %s\n", strings.Join(uses, ", "))
+	fmt.Fprintf(&b, "from typing import %s\n", uses)
 
 	for i := len(objects) - 1; i >= 0; i-- {
 		o := objects[i]
@@ -236,11 +234,6 @@ func anyOptional(objects []*objectType) bool {
 		}
 	}
 	return false
-}
-
-func sortUnique(list *[]string) {
-	slices.Sort(*list)
-	*list = slices.Compact(*list)
 }
 
 var pythonKeywords = wordSet("and as assert break class continue def del elif else except false " +

@@ -11,7 +11,7 @@ import (
 func TestUnavailableStorageSkipsDataStartup(t *testing.T) {
 	status := desktop.NewStatus()
 	status.Fail(desktop.FailureDatabase, "storage unavailable")
-	start, _ := newStartup(startupDeps{Status: status})
+	start, _ := newStartup(&Services{Status: status}, nil)
 	if err := start(context.Background()); err != nil {
 		t.Fatalf("startup with unavailable storage = %v", err)
 	}

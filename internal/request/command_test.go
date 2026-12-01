@@ -223,8 +223,8 @@ func TestEncodeQueryKeepsWhatTheUrlIsMadeOf(t *testing.T) {
 		"":                "",
 	}
 	for in, want := range cases {
-		if got := encodeQuery(in); got != want {
-			t.Errorf("encodeQuery(%q) = %q, want %q", in, got, want)
+		if got := domain.EncodeQuery(in); got != want {
+			t.Errorf("EncodeQuery(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

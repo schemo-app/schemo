@@ -160,6 +160,32 @@ func (d *Document) LeftOut(code Code, count int) {
 	d.Skipped = append(d.Skipped, Skip{Code: code, Count: count})
 }
 
+// VariableSet gathers one collection's variables from several levels of a file: a name keeps its
+// first value, and a later level that disagrees is counted as left out.
+type VariableSet struct {
+	list []Variable
+	seen map[string]string
+}
+
+func (v *VariableSet) Add(vars []Variable, doc *Document) {
+	if v.seen == nil {
+		v.seen = map[string]string{}
+	}
+	for _, one := range vars {
+		if held, ok := v.seen[one.Name]; ok {
+			if held != one.Value {
+				doc.LeftOut(CodeSkippedVariableClash, 1)
+			}
+			continue
+		}
+		v.seen[one.Name] = one.Value
+		one.Position = len(v.list) + 1
+		v.list = append(v.list, one)
+	}
+}
+
+func (v *VariableSet) List() []Variable { return OrEmpty(v.list) }
+
 // ValueText renders a file value as substitution text: a string as is, anything else as JSON, so
 // `2` and `"2"` both answer `{{page}}`.
 func ValueText(value any) string {

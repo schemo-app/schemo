@@ -22,11 +22,7 @@ func NewKeyring(dir platform.DataDir) *Keyring {
 
 // Get reads a token from the OS credential store.
 func (s *Keyring) Get(account domain.Account) (string, error) {
-	token, err := keyring.Get(platform.KeyringService, s.key(account))
-	if errors.Is(err, keyring.ErrNotFound) {
-		return "", domain.ErrNotFound
-	}
-	return token, err
+	return readSecret(s.key(account))
 }
 
 // Set saves a token without a plaintext fallback.
@@ -36,36 +32,12 @@ func (s *Keyring) Set(account domain.Account, token string) error {
 
 // Delete removes a session credential, tolerating an absent entry.
 func (s *Keyring) Delete(account domain.Account) error {
-	err := keyring.Delete(platform.KeyringService, s.key(account))
-	if errors.Is(err, keyring.ErrNotFound) {
-		return nil
-	}
-	return err
-}
-
-func (s *Keyring) key(account domain.Account) string {
-	address := account.Server
-	if address == "" {
-		address = platform.DefaultServer
-	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(s.installation+"\x00"+address+"\x00"+account.UserID+"\x00"+account.SessionID)))
-}
-
-func (s *Keyring) publicationKey(account domain.Account, id string) string {
-	address := account.Server
-	if address == "" {
-		address = platform.DefaultServer
-	}
-	return fmt.Sprintf("publication-%x", sha256.Sum256([]byte(s.installation+"\x00"+address+"\x00"+account.UserID+"\x00"+id)))
+	return deleteSecret(s.key(account))
 }
 
 // PublicationPassword reads a password scoped to this installation, server, account and page.
 func (s *Keyring) PublicationPassword(account domain.Account, id string) (string, error) {
-	password, err := keyring.Get(platform.KeyringService, s.publicationKey(account, id))
-	if errors.Is(err, keyring.ErrNotFound) {
-		return "", domain.ErrNotFound
-	}
-	return password, err
+	return readSecret(s.publicationKey(account, id))
 }
 
 // SetPublicationPassword saves a publication password without a plaintext fallback.
@@ -75,7 +47,36 @@ func (s *Keyring) SetPublicationPassword(account domain.Account, id, password st
 
 // DeletePublicationPassword removes a saved password, tolerating an absent entry.
 func (s *Keyring) DeletePublicationPassword(account domain.Account, id string) error {
-	err := keyring.Delete(platform.KeyringService, s.publicationKey(account, id))
+	return deleteSecret(s.publicationKey(account, id))
+}
+
+func (s *Keyring) key(account domain.Account) string {
+	return s.entry("", account, account.SessionID)
+}
+
+func (s *Keyring) publicationKey(account domain.Account, id string) string {
+	return s.entry("publication-", account, id)
+}
+
+// entry hashes the scope so the OS store never shows an address, a user id or a session id.
+func (s *Keyring) entry(prefix string, account domain.Account, last string) string {
+	address := account.Server
+	if address == "" {
+		address = platform.DefaultServer
+	}
+	return fmt.Sprintf("%s%x", prefix, sha256.Sum256([]byte(s.installation+"\x00"+address+"\x00"+account.UserID+"\x00"+last)))
+}
+
+func readSecret(name string) (string, error) {
+	secret, err := keyring.Get(platform.KeyringService, name)
+	if errors.Is(err, keyring.ErrNotFound) {
+		return "", domain.ErrNotFound
+	}
+	return secret, err
+}
+
+func deleteSecret(name string) error {
+	err := keyring.Delete(platform.KeyringService, name)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return nil
 	}

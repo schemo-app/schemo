@@ -23,34 +23,37 @@ func (e *Engine) eventStream(
 		defer handshake.Stop()
 		policy.cfg.Requests.Timeout = 0
 	}
-	return e.doHTTP(ctx, spec, policy, start, func(resp *http.Response, result *domain.Response, connected func()) bool {
-		if resp.StatusCode != http.StatusOK {
-			return false
-		}
-		if domain.MediaTypeOf(result.ContentType) != eventStreamMediaType {
-			result.Error = fmt.Sprintf("expected %s, received %q", eventStreamMediaType, result.ContentType)
-			return false
-		}
-		if handshake != nil && !handshake.Stop() {
-			stopped(result, context.DeadlineExceeded)
-			return true
-		}
-		if cause := context.Cause(ctx); cause != nil {
-			stopped(result, cause)
-			return true
-		}
-		connected()
-		e.readEvents(ctx, e.liveStream(spec), resp.Body, result, start)
-		return true
-	})
+	limit := policy.cfg.MaxBodyBytes
+	res, resp, line := e.roundTrip(ctx, spec, policy, start)
+	if resp == nil {
+		return res
+	}
+	defer resp.Body.Close()
+	// Anything but a stream is read as a plain answer, still under the handshake's deadline.
+	if resp.StatusCode != http.StatusOK {
+		return readBody(ctx, resp.Body, res, line, limit)
+	}
+	if domain.MediaTypeOf(res.ContentType) != eventStreamMediaType {
+		res.Error = fmt.Sprintf("expected %s, received %q", eventStreamMediaType, res.ContentType)
+		return readBody(ctx, resp.Body, res, line, limit)
+	}
+	if handshake != nil && !handshake.Stop() {
+		return stopped(res, context.DeadlineExceeded)
+	}
+	if cause := context.Cause(ctx); cause != nil {
+		return stopped(res, cause)
+	}
+	line.fill(res, time.Now())
+	e.readEvents(ctx, e.liveStream(spec, limit), resp.Body, res, start, limit)
+	return res
 }
 
 func (e *Engine) readEvents(
-	ctx context.Context, stream *Stream, body io.Reader, response *domain.Response, started time.Time,
+	ctx context.Context, stream *Stream, body io.Reader, response *domain.Response, started time.Time, limit int64,
 ) {
 	response.ContentType = eventStreamMediaType
 	stream.connect(response, nil)
-	err := parseEvents(body, e.cfg.MaxBodyBytes, stream.append)
+	err := parseEvents(body, limit, stream.append)
 	if err != nil && ctx.Err() == nil {
 		response.Error = err.Error()
 	}

@@ -11,9 +11,6 @@ export interface Agent {
     "today": number;
 }
 
-/**
- * CaptureState represents the current operational status and active capture configuration of the browser extension.
- */
 export interface CaptureState {
     "type": string;
     "recording": boolean;
@@ -21,10 +18,6 @@ export interface CaptureState {
     "tabs": number;
     "browser": string;
     "version": string;
-
-    /**
-     * TabList contains details for each individual tab currently under capture.
-     */
     "tabList": TabState[] | null;
 }
 
@@ -60,7 +53,7 @@ export interface MCPStatus {
 }
 
 /**
- * TabState represents a single captured tab along with the Unix timestamp (in milliseconds) when it was armed.
+ * TabState is one captured tab; Since is when it was armed, in Unix milliseconds.
  */
 export interface TabState {
     "tabId": number;

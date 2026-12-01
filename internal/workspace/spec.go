@@ -88,13 +88,6 @@ func numberedVariables(variables []domain.Variable) []domain.Variable {
 	return variables
 }
 
-// StateOf is State of a named workspace, secrets withheld.
-//
-//wails:ignore
-func (s *Environments) StateOf(ctx context.Context, workspace string) (domain.EnvState, error) {
-	return s.InWorkspace(workspace).State(ctx)
-}
-
 // Held is every environment of a workspace with its values, secrets included, so that writing a
 // merged list back keeps what it did not change.
 //

@@ -5,37 +5,16 @@ package workspace
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"schemo/internal/domain"
 )
 
-// Import writes a file's collections at the end of a level, minting ids and keeping names, order and
-// nesting.
-//
-//wails:ignore
-func (s *Collections) Import(
-	ctx context.Context,
-	collections []domain.Collection,
-	parentID string,
-) ([]domain.Collection, error) {
-	imported, err := s.ImportCollections(ctx, collections, parentID)
-	return imported.Tree, err
-}
-
-// ImportCollections is Import that also says where each collection landed.
+// ImportCollections writes a file's collections at the end of a level, minting ids and keeping names,
+// order and nesting, and says where each collection landed.
 //
 //wails:ignore
 func (s *Collections) ImportCollections(
-	ctx context.Context,
-	collections []domain.Collection,
-	parentID string,
-) (domain.Imported, error) {
-	return s.importCollections(ctx, collections, parentID)
-}
-
-func (s *Collections) importCollections(
 	ctx context.Context,
 	collections []domain.Collection,
 	parentID string,
@@ -46,16 +25,13 @@ func (s *Collections) importCollections(
 	}
 	root := ""
 	if parentID != "" {
-		if _, ok, err := s.collection(ctx, workspace, parentID); err != nil {
-			return domain.Imported{}, err
-		} else if !ok {
-			return domain.Imported{}, fmt.Errorf("collection %s: %w", parentID, domain.ErrNotFound)
-		}
 		tree, err := s.store.Collections(ctx, workspace)
 		if err != nil {
 			return domain.Imported{}, err
 		}
-		root = rootOf(tree, parentID)
+		if root = rootOf(tree, parentID); root == "" {
+			return domain.Imported{}, collectionNotFound(parentID)
+		}
 	}
 	position, err := s.store.NextPosition(ctx, workspace, parentID)
 	if err != nil {
@@ -144,37 +120,40 @@ func (s *Collections) adopt(
 	return out
 }
 
-// Full reads a collection, or one request, with every body, for an export.
+// Full reads a collection, or one request, with every body, for an export. It also names the
+// top-level collection it sits in, since environment blocks are keyed by that one.
 //
 //wails:ignore
-func (s *Collections) Full(ctx context.Context, id string) (domain.Collection, error) {
+func (s *Collections) Full(ctx context.Context, id string) (domain.Collection, string, error) {
 	workspace, err := s.scope.ActiveWorkspace(ctx)
 	if err != nil {
-		return domain.Collection{}, err
+		return domain.Collection{}, "", err
 	}
-	return s.fullOf(ctx, workspace, id)
+	return s.full(ctx, workspace, id)
 }
 
 // FullOf is Full in a named workspace, for copying between workspaces.
 //
 //wails:ignore
 func (s *Collections) FullOf(ctx context.Context, workspace, id string) (domain.Collection, error) {
-	return s.fullOf(ctx, workspace, id)
+	collection, _, err := s.full(ctx, workspace, id)
+	return collection, err
 }
 
-func (s *Collections) fullOf(ctx context.Context, workspace, id string) (domain.Collection, error) {
-	collection, ok, err := s.collection(ctx, workspace, id)
+func (s *Collections) full(ctx context.Context, workspace, id string) (domain.Collection, string, error) {
+	tree, err := s.store.Collections(ctx, workspace)
 	if err != nil {
-		return domain.Collection{}, err
+		return domain.Collection{}, "", err
 	}
-	if !ok {
-		node, err := s.store.Node(ctx, id)
-		if err != nil {
-			return domain.Collection{}, err
-		}
-		return domain.Collection{Name: node.Name, Items: []domain.CollectionNode{node}}, nil
+	if collection, ok := findCollection(tree, id); ok {
+		full, err := s.fullCollection(ctx, workspace, collection)
+		return full, rootOf(tree, id), err
 	}
-	return s.fullCollection(ctx, workspace, collection)
+	node, err := s.store.Node(ctx, id)
+	if err != nil {
+		return domain.Collection{}, "", err
+	}
+	return domain.Collection{Name: node.Name, Items: []domain.CollectionNode{node}}, rootOf(tree, node.CollectionID), nil
 }
 
 func (s *Collections) fullCollection(

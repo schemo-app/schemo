@@ -35,14 +35,9 @@ func (s *Drafts) prepare(
 	if err != nil {
 		return SendInput{}, err
 	}
-	rules := protocols[draft.Protocol]
-	cookie := ""
-	if !rules.metadata {
-		url, _ := resolve(domain.FillPath(draft.URL, draft.PathParams))
-		cookie, err = s.jar.CookieHeader(ctx, workspace, rules.httpURL(url))
-		if err != nil {
-			return SendInput{}, err
-		}
+	cookie, err := s.cookieFor(ctx, workspace, draft, resolve)
+	if err != nil {
+		return SendInput{}, err
 	}
 	raw := partsOf(draft, inherits, cookie)
 	texts := raw.texts()
@@ -51,10 +46,42 @@ func (s *Drafts) prepare(
 		live[i], hidden[i] = resolve(value)
 	}
 	prepared, err := s.assemble(ctx, draft, raw.putBack(live), raw.putBack(hidden))
-	if err == nil && rules.resolveFrame {
+	if err != nil {
+		return SendInput{}, err
+	}
+	if draft.Protocol == domain.ProtocolWebSocket {
 		prepared.message = resolve
 	}
-	return prepared, err
+	prepared.remask = s.remask(workspace, above, prepared)
+	return prepared, nil
+}
+
+// remask masks again a request a pre-request script rewrote, within the workspace and levels it was
+// prepared in. Forms and files are not text a script returns, so their body stays the prepared one.
+func (s *Drafts) remask(
+	workspace string,
+	above domain.VarLevels,
+	prepared SendInput,
+) func(context.Context, domain.ScriptRequest) (Masked, error) {
+	return func(ctx context.Context, sent domain.ScriptRequest) (Masked, error) {
+		body := sent.Body
+		if prepared.Protocol == "" && (prepared.BodyKind == domain.BodyForm || prepared.BodyKind == domain.BodyBinary) {
+			body = prepared.Body
+		}
+		again, err := s.maskIn(ctx, workspace, Seed{
+			Method:   sent.Method,
+			URL:      sent.URL,
+			Body:     body,
+			BodyKind: prepared.BodyKind,
+			Form:     prepared.Form,
+			BodyFile: prepared.BodyFile,
+			Headers:  sent.Headers,
+		}, above)
+		if err != nil {
+			return Masked{}, err
+		}
+		return Masked{URL: again.MaskedURL, Headers: again.MaskedHeaders, Body: again.MaskedBody}, nil
+	}
 }
 
 // assemble is the request built from its two renderings: what goes out, and the copy that is
@@ -69,7 +96,7 @@ func (s *Drafts) assemble(
 		return SendInput{}, fmt.Errorf("unknown request protocol %q", protocol)
 	}
 	method := protocol.HTTPMethod(draft.Method)
-	rules := protocols[protocol]
+	rpc := protocol == domain.ProtocolGRPC
 	kind := requestBodyKind(draft)
 
 	// The first rendering mints the multipart boundary and the second reuses it, so the stored copy
@@ -86,12 +113,12 @@ func (s *Drafts) assemble(
 	// Rendered per copy, so the stored one carries masked credentials. Stateful schemes (token
 	// fetch, challenges) must treat the second call as the same request.
 	sentAuth, err := s.auth.Materialize(ctx, sent.auth,
-		authRequest(method, rules.httpURL(sent.url), sent.headers, body))
+		authRequest(method, cookieURL(protocol, sent.url), sent.headers, body))
 	if err != nil {
 		return SendInput{}, err
 	}
 	storedAuth, err := s.auth.Materialize(ctx, stored.auth,
-		authRequest(method, rules.httpURL(stored.url), stored.headers, masked))
+		authRequest(method, cookieURL(protocol, stored.url), stored.headers, masked))
 	if err != nil {
 		return SendInput{}, err
 	}
@@ -101,7 +128,7 @@ func (s *Drafts) assemble(
 	if digest != nil && hasHeader(sent.headers, "Authorization") {
 		digest = nil
 	}
-	if rules.metadata && (len(sentAuth.Query) != 0 || digest != nil) {
+	if rpc && (len(sentAuth.Query) != 0 || digest != nil) {
 		return SendInput{}, fmt.Errorf("gRPC authorization must use request metadata")
 	}
 
@@ -120,15 +147,15 @@ func (s *Drafts) assemble(
 		MaskedBody:    masked,
 		Digest:        digest,
 	}
-	if rules.metadata {
+	if rpc {
 		prepared.rpc = rpcCall{method: sent.options.RPCMethod, descriptors: sent.options.Descriptors}
+		prepared.RecordOptions = &domain.ReplayOptions{
+			RPCMethod: stored.options.RPCMethod, Descriptors: stored.options.Descriptors,
+		}
 	}
 	if protocol == "" {
 		prepared.Form = sent.form
 		prepared.BodyFile = draft.BodyFile
-	}
-	if rules.replay != nil {
-		prepared.RecordOptions = rules.replay(stored.options)
 	}
 	return prepared, nil
 }
@@ -198,10 +225,9 @@ func appendParam(rawURL string, pair domain.HeaderPair) string {
 	if strings.ContainsRune(rawURL, '?') {
 		separator = "&"
 	}
-	return rawURL + separator + encodeQuery(pair.Name) + "=" + encodeQuery(pair.Value) + fragment
+	return rawURL + separator + domain.EncodeQuery(pair.Name) + "=" + domain.EncodeQuery(pair.Value) + fragment
 }
 
-// withCookie is where the jar becomes the header that carries it.
 func withCookie(headers []domain.HeaderPair, cookie string) []domain.HeaderPair {
 	if cookie == "" {
 		return headers
@@ -278,39 +304,18 @@ func (s *Drafts) Prepared(
 	return s.prepare(ctx, workspace, d, inherits, above)
 }
 
-// Prepare fills in a run's or a followed link's request the same way as a draft.
-//
-//wails:ignore
-func (s *Drafts) Prepare(ctx context.Context, seed Seed, above domain.VarLevels) (SendInput, error) {
-	return s.Prepared(ctx, s.draftOfSeed(seed), nil, above)
-}
-
-// Mask re-renders a script-modified request for storage without resolving again or asking the jar.
-//
-//wails:ignore
-func (s *Drafts) Mask(ctx context.Context, seed Seed) (SendInput, error) {
-	workspace, err := s.scope.ActiveWorkspace(ctx)
-	if err != nil {
-		return SendInput{}, err
-	}
-	return s.MaskIn(ctx, workspace, seed, domain.VarLevels{})
-}
-
-// MaskIn masks an already resolved request within the workspace that sent it.
-//
-//wails:ignore
-func (s *Drafts) MaskIn(ctx context.Context, workspace string, seed Seed, above domain.VarLevels) (SendInput, error) {
+// maskIn masks an already resolved request within the workspace that sent it, without resolving
+// again or asking the jar.
+func (s *Drafts) maskIn(ctx context.Context, workspace string, seed Seed, above domain.VarLevels) (SendInput, error) {
 	draft := s.draftOfSeed(seed)
 	raw := partsOf(draft, nil, "")
-	texts := raw.texts()
-	hidden, err := s.vars.MaskTextsIn(ctx, workspace, above, texts)
+	hidden, err := s.vars.MaskTextsIn(ctx, workspace, above, raw.texts())
 	if err != nil {
 		return SendInput{}, err
 	}
 	return s.assemble(ctx, draft, raw, raw.putBack(hidden))
 }
 
-// draftOfSeed is a seed seen as a draft.
 func (s *Drafts) draftOfSeed(seed Seed) domain.Draft {
 	auth := domain.NewAuth(domain.AuthNone)
 	if seed.Auth != nil {
@@ -375,75 +380,79 @@ func collectParts(d domain.Draft, cookie string) parts {
 	return out
 }
 
-func (p parts) texts() []string {
+// each visits every text in one fixed order, which is what lets texts and putBack agree. The auth
+// fields are rebuilt from the scheme's keys, so only the fields the scheme reads are kept.
+func (p *parts) each(visit func(*string)) {
+	visit(&p.url)
+	visit(&p.body)
+	visit(&p.options.Variables)
+	visit(&p.options.OperationName)
+	visit(&p.options.RPCMethod)
+	for i := range p.form {
+		visit(&p.form[i].Name)
+		visit(&p.form[i].Value)
+		visit(&p.form[i].Src)
+	}
+	for i := range p.headers {
+		visit(&p.headers[i].Name)
+		visit(&p.headers[i].Value)
+	}
+	visit(&p.cookie)
 	keys := domain.FieldKeys(p.auth.Type)
-	out := make([]string, 0, 6+3*len(p.form)+2*len(p.headers)+len(keys))
-	out = append(out, p.url, p.body, p.options.Variables, p.options.OperationName, p.options.RPCMethod)
-	for _, row := range p.form {
-		out = append(out, row.Name, row.Value, row.Src)
-	}
-	for _, header := range p.headers {
-		out = append(out, header.Name, header.Value)
-	}
-	out = append(out, p.cookie)
+	fields := make(map[string]string, len(keys))
 	for _, key := range keys {
-		out = append(out, p.auth.Answer(key))
+		answer := p.auth.Answer(key)
+		visit(&answer)
+		fields[key] = answer
 	}
+	p.auth = domain.Auth{Type: p.auth.Type, Fields: fields}
+}
+
+func (p parts) texts() []string {
+	var out []string
+	p.each(func(text *string) { out = append(out, *text) })
 	return out
 }
 
 func (p parts) putBack(resolved []string) parts {
+	// Copied first: the rows are shared with the parts they came from.
+	p.form = append([]domain.FormRow{}, p.form...)
+	p.headers = append([]domain.HeaderPair{}, p.headers...)
 	at := 0
-	next := func() string {
+	p.each(func(text *string) {
+		*text = resolved[at]
 		at++
-		return resolved[at-1]
-	}
-	p.url = next()
-	p.body = next()
-	p.options.Variables, p.options.OperationName, p.options.RPCMethod = next(), next(), next()
-
-	form := make([]domain.FormRow, len(p.form))
-	for i := range p.form {
-		form[i] = p.form[i]
-		form[i].Name, form[i].Value, form[i].Src = next(), next(), next()
-	}
-	p.form = form
-
-	headers := make([]domain.HeaderPair, len(p.headers))
-	for i := range p.headers {
-		headers[i] = domain.HeaderPair{Name: next(), Value: next()}
-	}
-	p.headers = headers
-	p.cookie = next()
-
-	fields := make(map[string]string, len(p.auth.Fields))
-	for _, key := range domain.FieldKeys(p.auth.Type) {
-		fields[key] = next()
-	}
-	p.auth = domain.Auth{Type: p.auth.Type, Fields: fields}
+	})
 	return p
 }
 
-// jarCookies resolves the address (its host is usually a token) and reads the jar for it, as the
-// preview does.
-func (s *Drafts) jarCookies(ctx context.Context, d domain.Draft) (string, error) {
+// cookieFor is the jar's Cookie header for the draft's address, resolved as a send resolves it. gRPC
+// carries metadata, not cookies.
+func (s *Drafts) cookieFor(
+	ctx context.Context,
+	workspace string,
+	d domain.Draft,
+	resolve func(string) (string, string),
+) (string, error) {
+	if d.Protocol == domain.ProtocolGRPC || !s.net.SendsCookies() {
+		return "", nil
+	}
+	address, _ := resolve(domain.FillPath(d.URL, d.PathParams))
+	return s.jar.CookieHeader(ctx, workspace, cookieURL(d.Protocol, address))
+}
+
+// jarCookies is the cookie a send of the draft would carry, for the preview and the copies.
+func (s *Drafts) jarCookies(ctx context.Context, d domain.Draft, above domain.VarLevels) (string, error) {
 	workspace, err := s.scope.ActiveWorkspace(ctx)
 	if err != nil {
 		return "", err
 	}
-	return s.cookiesIn(ctx, workspace, d)
-}
-
-func (s *Drafts) cookiesIn(ctx context.Context, workspace string, d domain.Draft) (string, error) {
-	rules := protocols[d.Protocol]
-	if rules.metadata {
-		return "", nil
+	resolve, err := s.vars.Resolver(ctx, workspace, above)
+	if err != nil {
+		// An address with names nothing answers is still one the jar can be asked about.
+		resolve = func(text string) (string, string) { return text, text }
 	}
-	raw := collectParts(d, "").url
-	if resolve, err := s.vars.Resolver(ctx, workspace, domain.VarLevels{}); err == nil {
-		raw, _ = resolve(raw)
-	}
-	return s.jar.CookieHeader(ctx, workspace, rules.httpURL(raw))
+	return s.cookieFor(ctx, workspace, d, resolve)
 }
 
 // held is the state of the token the applied authorization fetches, for schemes that fetch one.
@@ -464,13 +473,12 @@ func (s *Drafts) held(ctx context.Context, d domain.Draft, above workspace.Above
 // drops it. Fields stay unresolved.
 func (s *Drafts) projected(d domain.Draft, inherits *domain.Auth) ([]domain.ProjectedRow, error) {
 	sent := collectParts(d, "")
-	rules := protocols[d.Protocol]
 	auth := authToApply(d.Auth, inherits)
 	body := d.Body
 	if d.Protocol != "" {
-		body, _ = rules.body(sent, true)
+		body, _ = protocolBody(d.Protocol, sent, true)
 	}
-	out, err := s.auth.Project(auth, authRequest(d.Protocol.HTTPMethod(d.Method), rules.httpURL(sent.url), sent.headers, body))
+	out, err := s.auth.Project(auth, authRequest(d.Protocol.HTTPMethod(d.Method), cookieURL(d.Protocol, sent.url), sent.headers, body))
 	if err != nil {
 		return nil, err
 	}
@@ -482,7 +490,7 @@ func (s *Drafts) projected(d domain.Draft, inherits *domain.Auth) ([]domain.Proj
 			})
 		}
 	}
-	if rules.metadata {
+	if d.Protocol == domain.ProtocolGRPC {
 		return rows, nil
 	}
 	for _, pair := range out.Query {
@@ -512,11 +520,10 @@ func (s *Drafts) autoRows(
 	masked := raw.putBack(hidden)
 
 	rows := []domain.ProjectedRow{}
-	rules := protocols[d.Protocol]
-	if rules.metadata {
+	if d.Protocol == domain.ProtocolGRPC {
 		return rows, nil
 	}
-	for _, header := range rules.headers {
+	for _, header := range protocols[d.Protocol].headers {
 		if !hasHeader(masked.headers, header.Name) {
 			rows = append(rows, domain.ProjectedRow{Target: domain.RowHeaders, Name: header.Name, Value: header.Value})
 		}

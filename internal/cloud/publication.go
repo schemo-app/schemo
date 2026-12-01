@@ -24,7 +24,7 @@ type Publications struct {
 	collections  Collections
 	environments Environments
 	server       PublicationServer
-	caller       publicationSession
+	caller       domain.Principal
 	passwords    Passwords
 	now          func() time.Time
 }
@@ -34,7 +34,7 @@ func NewPublications(
 	collections Collections,
 	environments Environments,
 	server PublicationServer,
-	caller publicationSession,
+	caller domain.Principal,
 	passwords Passwords,
 ) *Publications {
 	return &Publications{
@@ -142,12 +142,6 @@ type PublicationServer interface {
 		caller domain.Caller,
 		workspace string,
 	) ([]domain.Publication, error)
-}
-
-// publicationSession is who this device is signed in as.
-type publicationSession interface {
-	Caller(ctx context.Context) (domain.Caller, error)
-	Me(ctx context.Context) (domain.Account, error)
 }
 
 // Passwords stores local publication passwords in the operating system credential store.
@@ -407,16 +401,11 @@ func (s *Publications) Restore(ctx context.Context, workspace, collectionID stri
 	if err != nil {
 		return domain.Publication{}, notAPage()
 	}
-	outline, err := outlineOf(snapshot)
-	if err != nil {
-		return domain.Publication{}, err
-	}
 	page.WorkspaceID = workspace
 	if err := s.store.SavePublication(ctx, page); err != nil {
 		return domain.Publication{}, err
 	}
-	options := domain.PublicationOptions{Docs: snapshot.Options.Docs, Examples: snapshot.Options.Examples}
-	if err := s.store.SavePublished(ctx, page.CollectionID, outline, storedChanges(snapshot.Changes), options, environmentNames(snapshot)); err != nil {
+	if err := s.notePublished(ctx, page.CollectionID, snapshot); err != nil {
 		return domain.Publication{}, err
 	}
 	return page, nil
@@ -566,9 +555,6 @@ func (s *Publications) rememberPassword(ctx context.Context, collection, passwor
 	return s.passwords.SetPublicationPassword(account, page.ID, password)
 }
 
-// The server side of published pages. Publishing is an ordinary workspace write; the page itself is
-// rendered by the server.
-
 // Publish uploads the whole document with its digest, which lets devices tell a page is behind.
 func (c *Client) Publish(
 	ctx context.Context,
@@ -604,12 +590,13 @@ func (c *Client) Details(ctx context.Context, caller domain.Caller, id string) (
 	}
 	details := domain.PublicationDetails{Views: answer.GetViews(), Imports: answer.GetImports()}
 	for _, version := range answer.GetVersions() {
-		item := domain.PublicationVersion{Revision: int(version.GetRevision()), EnvironmentName: version.GetEnvironmentName(),
-			Requests: int(version.GetRequestCount()), RestoredFrom: int(version.GetRestoredFrom())}
-		if at := version.GetPublishedAt(); at != nil {
-			item.PublishedAt = at.AsTime().UnixMilli()
-		}
-		details.Versions = append(details.Versions, item)
+		details.Versions = append(details.Versions, domain.PublicationVersion{
+			Revision:        int(version.GetRevision()),
+			EnvironmentName: version.GetEnvironmentName(),
+			Requests:        int(version.GetRequestCount()),
+			RestoredFrom:    int(version.GetRestoredFrom()),
+			PublishedAt:     millis(version.GetPublishedAt()),
+		})
 	}
 	return details, nil
 }
@@ -667,28 +654,18 @@ func (c *Client) Published(
 	caller domain.Caller,
 	workspace string,
 ) ([]domain.Publication, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*publicationv1.ListPublicationsResponse, error) {
+	held, err := callServer(c, ctx, caller,
+		func(ctx context.Context, conn *grpc.ClientConn) ([]*publicationv1.Publication, error) {
 			client := publicationv1.NewPublicationServiceClient(conn)
-			result := publicationv1.ListPublicationsResponse_builder{}.Build()
-			token := ""
-			for {
+			return allPages(func(token string) ([]*publicationv1.Publication, string, error) {
 				page, err := client.ListPublications(ctx, publicationv1.ListPublicationsRequest_builder{WorkspaceId: workspace, PageToken: token}.Build())
-				if err != nil {
-					return nil, err
-				}
-				result.SetPublications(append(result.GetPublications(), page.GetPublications()...))
-
-				token = page.GetNextPageToken()
-				if token == "" {
-					return result, nil
-				}
-			}
+				return page.GetPublications(), page.GetNextPageToken(), err
+			})
 		})
 	if err != nil {
 		return nil, err
 	}
-	return publicationsOf(answer.GetPublications()), nil
+	return publicationsOf(held), nil
 }
 
 // publicationOf is one page as the wire carries it, in the shape this app keeps.
@@ -696,7 +673,7 @@ func publicationOf(held *publicationv1.Publication) domain.Publication {
 	if held == nil {
 		return domain.Publication{}
 	}
-	out := domain.Publication{
+	return domain.Publication{
 		CollectionID:    held.GetCollectionId(),
 		WorkspaceID:     held.GetWorkspaceId(),
 		ID:              held.GetId(),
@@ -708,11 +685,8 @@ func publicationOf(held *publicationv1.Publication) domain.Publication {
 		ContentHash:     held.GetContentHash(),
 		EnvironmentName: held.GetEnvironmentName(),
 		CanManage:       held.GetCanManage(),
+		UpdatedAt:       millis(held.GetUpdatedAt()),
 	}
-	if at := held.GetUpdatedAt(); at != nil {
-		out.UpdatedAt = at.AsTime().UnixMilli()
-	}
-	return out
 }
 
 // publicationsOf is a list of pages, in the same shape.

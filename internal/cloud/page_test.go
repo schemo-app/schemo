@@ -66,7 +66,7 @@ func treeWith(t *testing.T, tree domain.Collection) (snapshotv1.Snapshot, Report
 	publications := newPublications(newStore(t), &fakePublicationServer{}, publicationCaller{})
 	publications.collections = fakeCollections{tree: tree}
 
-	snapshot, report, err := publications.Build(context.Background(), "space-1", tree.ID, "env-1", "en")
+	snapshot, report, err := publications.build(context.Background(), "space-1", tree.ID, []string{"env-1"}, "en", nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestAnAddressOfAnotherProtocolIsRefused(t *testing.T) {
 	publications := newPublications(newStore(t), &fakePublicationServer{}, publicationCaller{})
 	publications.collections = fakeCollections{tree: tree}
 
-	_, _, err := publications.Build(context.Background(), "space-1", "collection-1", "env-1", "en")
+	_, _, err := publications.build(context.Background(), "space-1", "collection-1", []string{"env-1"}, "en", nil)
 
 	if domain.CodeOf(err) != domain.CodeProtocolUnsupported {
 		t.Fatalf("err = %v, want the address refused", err)
@@ -403,7 +403,7 @@ func TestThePagePublishesOnlyTheSelectedEnvironment(t *testing.T) {
 		ActiveID: "env-1",
 	}}
 
-	snapshot, _, err := publications.Build(context.Background(), "space-1", "collection-1", "env-3", "en")
+	snapshot, _, err := publications.build(context.Background(), "space-1", "collection-1", []string{"env-3"}, "en", nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -416,7 +416,7 @@ func TestThePagePublishesOnlyTheSelectedEnvironment(t *testing.T) {
 	if strings.Join(held, ", ") != strings.Join(want, ", ") {
 		t.Errorf("environments = %v, want %v", held, want)
 	}
-	blank, _, err := publications.Build(context.Background(), "space-1", "collection-1", "env-2", "en")
+	blank, _, err := publications.build(context.Background(), "space-1", "collection-1", []string{"env-2"}, "en", nil)
 	if err != nil || len(blank.Environments) != 1 || blank.Environments[0].Name != "Blank" || blank.Environments[0].BaseURL != "" {
 		t.Errorf("Build(blank environment) = %+v, %v, want only the selected blank environment", blank.Environments, err)
 	}
@@ -512,7 +512,7 @@ func TestAPublishSaysWhatMovedAtThePage(t *testing.T) {
 	}
 	publications.collections = fakeCollections{tree: tree}
 
-	snapshot, _, err := publications.Build(ctx, "space-1", "collection-1", "env-1", "en")
+	snapshot, _, err := publications.build(ctx, "space-1", "collection-1", []string{"env-1"}, "en", nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -541,7 +541,7 @@ func TestAPageNobodyMovedGainsNoRelease(t *testing.T) {
 	if _, err := publications.publish(ctx, publishing("collection-1")); err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
-	snapshot, _, err := publications.Build(ctx, "space-1", "collection-1", "env-1", "en")
+	snapshot, _, err := publications.build(ctx, "space-1", "collection-1", []string{"env-1"}, "en", nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}

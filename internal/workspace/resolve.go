@@ -113,24 +113,22 @@ func (s *Environments) Missing(
 	return out, nil
 }
 
+// MaskerIn reads a workspace's secret values once and hides them in any text it is given.
+//
 //wails:ignore
-func (s *Environments) MaskTexts(
+func (s *Environments) MaskerIn(
 	ctx context.Context,
+	workspace string,
 	above domain.VarLevels,
-	texts []string,
-) ([]string, error) {
-	_, secrets, err := s.resolver(ctx, false, above)
+) (func(string) string, error) {
+	_, secrets, err := s.resolverIn(ctx, workspace, false, above)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]string, len(texts))
-	for i, text := range texts {
-		out[i] = redact(text, secrets)
-	}
-	return out, nil
+	return func(text string) string { return redact(text, secrets) }, nil
 }
 
-// MaskTextsIn is MaskTexts with a named workspace's secrets.
+// MaskTextsIn masks a named workspace's secret values in raw texts.
 //
 //wails:ignore
 func (s *Environments) MaskTextsIn(
@@ -139,13 +137,13 @@ func (s *Environments) MaskTextsIn(
 	above domain.VarLevels,
 	texts []string,
 ) ([]string, error) {
-	_, secrets, err := s.resolverIn(ctx, workspace, false, above)
+	mask, err := s.MaskerIn(ctx, workspace, above)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]string, len(texts))
 	for i, text := range texts {
-		out[i] = redact(text, secrets)
+		out[i] = mask(text)
 	}
 	return out, nil
 }

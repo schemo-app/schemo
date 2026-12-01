@@ -15,7 +15,7 @@ type System struct {
 	info    platform.BuildInfo
 	status  *desktop.Status
 	init    desktop.InitFunc
-	start   startApplication
+	start   func(context.Context) error
 	dataDir platform.DataDir
 	// auth is here for the words it cannot look up itself: see ApplyLanguage.
 	auth *request.Authorizer
@@ -26,7 +26,7 @@ func NewSystem(
 	info platform.BuildInfo,
 	status *desktop.Status,
 	init desktop.InitFunc,
-	start startApplication,
+	start func(context.Context) error,
 	dataDir platform.DataDir,
 	auth *request.Authorizer,
 ) *System {

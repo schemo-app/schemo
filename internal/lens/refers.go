@@ -10,11 +10,6 @@ import (
 var genericNames = wordSet("data attributes relationships included items results result records " +
 	"rows response payload list content edges node body meta links")
 
-// irregular lists plurals that stripping a suffix does not undo.
-var irregular = map[string]string{
-	"people": "person", "children": "child", "men": "man", "women": "woman",
-}
-
 // Resource normalises a word to the name of a kind: `authors`, `author_id` and `authorId` are all
 // `author`.
 func Resource(word string) string {
@@ -24,9 +19,6 @@ func Resource(word string) string {
 			name = strings.TrimSuffix(name, suffix)
 			break
 		}
-	}
-	if one, ok := irregular[name]; ok {
-		return one
 	}
 	return folded(singular(name))
 }

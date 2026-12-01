@@ -17,9 +17,6 @@ import (
 	snapshotv1 "github.com/schemo-app/proto/snapshot/v1"
 )
 
-// Building a page's document from a collection. The walk is an allow-list: every field is written
-// explicitly, so a secret value has no field to arrive in.
-
 // PageID derives a public id one-way from the published collection's id, so no sync id leaks.
 // Twelve hex digits are short for an address and still collision-safe.
 func PageID(collectionID, entityID string) string {
@@ -55,21 +52,8 @@ type Problem struct {
 	Args domain.Args `json:"args,omitempty"`
 }
 
-// Build writes a collection as a page document. It refuses what a page cannot hold (too deep, a name
+// build writes a collection as a page document. It refuses what a page cannot hold (too deep, a name
 // too long, a bad address) and cuts and notes text that is merely long.
-//
-//wails:ignore
-func (s *Publications) Build(
-	ctx context.Context,
-	workspace, collectionID, environmentID, locale string,
-) (snapshotv1.Snapshot, Report, error) {
-	var ids []string
-	if environmentID != "" {
-		ids = []string{environmentID}
-	}
-	return s.build(ctx, workspace, collectionID, ids, locale, nil)
-}
-
 func (s *Publications) build(
 	ctx context.Context,
 	workspace, collectionID string,
@@ -165,10 +149,11 @@ func (s *Publications) build(
 		walk.report.Examples = 0
 	}
 	if published {
-		items, cut, err := pending(held, snapshot)
+		now, err := outlineOf(snapshot)
 		if err != nil {
 			return snapshotv1.Snapshot{}, Report{}, err
 		}
+		items, cut := moved(held.Outline, now)
 		if cut {
 			walk.note(domain.CodeTooManyItems, shown,
 				domain.Args{"what": "changes", "max": strconv.Itoa(maxReleaseItems)})
@@ -187,7 +172,8 @@ func (s *Publications) build(
 	return snapshot, report, nil
 }
 
-// page is one walk of one collection, holding what the whole walk has to answer the same way.
+// page is one walk of one collection, holding what the whole walk has to answer the same way. The
+// walk is an allow-list: every field is written explicitly, so a secret value has no field to arrive in.
 type page struct {
 	collection string
 	base       string

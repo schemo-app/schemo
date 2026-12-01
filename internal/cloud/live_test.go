@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"schemo/internal/db"
 	"schemo/internal/domain"
 )
 
@@ -55,33 +56,22 @@ func (s *streams) Connect(
 	return nil
 }
 
-func newLive() (*Sync, *fakeStore, *streams, *syncEvents) {
-	store := &fakeStore{workspaces: []domain.SyncWorkspace{
-		{
-			ID:            workspaceA,
-			Name:          "Team",
-			RemoteID:      remote,
-			State:         domain.SyncSynced,
-			Cursor:        40,
-			RemoteAccount: accountOf(),
-		},
-	}}
-	server := &streams{
-		fakeSyncServer: &fakeSyncServer{},
-		called:         make(chan struct{}, 8),
-	}
-	notifier := &syncEvents{}
-	engine := NewSync(store, server, syncSession{}, nil, notifier, fakeIDs())
+func newLive(t *testing.T) (*Sync, *db.Store, *streams, *syncEvents) {
+	t.Helper()
+	w := teamWorkspace()
+	w.Cursor = 40
+	engine, store, server, notifier := bareEngine(t, w)
+	live := &streams{fakeSyncServer: server, called: make(chan struct{}, 8)}
+	engine.server = live
 	engine.till = time.Millisecond
-	engine.settle = 0
 	// A stream follows only the workspaces of the signed-in account.
 	engine.mine = accountOf()
-	return engine, store, server, notifier
+	return engine, store, live, notifier
 }
 
 // TestAPokeAsksForARoundAndAppliesNothing verifies that a poke only wakes the sync round.
 func TestAPokeAsksForARoundAndAppliesNothing(t *testing.T) {
-	engine, store, server, _ := newLive()
+	engine, store, server, _ := newLive(t)
 	for at := 0; at < 50; at++ {
 		server.give = append(server.give,
 			domain.Signal{Poke: domain.Poke{WorkspaceID: remote, Content: int64(41 + at)}})
@@ -97,8 +87,8 @@ func TestAPokeAsksForARoundAndAppliesNothing(t *testing.T) {
 		t.Fatal("a poke did not ask for a round")
 	}
 
-	if len(store.applied) != 0 {
-		t.Errorf("the stream applied %d pages, want none: a poke is a number", len(store.applied))
+	if held, _ := workspaceHere(t, store, workspaceA); held.Cursor != 40 {
+		t.Errorf("the stream moved the cursor to %d, want nothing applied: a poke is a number", held.Cursor)
 	}
 
 	time.Sleep(50 * time.Millisecond)
@@ -117,7 +107,7 @@ drain:
 }
 
 func TestAPokeBelowTheCursorsAsksForNothing(t *testing.T) {
-	engine, _, server, _ := newLive()
+	engine, _, server, _ := newLive(t)
 	server.give = []domain.Signal{
 		{Poke: domain.Poke{WorkspaceID: remote, Content: 40}},
 		{Poke: domain.Poke{WorkspaceID: remote, Content: 12}},
@@ -140,7 +130,7 @@ func TestAPokeBelowTheCursorsAsksForNothing(t *testing.T) {
 }
 
 func TestAPokeOfTheHistoryAsksForARound(t *testing.T) {
-	engine, _, server, _ := newLive()
+	engine, _, server, _ := newLive(t)
 	server.give = []domain.Signal{{Poke: domain.Poke{WorkspaceID: remote, Content: 40, History: 3}}}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -155,8 +145,9 @@ func TestAPokeOfTheHistoryAsksForARound(t *testing.T) {
 }
 
 func TestAStreamIsOpenedWithTheCursorsTheDeviceHolds(t *testing.T) {
-	engine, store, server, _ := newLive()
-	store.workspaces[0].HistoryCursor = 7
+	engine, store, server, _ := newLive(t)
+	_, err := store.ApplyHistoryPage(t.Context(), workspaceA, nil, 7)
+	must(t, err)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -175,7 +166,7 @@ func TestAStreamIsOpenedWithTheCursorsTheDeviceHolds(t *testing.T) {
 }
 
 func TestAStreamFollowsTheWorkspaceTheServerKnowsItBy(t *testing.T) {
-	engine, _, server, _ := newLive()
+	engine, _, server, _ := newLive(t)
 	server.give = []domain.Signal{{Poke: domain.Poke{WorkspaceID: remote, Content: 41}}}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -191,7 +182,7 @@ func TestAStreamFollowsTheWorkspaceTheServerKnowsItBy(t *testing.T) {
 }
 
 func TestNoStreamIsOpenedForAWorkspaceTheAccountDoesNotHave(t *testing.T) {
-	engine, _, server, _ := newLive()
+	engine, _, server, _ := newLive(t)
 	engine.rememberAccountWorkspaces([]domain.RemoteWorkspace{{ID: "theirs", Name: "Payments"}}, accountOf())
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -205,7 +196,7 @@ func TestNoStreamIsOpenedForAWorkspaceTheAccountDoesNotHave(t *testing.T) {
 }
 
 func TestAStreamThatEndedIsOpenedAgain(t *testing.T) {
-	engine, _, server, _ := newLive()
+	engine, _, server, _ := newLive(t)
 	server.refuse = domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -222,7 +213,7 @@ func TestAStreamThatEndedIsOpenedAgain(t *testing.T) {
 }
 
 func TestAStreamOfASessionThatEndedIsNotOpenedAgain(t *testing.T) {
-	engine, _, server, _ := newLive()
+	engine, _, server, _ := newLive(t)
 	server.refuse = domain.Refuse(domain.CodeNotSignedIn, domain.ErrNotAllowed, nil)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -243,7 +234,7 @@ func TestAStreamOfASessionThatEndedIsNotOpenedAgain(t *testing.T) {
 }
 
 func TestAStreamTheServerEndedAsksForARoundAtOnce(t *testing.T) {
-	engine, _, server, _ := newLive()
+	engine, _, server, _ := newLive(t)
 	server.endFirst = 1
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -258,7 +249,7 @@ func TestAStreamTheServerEndedAsksForARoundAtOnce(t *testing.T) {
 }
 
 func TestAnOrdinaryRefusalWaitsForTheNextRound(t *testing.T) {
-	engine, _, server, _ := newLive()
+	engine, _, server, _ := newLive(t)
 	server.refuse = domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -279,7 +270,7 @@ func TestAnOrdinaryRefusalWaitsForTheNextRound(t *testing.T) {
 }
 
 func TestAWorkspaceNobodyLinkedIsNotWatched(t *testing.T) {
-	engine, _, server, _ := newLive()
+	engine, _, server, _ := newLive(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -295,7 +286,7 @@ func TestAWorkspaceNobodyLinkedIsNotWatched(t *testing.T) {
 }
 
 func TestAStreamIsOnePerWorkspace(t *testing.T) {
-	engine, _, server, _ := newLive()
+	engine, _, server, _ := newLive(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -317,7 +308,7 @@ func TestAStreamIsOnePerWorkspace(t *testing.T) {
 }
 
 func TestAStreamIsGivenUpWhenTheEngineStops(t *testing.T) {
-	engine, _, server, _ := newLive()
+	engine, _, server, _ := newLive(t)
 	server.refuse = domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -340,21 +331,18 @@ func TestAStreamIsGivenUpWhenTheEngineStops(t *testing.T) {
 	}
 }
 
-func twoFollowed() (*Sync, *streams) {
-	engine, store, server, _ := newLive()
-	store.workspaces = append(store.workspaces, domain.SyncWorkspace{
-		ID:            "space-b",
-		Name:          "Second",
-		RemoteID:      "remote-b",
-		State:         domain.SyncSynced,
-		Cursor:        5,
+func twoFollowed(t *testing.T) (*Sync, *streams) {
+	t.Helper()
+	engine, store, server, _ := newLive(t)
+	keep(t, store, domain.SyncWorkspace{
+		ID: "space-b", Name: "Second", RemoteID: "remote-b", State: domain.SyncSynced, Cursor: 5,
 		RemoteAccount: accountOf(),
 	})
 	return engine, server
 }
 
 func TestOneStreamFollowsEveryWorkspace(t *testing.T) {
-	engine, server := twoFollowed()
+	engine, server := twoFollowed(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -376,7 +364,7 @@ func TestOneStreamFollowsEveryWorkspace(t *testing.T) {
 }
 
 func TestAPokeWakesOnlyTheWorkspaceItIsAbout(t *testing.T) {
-	engine, server := twoFollowed()
+	engine, server := twoFollowed(t)
 	server.give = []domain.Signal{{Poke: domain.Poke{WorkspaceID: "remote-b", Content: 9}}}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -397,7 +385,7 @@ func TestAPokeWakesOnlyTheWorkspaceItIsAbout(t *testing.T) {
 }
 
 func TestAChangeOfTheListAsksForAFullRound(t *testing.T) {
-	engine, server := twoFollowed()
+	engine, server := twoFollowed(t)
 	server.give = []domain.Signal{{WorkspacesChanged: true}}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -415,7 +403,7 @@ func TestAChangeOfTheListAsksForAFullRound(t *testing.T) {
 }
 
 func TestTheStreamIsOpenedAgainWhenTheWorkspacesChange(t *testing.T) {
-	engine, server := twoFollowed()
+	engine, server := twoFollowed(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

@@ -155,15 +155,11 @@ func (s *Collections) CreateCollection(
 	if err != nil {
 		return domain.Collection{}, err
 	}
-	// A parent that is not there is a refusal rather than a silent insert at the top of the tree:
-	// the window asked for a row in a level it was looking at.
+	// A missing parent is refused rather than inserted at the top: the window asked for a row in a
+	// level it was looking at.
 	if parentID != "" {
-		tree, err := s.store.Collections(ctx, workspace)
-		if err != nil {
+		if err := s.requireCollection(ctx, workspace, parentID); err != nil {
 			return domain.Collection{}, err
-		}
-		if _, ok := findCollection(tree, parentID); !ok {
-			return domain.Collection{}, collectionNotFound(parentID)
 		}
 	}
 
@@ -260,10 +256,7 @@ func (s *Collections) moveNode(ctx context.Context, workspace, id, collectionID 
 		return err
 	}
 
-	if err := s.store.MoveNode(ctx, workspace, id, collectionID, position); err != nil {
-		return err
-	}
-	return nil
+	return s.store.MoveNode(ctx, workspace, id, collectionID, position)
 }
 
 // A collection dropped into itself or one of its children is refused: the tree would be a ring.
@@ -285,10 +278,7 @@ func (s *Collections) moveCollection(ctx context.Context, workspace, id, parentI
 		}
 	}
 
-	if err := s.store.MoveCollection(ctx, workspace, id, parentID, position); err != nil {
-		return err
-	}
-	return nil
+	return s.store.MoveCollection(ctx, workspace, id, parentID, position)
 }
 
 // Update changes the fields the patch carries on a collection or request, validated together and
@@ -367,10 +357,7 @@ func (s *Collections) editRow(
 	}
 	if ok {
 		editCollection(&collection)
-		if err := s.store.SaveCollection(ctx, workspace, collection); err != nil {
-			return err
-		}
-		return nil
+		return s.store.SaveCollection(ctx, workspace, collection)
 	}
 
 	node, err := s.store.Node(ctx, id)
@@ -380,10 +367,7 @@ func (s *Collections) editRow(
 	if err := editNode(&node); err != nil {
 		return err
 	}
-	if err := s.store.SaveNode(ctx, node); err != nil {
-		return err
-	}
-	return nil
+	return s.store.SaveNode(ctx, node)
 }
 
 // Delete removes a collection or a node. What was inside goes with it through the schema's cascade
@@ -396,19 +380,13 @@ func (s *Collections) Delete(ctx context.Context, id string) error {
 	if _, ok, err := s.collection(ctx, workspace, id); err != nil {
 		return err
 	} else if ok {
-		if err := s.store.DeleteCollection(ctx, workspace, id); err != nil {
-			return err
-		}
-		return nil
+		return s.store.DeleteCollection(ctx, workspace, id)
 	}
 
 	if _, err := s.store.Node(ctx, id); err != nil {
 		return err
 	}
-	if err := s.store.DeleteNode(ctx, id); err != nil {
-		return err
-	}
-	return nil
+	return s.store.DeleteNode(ctx, id)
 }
 
 // SaveNode writes the card's edits back, keeping the tree-owned fields (position, creation time).
@@ -445,10 +423,7 @@ func (s *Collections) SaveNode(
 	stored.Form = domain.OrEmpty(edited.Form)
 	stored.BodyFile = edited.BodyFile
 	stored.Auth = edited.Auth
-	if err := s.store.SaveNode(ctx, stored); err != nil {
-		return err
-	}
-	return nil
+	return s.store.SaveNode(ctx, stored)
 }
 
 // defaultMethod is what a request gets when the tree did not name one — the tree offers GET first,

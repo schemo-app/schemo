@@ -15,11 +15,9 @@ import (
 
 	accountv1 "github.com/schemo-app/proto/go/account/v1"
 	"golang.org/x/oauth2"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
-
-// The account API, in the app's own words. Every method here is a thin reading of one call — the
-// decisions about when to make it are the service's, and this is only the translation.
 
 // Me is the account as the server describes it, including this device's session id. The plan is
 // asked separately.
@@ -131,18 +129,6 @@ func fromTimestamp(stamp *timestamppb.Timestamp) time.Time {
 		return time.Time{}
 	}
 	return stamp.AsTime()
-}
-
-// refuse turns a call failure into the app's refusal, telling a server that answered (whose answer
-// decides the account) from one that is merely away.
-func refuse(err error) error {
-	if err == nil {
-		return nil
-	}
-	if domain.CodeOf(err) != "" {
-		return err
-	}
-	return domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 }
 
 // scopes asks for identity, email and `offline_access`, without which there is no refresh token.
@@ -340,7 +326,7 @@ func (c *OIDC) endpoints(ctx context.Context, address string) (oauth2.Endpoint, 
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		strings.TrimSuffix(address, "/")+"/.well-known/openid-configuration", nil)
 	if err != nil {
-		return oauth2.Endpoint{}, refuse(err)
+		return oauth2.Endpoint{}, domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 	}
 	request.Header.Set("Accept", "application/json")
 
@@ -448,22 +434,11 @@ func setDevice(request *http.Request, device domain.Device) {
 	request.Header.Set("X-Device-Version", device.AppVersion)
 }
 
-// callAccount is one API request: the channel, the token in the metadata, and the refusal it came back
-// with.
 func callAccount[T any](c *OIDC, ctx context.Context, address, access string,
 	do func(context.Context, accountv1.AccountServiceClient) (T, error)) (T, error) {
-	var nothing T
-
-	conn, err := c.dialer.Client(address)
-	if err != nil {
-		return nothing, err
-	}
-
-	answer, err := do(Authorized(ctx, access), accountv1.NewAccountServiceClient(conn))
-	if err != nil {
-		return nothing, FromStatus(err)
-	}
-	return answer, nil
+	return call(ctx, c.dialer, address, access, func(ctx context.Context, conn *grpc.ClientConn) (T, error) {
+		return do(ctx, accountv1.NewAccountServiceClient(conn))
+	})
 }
 
 // HTTPClient keeps account TLS independent of request editor settings.

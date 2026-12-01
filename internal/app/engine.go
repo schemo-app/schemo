@@ -2,74 +2,21 @@ package app
 
 import (
 	"context"
-	"sync"
 
 	"schemo/internal/domain"
 	"schemo/internal/request"
 )
 
+// engineExecutor hands history's attempts to the engine with the jar; the engine leaves the jar
+// alone while the settings say cookies are not sent.
 type engineExecutor struct {
-	engine  *request.Engine
-	jar     request.EngineJar
-	cookies *cookiePolicy
+	engine *request.Engine
+	jar    request.EngineJar
 }
 
 var _ request.Executor = engineExecutor{}
 
 func (e engineExecutor) Execute(ctx context.Context, req request.Request) (*domain.Response, error) {
-	if e.cookies.sending() {
-		req.Jar = e.jar
-	}
+	req.Jar = e.jar
 	return e.engine.Do(ctx, req), nil
-}
-
-type outbound struct {
-	engine  *request.Engine
-	cookies *cookiePolicy
-}
-
-func (o outbound) Apply(net domain.Network) {
-	o.engine.Apply(net)
-	o.cookies.set(net.Requests.Cookies)
-}
-
-// cookiePolicy keeps the cookie switch in memory rather than reading the setting: the draft asks on
-// every preparation, so a read there would be a database read per keystroke.
-type cookiePolicy struct {
-	mu sync.RWMutex
-	on bool
-}
-
-// On until the settings say otherwise: the answer before they are read must not be the one that
-// changes behaviour.
-func newCookiePolicy() *cookiePolicy {
-	return &cookiePolicy{on: true}
-}
-
-func (p *cookiePolicy) set(on bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.on = on
-}
-
-func (p *cookiePolicy) sending() bool {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return p.on
-}
-
-// cookieSwitch is the jar as the setting leaves it: the same jar while cookies are sent, and one
-// that answers nothing when they are not.
-type cookieSwitch struct {
-	cookies *request.Cookies
-	policy  *cookiePolicy
-}
-
-var _ request.CookieHeaders = cookieSwitch{}
-
-func (c cookieSwitch) CookieHeader(ctx context.Context, workspace, rawURL string) (string, error) {
-	if !c.policy.sending() {
-		return "", nil
-	}
-	return c.cookies.CookieHeader(ctx, workspace, rawURL)
 }

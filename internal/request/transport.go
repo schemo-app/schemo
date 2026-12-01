@@ -66,12 +66,7 @@ func loopbackDial(ctx context.Context, network, address string) (net.Conn, error
 
 func socksDial(proxy domain.ProxySettings) func(context.Context, string, string) (net.Conn, error) {
 	direct := &net.Dialer{Timeout: dialTimeout, KeepAlive: dialTimeout}
-	proxied, err := socksThrough(proxy.Address(), proxy.User, proxy.Password)
-	if err != nil {
-		// tcp is a network the dialer always speaks, so this does not happen; a proxy the engine
-		// could not reach through is one it does without.
-		return direct.DialContext
-	}
+	proxied := socksThrough(proxy.Address(), proxy.User, proxy.Password)
 	kept := bypassOf(proxy)
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if kept(addr) {
@@ -81,20 +76,12 @@ func socksDial(proxy domain.ProxySettings) func(context.Context, string, string)
 	}
 }
 
-func socksThrough(
-	address, user, password string,
-) (func(context.Context, string, string) (net.Conn, error), error) {
-	held, err := xproxy.SOCKS5("tcp", address, socksAuth(user, password),
+// socksThrough dials through a SOCKS5 proxy. x/net builds the dialer without ever failing, and the
+// one it builds takes a context.
+func socksThrough(address, user, password string) func(context.Context, string, string) (net.Conn, error) {
+	held, _ := xproxy.SOCKS5("tcp", address, socksAuth(user, password),
 		&net.Dialer{Timeout: dialTimeout, KeepAlive: dialTimeout})
-	if err != nil {
-		return nil, err
-	}
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if through, ok := held.(xproxy.ContextDialer); ok {
-			return through.DialContext(ctx, network, addr)
-		}
-		return held.Dial(network, addr)
-	}, nil
+	return held.(xproxy.ContextDialer).DialContext
 }
 
 func socksAuth(user, password string) *xproxy.Auth {

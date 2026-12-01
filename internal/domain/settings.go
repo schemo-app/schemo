@@ -362,7 +362,7 @@ func (s *Settings) Normalize() {
 	s.Requests.MaxRedirects = clamp(s.Requests.MaxRedirects, 0, MaxRequestRedirect)
 
 	orDefault(&s.Appearance.Accent, AccentBlue)
-	s.Appearance.Size = SizeOf(string(s.Appearance.Size))
+	orDefault(&s.Appearance.Size, SizeMedium)
 	orDefault(&s.Appearance.MonoFont, MonoSystem)
 	s.Appearance.MonoSize = clamp(s.Appearance.MonoSize, MinMonoSize, MaxMonoSize)
 }
@@ -455,23 +455,6 @@ const (
 
 func (s UISize) Valid() bool {
 	return s == SizeSmall || s == SizeMedium || s == SizeLarge
-}
-
-// SizeOf reads a scale by its saved name. Percentage steps written by older builds map to the
-// nearest named size, so an upgrade never resizes the window.
-func SizeOf(name string) UISize {
-	switch UISize(name) {
-	case "90":
-		return SizeSmall
-	case "100":
-		return SizeMedium
-	case "110", "125":
-		return SizeLarge
-	}
-	if UISize(name).Valid() {
-		return UISize(name)
-	}
-	return SizeMedium
 }
 
 // MonoFont is which family the code is set in. These are the fonts' own names, spelled the same in

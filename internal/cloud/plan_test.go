@@ -30,6 +30,8 @@ func (s planCaller) Caller(context.Context) (domain.Caller, error) {
 	return domain.Caller{Address: "https://api.example.com"}, nil
 }
 
+func (s planCaller) Me(context.Context) (domain.Account, error) { return domain.Account{}, nil }
+
 // newTest is a plan service whose store already keeps a team plan.
 func newPlan(t *testing.T, server fakePlanServer, session planCaller) *Plan {
 	t.Helper()

@@ -9,18 +9,8 @@ import (
 	"schemo/internal/domain"
 )
 
-// Send starts a request and returns its id; the answer arrives as an event, so it can be cancelled
+// send starts a request and returns its id; the answer arrives as an event, so it can be cancelled
 // and a slow endpoint does not hold the call open.
-//
-//wails:ignore
-func (s *History) Send(ctx context.Context, in SendInput) (string, error) {
-	workspace, err := s.scope.ActiveWorkspace(ctx)
-	if err != nil {
-		return "", err
-	}
-	return s.send(ctx, workspace, in)
-}
-
 func (s *History) send(ctx context.Context, workspace string, in SendInput) (string, error) {
 	// Wails ends the start call as soon as it receives the attempt's id.
 	attemptCtx, active, err := s.startAttempt(context.WithoutCancel(ctx), workspace, in)
@@ -130,7 +120,7 @@ func (s *History) executeAttempt(
 		}
 	}
 
-	masked := s.masked(ctx, workspace, in, pass.Request)
+	masked := s.masked(ctx, in, pass.Request)
 	if stream := active.stream; stream != nil {
 		stream.opened = func(response *domain.Response) {
 			record := s.recordFrom(id, workspace, started, in, pass, masked, response)
@@ -184,12 +174,12 @@ func (s *History) executeAttempt(
 
 // masked is the request as history keeps it. If masking fails the unmasked copy is not stored, since
 // that would write a secret in clear.
-func (s *History) masked(ctx context.Context, workspace string, in SendInput, sent *domain.ScriptRequest) Masked {
+func (s *History) masked(ctx context.Context, in SendInput, sent *domain.ScriptRequest) Masked {
 	prepared := Masked{URL: in.MaskedURL, Headers: in.MaskedHeaders, Body: in.MaskedBody}
-	if s.mask == nil || !changed(in, sent) {
+	if in.remask == nil || !changed(in, sent) {
 		return prepared
 	}
-	again, err := s.mask.Mask(ctx, workspace, in, *sent)
+	again, err := in.remask(ctx, *sent)
 	if err != nil {
 		return prepared
 	}

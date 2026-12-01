@@ -73,7 +73,7 @@ environments:
 	if len(summary.Tree) != 2 || summary.Tree[0].Name != "Storefront" || summary.Tree[1].Name != "Legacy" {
 		t.Fatalf("Apply = %+v, want Storefront followed by Legacy", summary)
 	}
-	collection, err := d.Collections.Full(ctx, summary.Tree[0].ID)
+	collection, _, err := d.Collections.Full(ctx, summary.Tree[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}

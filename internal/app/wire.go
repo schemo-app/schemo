@@ -51,7 +51,7 @@ type Services struct {
 	Store    *db.Store
 	Status   *desktop.Status
 	Notifier domain.Notifier
-	Network  outbound
+	Network  *request.Engine
 	Auth     *request.Authorizer
 }
 
@@ -65,7 +65,7 @@ func Assemble(cfg Config) (*Services, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store: %w", err)
 	}
-	var notifier domain.Notifier = newBus(host)
+	var notifier domain.Notifier = host
 	if cfg.Notifier != nil {
 		notifier = cfg.Notifier
 	}
@@ -81,7 +81,6 @@ func Assemble(cfg Config) (*Services, error) {
 	engine := request.NewEngine(request.EngineConfig{UserAgent: info.UserAgent()}, ids)
 	reader := platform.NewFileReader()
 	sandbox := script.NewEngine()
-	policy := newCookiePolicy()
 	auth := request.NewAuthorizer(engine.Client(), host)
 	auth.SetPages(signInPagesFallback)
 
@@ -89,27 +88,23 @@ func Assemble(cfg Config) (*Services, error) {
 	account := cloud.NewAccount(store, keyring, cloud.NewOIDC(cloud.HTTPClient(), dialer), browser, notifier)
 	client := cloud.NewClient(dialer, account)
 
-	network := outbound{engine: engine, cookies: policy}
 	settings := workspace.NewSettings(store, notifier, engine, reader, host.PickRootCertificate)
 	environments := workspace.NewEnvironments(store, store, ids)
 	cookies := request.NewCookies(store, store, ids)
 	scripts := script.NewScripts(sandbox, store, environments, store, ids)
-	sync := cloud.NewSync(store, client, account, store, notifier, ids)
-	// The mask needs the draft, and the draft sends through history: the mask gets it once it exists.
-	mask := &requestMask{environments: environments}
+	sync := cloud.NewSync(store, client, account, notifier, ids)
 	history := request.NewHistory(request.HistoryDeps{
-		Store: store, Scope: store, Jar: cookies, Executor: engineExecutor{engine: engine, jar: cookies, cookies: policy},
-		Notifier: notifier, Retention: store, Source: sync, Screen: scripts, Mask: mask, IDs: ids,
+		Store: store, Scope: store, Jar: cookies, Executor: engineExecutor{engine: engine, jar: cookies},
+		Notifier: notifier, Retention: store, Source: sync, Screen: scripts, Secrets: environments, IDs: ids,
 		Build: info, Host: host,
 	})
 	collections := workspace.NewCollections(store, store, ids)
 	drafts := request.NewDrafts(request.DraftDeps{
 		Engine: engine,
-		Store:  store, Scope: store, Vars: environments, Jar: cookieSwitch{cookies: cookies, policy: policy},
+		Store:  store, Scope: store, Vars: environments, Jar: cookies,
 		Files: reader, Auth: auth, Net: engine, IDs: ids, Collections: collections, History: history,
 		Host: host,
 	})
-	mask.drafts = drafts
 	runs := request.NewRuns(store, collections, environments, drafts, history, scripts, notifier, ids)
 	members := cloud.NewMembers(store, client, account)
 	plan := cloud.NewPlan(store, client, account)
@@ -123,7 +118,7 @@ func Assemble(cfg Config) (*Services, error) {
 
 	extension := agent.NewExtension(agent.NewCapture(host, history, settings), dir, info)
 	mcp := agent.NewMCP(agent.NewTools(workspaces, collections, runs, history, environments), notifier, info)
-	watchSettings(settings, network, host, mcp, extension, history)
+	watchSettings(settings, engine, host, mcp, extension, history)
 
 	store.SetWake(sync.WakeWorkspace)
 	store.SetNotify(func(changed domain.Changed) { notifier.Publish(domain.TopicChanged, changed) })
@@ -154,7 +149,7 @@ func Assemble(cfg Config) (*Services, error) {
 		Store:    store,
 		Status:   desktop.NewStatus(),
 		Notifier: notifier,
-		Network:  network,
+		Network:  engine,
 		Auth:     auth,
 	}, nil
 }
@@ -172,7 +167,7 @@ func Build(assets desktop.Assets) (*App, error) {
 		return nil, err
 	}
 	initStorage := desktop.OpenStorage(s.Store, s.Status, dir)
-	app := desktop.NewApp(host, info, assets, dir, s.Status, initStorage)
+	app := desktop.NewApp(host, info, assets, dir, s.Status)
 	s.Updates = desktop.NewUpdates(desktop.NewUpdater(app, info, host), s.Store, host, info)
 	s.Settings.Watch(func(_ context.Context, before, after domain.Settings) error {
 		if before.UpdateChannel != after.UpdateChannel ||
@@ -183,19 +178,7 @@ func Build(assets desktop.Assets) (*App, error) {
 		return nil
 	})
 
-	start, stop := newStartup(startupDeps{
-		Status:     s.Status,
-		Workspaces: s.Workspaces,
-		Records:    s.History,
-		Sync:       s.Sync,
-		Pages:      s.Publications,
-		Bridge:     s.Extension,
-		MCP:        s.MCP,
-		Updates:    s.Updates,
-		Store:      s.Store,
-		Network:    s.Network,
-		Host:       host,
-	})
+	start, stop := newStartup(s, host)
 	s.System = NewSystem(host, info, s.Status, initStorage, start, dir, s.Auth)
 	setup(app, host, s.Status, s.ServicesIn, info, s.Store)
 

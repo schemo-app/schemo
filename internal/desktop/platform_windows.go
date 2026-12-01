@@ -3,7 +3,11 @@
 package desktop
 
 import (
+	"sync"
+	"unsafe"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/w32"
 
 	"schemo/internal/domain"
@@ -17,17 +21,26 @@ func systemIsDark() bool {
 	return w32.IsCurrentlyDarkMode()
 }
 
-func appearanceFor(theme domain.Theme) domain.Theme {
-	if theme != domain.ThemeSystem {
-		return theme
+func prepareGlassWindow(window *application.WebviewWindow, _ domain.Theme) {
+	hwnd := w32.HWND(window.NativeWindow())
+	if hwnd == 0 || window.IsVisible() {
+		return
 	}
-	if systemIsDark() {
-		return domain.ThemeDark
-	}
-	return domain.ThemeLight
+	setTransitions(hwnd, false)
+	var restore sync.Once
+	window.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
+		restore.Do(func() { setTransitions(hwnd, true) })
+	})
 }
 
-func prepareGlassWindow(*application.WebviewWindow, domain.Theme) {}
+func setTransitions(hwnd w32.HWND, enabled bool) {
+	var disabled int32 // a Win32 BOOL
+	if !enabled {
+		disabled = 1
+	}
+	w32.DwmSetWindowAttribute(hwnd, w32.DWMWA_TRANSITIONS_FORCEDISABLED,
+		unsafe.Pointer(&disabled), unsafe.Sizeof(disabled))
+}
 
 func hideToolbarInFullscreen(*application.WebviewWindow) {}
 

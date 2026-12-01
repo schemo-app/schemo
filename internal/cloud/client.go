@@ -26,51 +26,58 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Account-level questions the engine asks before exchanging anything.
-
 // Workspaces lists the account's workspaces and the organisation the caller owns. Only workspaces in
 // that organisation are synced; invited ones are listed but never filled.
 func (c *Client) Workspaces(ctx context.Context, caller domain.Caller) (domain.AccountWorkspaces, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*workspacev1.ListResponse, error) {
+	own := ""
+	held, err := callServer(c, ctx, caller,
+		func(ctx context.Context, conn *grpc.ClientConn) ([]*workspacev1.Workspace, error) {
 			client := workspacev1.NewWorkspaceServiceClient(conn)
-			result := workspacev1.ListResponse_builder{}.Build()
-			token := ""
-			for {
+			return allPages(func(token string) ([]*workspacev1.Workspace, string, error) {
 				page, err := client.List(ctx, workspacev1.ListRequest_builder{PageToken: token}.Build())
-				if err != nil {
-					return nil, err
-				}
-				result.SetWorkspaces(append(result.GetWorkspaces(), page.GetWorkspaces()...))
-				result.SetOwnOrgId(page.GetOwnOrgId())
-				token = page.GetNextPageToken()
-				if token == "" {
-					return result, nil
-				}
-			}
+				own = page.GetOwnOrgId()
+				return page.GetWorkspaces(), page.GetNextPageToken(), err
+			})
 		})
 	if err != nil {
 		return domain.AccountWorkspaces{}, err
 	}
 
-	own := answer.GetOwnOrgId()
-	out := domain.AccountWorkspaces{
-		Workspaces: make([]domain.RemoteWorkspace, 0, len(answer.GetWorkspaces())),
-		OwnOrgID:   own,
-	}
-	for _, workspace := range answer.GetWorkspaces() {
-		out.Workspaces = append(out.Workspaces, domain.RemoteWorkspace{
-			ID:      workspace.GetId(),
-			Name:    workspace.GetName(),
-			Colour:  workspace.GetColor(),
-			Version: int32(workspace.GetVersion()),
-			OwnOrg:  own != "" && workspace.GetOrgId() == own,
-			OrgID:   workspace.GetOrgId(),
-			Kind:    kindOf(workspace.GetKind()),
-			Access:  accessOf(workspace),
-		})
+	out := domain.AccountWorkspaces{Workspaces: make([]domain.RemoteWorkspace, 0, len(held)), OwnOrgID: own}
+	for _, workspace := range held {
+		out.Workspaces = append(out.Workspaces, remoteWorkspaceOf(workspace, own))
 	}
 	return out, nil
+}
+
+func remoteWorkspaceOf(workspace *workspacev1.Workspace, ownOrg string) domain.RemoteWorkspace {
+	return domain.RemoteWorkspace{
+		ID:      workspace.GetId(),
+		Name:    workspace.GetName(),
+		Colour:  workspace.GetColor(),
+		Version: int32(workspace.GetVersion()),
+		OwnOrg:  ownOrg != "" && workspace.GetOrgId() == ownOrg,
+		OrgID:   workspace.GetOrgId(),
+		Kind:    kindOf(workspace.GetKind()),
+		Access:  accessOf(workspace),
+	}
+}
+
+// allPages follows page tokens until the server has no more to give.
+func allPages[T any](next func(token string) ([]T, string, error)) ([]T, error) {
+	var all []T
+	token := ""
+	for {
+		items, following, err := next(token)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, items...)
+		if following == "" {
+			return all, nil
+		}
+		token = following
+	}
 }
 
 // permWrite is the account's permission to put anything into a workspace, the word a push of content
@@ -114,17 +121,9 @@ func (c *Client) Create(
 		return domain.RemoteWorkspace{}, err
 	}
 
-	held := answer.GetWorkspace()
-	return domain.RemoteWorkspace{
-		ID:      held.GetId(),
-		Name:    held.GetName(),
-		Colour:  held.GetColor(),
-		Kind:    kindOf(held.GetKind()),
-		OrgID:   held.GetOrgId(),
-		Version: int32(held.GetVersion()),
-		OwnOrg:  true,
-		Access:  accessOf(held),
-	}, nil
+	created := remoteWorkspaceOf(answer.GetWorkspace(), "")
+	created.OwnOrg = true
+	return created, nil
 }
 
 // DeleteWorkspace ends a workspace in the account; the server trashes it and lets every device learn
@@ -196,54 +195,58 @@ func workspaceKindOut(kind domain.WorkspaceKind) workspacev1.WorkspaceKind {
 	return workspacev1.WorkspaceKind_WORKSPACE_KIND_TEAM
 }
 
-// Refuser notifies account management when an authentication session is invalidated by server.
-type Refuser interface {
-	Refused(ctx context.Context, sessionID string)
-}
-
-// Client executes server RPC requests with automatic context timeouts and error conversion.
+// Client is the gRPC API of the account's server. A call refused for the session tells the account,
+// which refreshes or ends it.
 type Client struct {
 	dialer  *Dialer
-	session Refuser
+	account *Account
 }
 
-// NewClient creates an initialized server Client instance.
-func NewClient(dialer *Dialer, session Refuser) *Client {
-	return &Client{dialer: dialer, session: session}
+func NewClient(dialer *Dialer, account *Account) *Client {
+	return &Client{dialer: dialer, account: account}
 }
 
-// callTimeout defines the maximum duration allowed for a single RPC execution (2 minutes).
 const callTimeout = 2 * time.Minute
 
-// callServer wraps gRPC invocation with connection acquisition, timeout context, and error handling.
 func callServer[T any](
 	c *Client,
 	ctx context.Context,
 	caller domain.Caller,
 	do func(context.Context, *grpc.ClientConn) (T, error),
 ) (T, error) {
-	var nothing T
-
-	conn, err := c.dialer.Client(caller.Address)
-	if err != nil {
-		return nothing, err
-	}
-
 	timed, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 
-	answer, err := do(Authorized(timed, caller.Access), conn)
+	answer, err := call(timed, c.dialer, caller.Address, caller.Access, do)
 	if err != nil {
-		return nothing, c.refusal(ctx, caller, err)
+		return answer, c.refusal(ctx, caller, err)
 	}
 	return answer, nil
 }
 
-// refusal processes gRPC errors into domain errors and triggers session refusal callbacks.
+// call is one RPC on the connection shared by everything that talks to address.
+func call[T any](
+	ctx context.Context,
+	dialer *Dialer,
+	address, access string,
+	do func(context.Context, *grpc.ClientConn) (T, error),
+) (T, error) {
+	var nothing T
+	conn, err := dialer.Client(address)
+	if err != nil {
+		return nothing, err
+	}
+	answer, err := do(Authorized(ctx, access), conn)
+	if err != nil {
+		return nothing, FromStatus(err)
+	}
+	return answer, nil
+}
+
 func (c *Client) refusal(ctx context.Context, caller domain.Caller, err error) error {
 	held := FromStatus(err)
-	if domain.CodeOf(held) == domain.CodeNotSignedIn && c.session != nil {
-		c.session.Refused(ctx, caller.SessionID)
+	if domain.CodeOf(held) == domain.CodeNotSignedIn {
+		c.account.Refused(ctx, caller.SessionID)
 	}
 	return held
 }
@@ -306,7 +309,6 @@ func (c *Client) Connect(
 	}
 }
 
-// Keepalive parameters for idle connection health checks.
 const (
 	pingEvery = 30 * time.Second
 	pingWait  = 10 * time.Second
@@ -315,18 +317,16 @@ const (
 // maxRecvBytes fits a record with both bodies (up to 8 MiB each), above gRPC's 4 MiB default.
 const maxRecvBytes = 32 << 20
 
-// Dialer manages reusable gRPC client connections keyed by server host address.
+// Dialer keeps one gRPC connection per server address.
 type Dialer struct {
 	mu    sync.Mutex
 	conns map[string]*grpc.ClientConn
 }
 
-// NewDialer creates an initialized gRPC Dialer instance.
 func NewDialer() *Dialer {
 	return &Dialer{conns: map[string]*grpc.ClientConn{}}
 }
 
-// Client returns an existing gRPC client connection for address or initializes a new one.
 func (d *Dialer) Client(address string) (*grpc.ClientConn, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -364,18 +364,6 @@ func (d *Dialer) Client(address string) (*grpc.ClientConn, error) {
 	return conn, nil
 }
 
-// Close closes all cached gRPC connections and resets internal connection map.
-func (d *Dialer) Close() {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	for address, conn := range d.conns {
-		_ = conn.Close()
-		delete(d.conns, address)
-	}
-}
-
-// Authorized attaches a Bearer authorization token to outgoing gRPC metadata context.
 func Authorized(ctx context.Context, access string) context.Context {
 	return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+access)
 }

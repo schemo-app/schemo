@@ -28,10 +28,6 @@ import (
 	"schemo/internal/domain"
 )
 
-func rpcReplayOptions(options domain.ProtocolOptions) *domain.ReplayOptions {
-	return &domain.ReplayOptions{RPCMethod: options.RPCMethod, Descriptors: options.Descriptors}
-}
-
 func rpcRecord(body string, in SendInput) (string, *domain.ReplayOptions, string) {
 	if in.RecordOptions == nil {
 		return body, nil, ""
@@ -158,37 +154,9 @@ func (e *Engine) callRPC(ctx context.Context, spec Spec, cfg EngineConfig, start
 	}
 	defer client.Close()
 
-	var file protoreflect.FileDescriptor
-	resolver, err := rpcDescriptors(spec.rpc.descriptors)
+	descriptor, resolver, err := resolveRPCMethod(ctx, client, spec, service, method)
 	if err != nil {
 		return stopped(response, err)
-	}
-	if resolver != nil {
-		descriptor, err := resolver.FindDescriptorByName(protoreflect.FullName(service))
-		if err != nil {
-			return stopped(response, fmt.Errorf("gRPC service %s: %w", service, err))
-		}
-		file = descriptor.ParentFile()
-	} else {
-		file, err = reflectFile(ctx, client, protoreflect.FullName(service))
-		if err != nil {
-			return stopped(response, withRPCHint(fmt.Errorf("gRPC reflection: %w", err), spec.URL))
-		}
-		resolver, err = rpcTypes([]protoreflect.FileDescriptor{file})
-		if err != nil {
-			return stopped(response, err)
-		}
-	}
-	svc := file.Services().ByName(protoreflect.FullName(service).Name())
-	if svc == nil || string(svc.FullName()) != service {
-		return stopped(response, fmt.Errorf("gRPC service %s was not found", service))
-	}
-	descriptor := svc.Methods().ByName(protoreflect.Name(method))
-	if descriptor == nil {
-		return stopped(response, fmt.Errorf("gRPC method %s/%s was not found", service, method))
-	}
-	if descriptor.IsStreamingClient() {
-		return stopped(response, fmt.Errorf("gRPC method %s requires client streaming", method))
 	}
 
 	input := dynamicpb.NewMessage(descriptor.Input())
@@ -201,7 +169,7 @@ func (e *Engine) callRPC(ctx context.Context, spec Spec, cfg EngineConfig, start
 	}
 	output := dynamicpb.NewMessage(descriptor.Output())
 	path := "/" + service + "/" + method
-	limit := int(e.cfg.MaxBodyBytes)
+	limit := int(cfg.MaxBodyBytes)
 	var headers, trailers metadata.MD
 	jsonWriter := protojson.MarshalOptions{Resolver: resolver}
 	if descriptor.IsStreamingServer() {
@@ -210,15 +178,11 @@ func (e *Engine) callRPC(ctx context.Context, spec Spec, cfg EngineConfig, start
 		err = client.Invoke(ctx, path, input, output, grpc.Header(&headers), grpc.Trailer(&trailers),
 			grpc.MaxCallRecvMsgSize(limit))
 		if err == nil {
-			data, encodeErr := jsonWriter.Marshal(output)
+			var encodeErr error
+			response.Body, response.BodyTruncated, encodeErr = rpcAnswer(jsonWriter, output, limit)
 			if encodeErr != nil {
 				return stopped(response, encodeErr)
 			}
-			if len(data) > limit {
-				response.BodyTruncated = true
-				data = data[:limit]
-			}
-			response.Body = string(data)
 		}
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
@@ -231,6 +195,58 @@ func (e *Engine) callRPC(ctx context.Context, spec Spec, cfg EngineConfig, start
 		response.Error = rpcHint(status.Convert(err).Message(), spec.URL)
 	}
 	return response
+}
+
+// resolveRPCMethod finds the method a call names and the types its messages are read with: from the
+// descriptors the request carries, or else by asking the server.
+func resolveRPCMethod(
+	ctx context.Context, client *grpc.ClientConn, spec Spec, service, method string,
+) (protoreflect.MethodDescriptor, *rpcResolver, error) {
+	var file protoreflect.FileDescriptor
+	resolver, err := rpcDescriptors(spec.rpc.descriptors)
+	if err != nil {
+		return nil, nil, err
+	}
+	if resolver != nil {
+		descriptor, err := resolver.FindDescriptorByName(protoreflect.FullName(service))
+		if err != nil {
+			return nil, nil, fmt.Errorf("gRPC service %s: %w", service, err)
+		}
+		file = descriptor.ParentFile()
+	} else {
+		file, err = reflectFile(ctx, client, protoreflect.FullName(service))
+		if err != nil {
+			return nil, nil, withRPCHint(fmt.Errorf("gRPC reflection: %w", err), spec.URL)
+		}
+		resolver, err = rpcTypes([]protoreflect.FileDescriptor{file})
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	svc := file.Services().ByName(protoreflect.FullName(service).Name())
+	if svc == nil || string(svc.FullName()) != service {
+		return nil, nil, fmt.Errorf("gRPC service %s was not found", service)
+	}
+	descriptor := svc.Methods().ByName(protoreflect.Name(method))
+	if descriptor == nil {
+		return nil, nil, fmt.Errorf("gRPC method %s/%s was not found", service, method)
+	}
+	if descriptor.IsStreamingClient() {
+		return nil, nil, fmt.Errorf("gRPC method %s requires client streaming", method)
+	}
+	return descriptor, resolver, nil
+}
+
+// rpcAnswer is a unary answer written out as JSON, cut at the size limit.
+func rpcAnswer(writer protojson.MarshalOptions, output *dynamicpb.Message, limit int) (string, bool, error) {
+	data, err := writer.Marshal(output)
+	if err != nil {
+		return "", false, err
+	}
+	if len(data) > limit {
+		return string(data[:limit]), true, nil
+	}
+	return string(data), false, nil
 }
 
 func receiveRPC(

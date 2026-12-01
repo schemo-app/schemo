@@ -5,7 +5,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"schemo/internal/domain"
+	"schemo/internal/platform"
 )
 
 // Window pages; each is also a Vite entry in frontend/vite.config.ts.
@@ -48,7 +48,7 @@ func (h *Host) showPage(spec page, params url.Values) (existing application.Wind
 	}
 	return nil, app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             spec.name,
-		Title:            h.windowTitle(),
+		Title:            platform.Name,
 		Width:            spec.width,
 		Height:           spec.height,
 		MinWidth:         minWidth,
@@ -110,15 +110,6 @@ func (h *Host) CloseMainWindow() {
 	if win := h.MainWindow(); win != nil {
 		win.Close()
 	}
-}
-
-// heldTheme is the stored theme choice, or "system" when none was stored yet.
-func (h *Host) heldTheme() domain.Theme {
-	theme, _ := h.theme.Load().(string)
-	if theme == "" {
-		return domain.ThemeSystem
-	}
-	return domain.Theme(theme)
 }
 
 func UseCustomTitlebar() bool {

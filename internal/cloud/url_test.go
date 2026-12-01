@@ -28,9 +28,7 @@ func TestRemoteProvidersCannotDowngradeToLoopback(t *testing.T) {
 }
 
 func TestGRPCRejectsRemotePlaintextBeforeDialing(t *testing.T) {
-	dialer := NewDialer()
-	defer dialer.Close()
-	if _, err := dialer.Client("http://cloud.example:8080"); err == nil {
+	if _, err := NewDialer().Client("http://cloud.example:8080"); err == nil {
 		t.Fatal("created an insecure remote gRPC connection")
 	}
 }

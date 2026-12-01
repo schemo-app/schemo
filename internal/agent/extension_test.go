@@ -5,44 +5,18 @@ import (
 	"net"
 	"os"
 	"runtime"
-	"sync"
+	"slices"
 	"testing"
 	"time"
 
+	"schemo/internal/db"
+	"schemo/internal/db/dbtest"
+	"schemo/internal/desktop"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
+	"schemo/internal/request"
+	"schemo/internal/workspace"
 )
-
-type recordingIngest struct {
-	mu      sync.Mutex
-	states  []CaptureState
-	gone    int
-	filters []domain.CaptureFilters
-}
-
-func (r *recordingIngest) Captured(CapturedRequest) {}
-func (r *recordingIngest) StateChanged(st CaptureState) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.states = append(r.states, st)
-}
-func (r *recordingIngest) ClientGone() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.gone++
-}
-func (r *recordingIngest) FocusRequested(FocusRequest) {}
-func (r *recordingIngest) FiltersChanged(f domain.CaptureFilters) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.filters = append(r.filters, f)
-}
-
-func (r *recordingIngest) count() (int, int) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.states), r.gone
-}
 
 // shortDir keeps the socket path under the ~104-byte limit a unix socket has: the folder a test is
 // handed gets long enough on macOS to cross it, and a socket over the limit fails to bind without
@@ -61,15 +35,31 @@ func shortDir(t *testing.T) platform.DataDir {
 	return platform.DataDir(dir)
 }
 
-func startServer(t *testing.T, dir platform.DataDir) (*Extension, *recordingIngest) {
+// startServer runs the extension over the app's real capture: history and settings in a fresh
+// store, and a host with no window, so what reaches the window is not observed here.
+func startServer(t *testing.T, dir platform.DataDir) (*Extension, *db.Store) {
 	t.Helper()
-	ingest := &recordingIngest{}
-	s := NewExtension(ingest, dir, platform.BuildInfo{Slug: "schemo", Version: "test"})
+	store := dbtest.New(t)
+	host := desktop.NewHost()
+	history := request.NewHistory(request.HistoryDeps{
+		Store: store, Scope: store, Notifier: host, IDs: platform.NewIDGen(), Host: host,
+	})
+	settings := workspace.NewSettings(store, host, nil, platform.NewFileReader(), nil)
+	s := NewExtension(NewCapture(host, history, settings), dir, platform.BuildInfo{Slug: "schemo", Version: "test"})
 	if err := s.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	t.Cleanup(func() { _ = s.Shutdown(t.Context()) })
-	return s, ingest
+	return s, store
+}
+
+func connected(s *Extension) bool { return s.Status().Connected }
+
+// heldState is what the extension last said, as the server keeps it.
+func heldState(s *Extension) CaptureState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state
 }
 
 func connect(t *testing.T, dir platform.DataDir) net.Conn {
@@ -115,7 +105,7 @@ func eventually(t *testing.T, what string, cond func() bool) {
 
 func TestAConnectionIsGreetedAndHeard(t *testing.T) {
 	dir := shortDir(t)
-	_, ingest := startServer(t, dir)
+	s, _ := startServer(t, dir)
 	conn := connect(t, dir)
 
 	if hello := read(t, conn); hello["type"] != "hello" || hello["app"] != "schemo" {
@@ -123,7 +113,31 @@ func TestAConnectionIsGreetedAndHeard(t *testing.T) {
 	}
 	send(t, conn, CaptureState{Type: "state", Tabs: 1})
 
-	eventually(t, "the state frame", func() bool { n, _ := ingest.count(); return n == 1 })
+	eventually(t, "the state frame", func() bool { return connected(s) && heldState(s).Tabs == 1 })
+}
+
+// A captured request is stored as a browser record of the workspace the window shows.
+func TestACaptureLandsInHistory(t *testing.T) {
+	dir := shortDir(t)
+	_, store := startServer(t, dir)
+	conn := connect(t, dir)
+	read(t, conn)
+
+	send(t, conn, CapturedRequest{
+		Type: "request", Method: "GET", URL: "https://example.com/api/users", Status: 200,
+		ResponseHeaders: map[string]string{"Content-Type": "application/json"}, TabTitle: "Users",
+	})
+
+	var records []domain.Record
+	eventually(t, "the record", func() bool {
+		var err error
+		records, err = store.Records(t.Context(), domain.WorkspacePersonalID, domain.SourceBrowser, 10)
+		return err == nil && len(records) == 1
+	})
+	if got := records[0]; got.URL != "https://example.com/api/users" || got.Status != 200 ||
+		got.ContentType != "application/json" || got.TabTitle != "Users" {
+		t.Errorf("record = %+v, want the captured request", got.RecordSummary)
+	}
 }
 
 func TestBroadcastReachesTheExtension(t *testing.T) {
@@ -144,31 +158,38 @@ func TestBroadcastReachesTheExtension(t *testing.T) {
 	}
 }
 
-func TestTheLastConnectionGoingIsReported(t *testing.T) {
+// The last browser leaving takes its state with it, so a window opened later draws no browser.
+func TestTheLastConnectionGoingForgetsItsState(t *testing.T) {
 	dir := shortDir(t)
-	_, ingest := startServer(t, dir)
+	s, _ := startServer(t, dir)
 	conn := connect(t, dir)
 	read(t, conn)
 	send(t, conn, CaptureState{Type: "state", Tabs: 1})
-	eventually(t, "the state frame", func() bool { n, _ := ingest.count(); return n == 1 })
+	eventually(t, "the state frame", func() bool { return heldState(s).Tabs == 1 })
 
 	_ = conn.Close()
 
-	eventually(t, "ClientGone", func() bool { _, gone := ingest.count(); return gone == 1 })
+	eventually(t, "the state to be forgotten", func() bool {
+		return !connected(s) && heldState(s).Tabs == 0
+	})
 }
 
-func TestAProbeLeavingIsNotTheExtensionGoing(t *testing.T) {
+// The popup probes the socket with a frame the extension never sends; that peer is not a browser.
+func TestAProbeIsNotTheExtension(t *testing.T) {
 	dir := shortDir(t)
-	_, ingest := startServer(t, dir)
+	s, _ := startServer(t, dir)
 	conn := connect(t, dir)
 	read(t, conn)
 	send(t, conn, map[string]string{"type": "probe"})
-
-	_ = conn.Close()
+	eventually(t, "the probe's client", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.clients) == 1
+	})
 
 	time.Sleep(200 * time.Millisecond)
-	if _, gone := ingest.count(); gone != 0 {
-		t.Errorf("a probe leaving was reported as the extension going away")
+	if connected(s) {
+		t.Errorf("status = %+v, want a probe not counted as a connected browser", s.Status())
 	}
 }
 
@@ -230,7 +251,7 @@ func TestASecondCopyDoesNotTakeTheSocket(t *testing.T) {
 	dir := shortDir(t)
 	startServer(t, dir)
 
-	second := NewExtension(nil, dir, platform.BuildInfo{})
+	second := NewExtension(Capture{}, dir, platform.BuildInfo{})
 	if err := second.Start(); err == nil {
 		_ = second.Shutdown(t.Context())
 		t.Fatalf("a second server took the socket of a running one")
@@ -240,7 +261,7 @@ func TestASecondCopyDoesNotTakeTheSocket(t *testing.T) {
 
 func TestFiltersFromOneBrowserAreStoredAndReachTheOthers(t *testing.T) {
 	dir := shortDir(t)
-	s, ingest := startServer(t, dir)
+	s, store := startServer(t, dir)
 	chrome := connect(t, dir)
 	firefox := connect(t, dir)
 	read(t, chrome)
@@ -256,9 +277,9 @@ func TestFiltersFromOneBrowserAreStoredAndReachTheOthers(t *testing.T) {
 	if frame := read(t, firefox); frame["type"] != "filters" {
 		t.Fatalf("the other browser got %v, want the filters", frame)
 	}
-	ingest.mu.Lock()
-	defer ingest.mu.Unlock()
-	if len(ingest.filters) != 1 || !ingest.filters[0].JSON {
-		t.Errorf("stored %+v, want the edited filters", ingest.filters)
-	}
+	eventually(t, "the filters to be stored", func() bool {
+		stored, err := store.Preferences(t.Context())
+		return err == nil && stored.CaptureFilters.JSON &&
+			slices.Equal(stored.CaptureFilters.Hosts, []string{"*.example.com"})
+	})
 }

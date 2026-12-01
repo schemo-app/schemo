@@ -9,15 +9,11 @@ import (
 
 const eventStreamMediaType = "text/event-stream"
 
+// protocolRules are what a protocol other than plain HTTP fixes about a request, whatever the draft
+// says.
 type protocolRules struct {
 	bodyKind     domain.BodyKind
-	metadata     bool
-	cookieURL    func(string) string
-	resolveFrame bool
 	headers      []domain.HeaderPair
-	encodeBody   func(parts, bool) (string, error)
-	replay       func(domain.ProtocolOptions) *domain.ReplayOptions
-	record       func(string, SendInput) (string, *domain.ReplayOptions, string)
 	commandError error
 }
 
@@ -28,22 +24,13 @@ var protocols = map[domain.Protocol]protocolRules{
 			{Name: "Content-Type", Value: domain.MediaJSON},
 			{Name: "Accept", Value: "application/graphql-response+json, application/json"},
 		},
-		encodeBody: graphQLBody,
-		replay:     graphQLReplayOptions,
-		record:     graphQLRecord,
 	},
 	domain.ProtocolGRPC: {
 		bodyKind:     domain.BodyJSON,
-		metadata:     true,
-		encodeBody:   func(input parts, _ bool) (string, error) { return input.body, nil },
-		replay:       rpcReplayOptions,
-		record:       rpcRecord,
 		commandError: errors.New("gRPC requires an RPC client"),
 	},
 	domain.ProtocolWebSocket: {
 		bodyKind:     domain.BodyRaw,
-		cookieURL:    webSocketHTTPURL,
-		resolveFrame: true,
 		commandError: errors.New("WebSocket requires a session client"),
 	},
 	domain.ProtocolSSE: {
@@ -66,11 +53,17 @@ func requestBodyKind(draft domain.Draft) domain.BodyKind {
 	return domain.KindOf(draft.BodyKind)
 }
 
-func (rules protocolRules) body(input parts, masked bool) (string, error) {
-	if rules.encodeBody == nil {
+// protocolBody is the body a protocol other than plain HTTP writes from the request's texts; a live
+// protocol sends none.
+func protocolBody(protocol domain.Protocol, input parts, masked bool) (string, error) {
+	switch protocol {
+	case domain.ProtocolGraphQL:
+		return graphQLBody(input, masked)
+	case domain.ProtocolGRPC:
+		return input.body, nil
+	default:
 		return "", nil
 	}
-	return rules.encodeBody(input, masked)
 }
 
 func (s *Drafts) renderRequestBody(
@@ -79,7 +72,7 @@ func (s *Drafts) renderRequestBody(
 	if draft.Protocol == "" {
 		return s.renderBody(kind, input.body, draft.BodyFile, input.form, boundary, masked)
 	}
-	body, err := protocols[draft.Protocol].body(input, masked)
+	body, err := protocolBody(draft.Protocol, input, masked)
 	return body, "", err
 }
 
@@ -95,9 +88,10 @@ func requestHeaders(draft domain.Draft, kind domain.BodyKind, boundary string, h
 	return headers
 }
 
-func (rules protocolRules) httpURL(raw string) string {
-	if rules.cookieURL != nil {
-		return rules.cookieURL(raw)
+// cookieURL is the address the jar and the schemes see: a WebSocket handshake is an HTTP request.
+func cookieURL(protocol domain.Protocol, raw string) string {
+	if protocol == domain.ProtocolWebSocket {
+		return webSocketHTTPURL(raw)
 	}
 	return raw
 }
@@ -113,11 +107,14 @@ func webSocketHTTPURL(raw string) string {
 }
 
 func recordRequest(body string, in SendInput) (string, *domain.ReplayOptions, string) {
-	if in.Protocol.Live() {
+	switch {
+	case in.Protocol.Live():
 		return "", in.RecordOptions, ""
+	case in.Protocol == domain.ProtocolGraphQL:
+		return graphQLRecord(body, in)
+	case in.Protocol == domain.ProtocolGRPC:
+		return rpcRecord(body, in)
+	default:
+		return body, in.RecordOptions, ""
 	}
-	if record := protocols[in.Protocol].record; record != nil {
-		return record(body, in)
-	}
-	return body, in.RecordOptions, ""
 }

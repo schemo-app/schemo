@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -108,7 +109,7 @@ func TestHTTP1ModeNegotiatesHTTP1(t *testing.T) {
 	settings := domain.DefaultRequests()
 	settings.HTTPVersion = domain.HTTP1
 	engine := newTestEngine(t, EngineConfig{Requests: settings})
-	transport := engine.net.plain
+	transport := engine.net.policy.plain
 	// Trust the fixture while retaining the cloned TLS config's ALPN list.
 	if transport.TLSClientConfig == nil {
 		transport.TLSClientConfig = &tls.Config{}
@@ -325,7 +326,7 @@ func TestTheLocalTransportOnlyConnectsToThisMachine(t *testing.T) {
 	trusting := newNetTransport(EngineConfig{TrustLocalhost: true})
 
 	// 192.0.2.0/24 is reserved for documentation: nothing answers there, and the check comes first.
-	_, err := trusting.local.DialContext(context.Background(), "tcp", "192.0.2.1:443")
+	_, err := trusting.policy.local.DialContext(context.Background(), "tcp", "192.0.2.1:443")
 	if err == nil || !strings.Contains(err.Error(), "is not this machine") {
 		t.Errorf("dialing a remote address = %v, want it refused before connecting", err)
 	}
@@ -335,7 +336,7 @@ func TestTheLocalTransportOnlyConnectsToThisMachine(t *testing.T) {
 		t.Fatalf("listen: %v", err)
 	}
 	defer listener.Close()
-	conn, err := trusting.local.DialContext(context.Background(), "tcp", listener.Addr().String())
+	conn, err := trusting.policy.local.DialContext(context.Background(), "tcp", listener.Addr().String())
 	if err != nil {
 		t.Fatalf("dialing this machine: %v", err)
 	}
@@ -1184,4 +1185,226 @@ func certificateAuthority(t *testing.T) (string, string) {
 
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})),
 		string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER}))
+}
+
+// networkWith is the settings window's answer with the given request settings and certificates
+// checked, the way Apply receives it.
+func networkWith(requests domain.Requests) domain.Network {
+	return domain.Network{Requests: requests, Certificates: domain.Certificates{Verify: true}}
+}
+
+// Settings saved while requests are in flight swap the policy under them: every request finishes
+// on a whole policy, old or new, and none of them fails for it.
+func TestApplyWhileRequestsAreInFlight(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(time.Millisecond)
+		_, _ = io.WriteString(w, "ok")
+	}))
+	t.Cleanup(srv.Close)
+	engine := newTestEngine(t, EngineConfig{Requests: domain.DefaultRequests()})
+
+	stop := make(chan struct{})
+	applied := make(chan struct{})
+	go func() {
+		defer close(applied)
+		requests := domain.DefaultRequests()
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			requests.Cookies = i%2 == 0
+			engine.Apply(networkWith(requests))
+		}
+	}()
+
+	var wg sync.WaitGroup
+	failures := make(chan string, 64)
+	for range 8 {
+		wg.Go(func() {
+			for range 8 {
+				res := send(engine, http.MethodGet, srv.URL, nil, "")
+				if res.Status != http.StatusOK || res.Body != "ok" {
+					failures <- fmt.Sprintf("status %d, body %q, error %q", res.Status, res.Body, res.Error)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(stop)
+	<-applied
+	close(failures)
+	for failure := range failures {
+		t.Error(failure)
+	}
+}
+
+// A request keeps the policy it started with: settings saved while it waits for its answer apply
+// to the next request, not to the rest of this one.
+func TestARequestKeepsThePolicyItStartedWith(t *testing.T) {
+	asked := make(chan struct{})
+	answer := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/start", func(w http.ResponseWriter, r *http.Request) {
+		close(asked)
+		<-answer
+		http.Redirect(w, r, "/end", http.StatusFound)
+	})
+	mux.HandleFunc("/end", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "arrived")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	engine := newTestEngine(t, EngineConfig{Requests: domain.DefaultRequests()})
+
+	done := make(chan *domain.Response, 1)
+	go func() { done <- send(engine, http.MethodGet, srv.URL+"/start", nil, "") }()
+	<-asked
+	stay := domain.DefaultRequests()
+	stay.FollowRedirects = false
+	engine.Apply(networkWith(stay))
+	close(answer)
+
+	res := <-done
+	if res.Status != http.StatusOK || res.Body != "arrived" {
+		t.Errorf("res = %d %q, want the redirect followed as the request's own policy says", res.Status, res.Body)
+	}
+	if engine.net.settings().Requests.FollowRedirects {
+		t.Error("the saved settings did not reach the engine")
+	}
+}
+
+// The size limit is part of the policy a request takes: saving the network settings leaves it alone.
+func TestTheBodyCapOutlivesApply(t *testing.T) {
+	const limit int64 = 256
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, strings.Repeat("x", int(limit)*2))
+	}))
+	t.Cleanup(srv.Close)
+	engine := newTestEngine(t, EngineConfig{MaxBodyBytes: limit})
+	engine.Apply(networkWith(domain.DefaultRequests()))
+
+	res := send(engine, http.MethodGet, srv.URL, nil, "")
+	if !res.BodyTruncated || int64(len(res.Body)) != limit {
+		t.Errorf("body = %d bytes, truncated %v, want the %d-byte cap", len(res.Body), res.BodyTruncated, limit)
+	}
+}
+
+// The Digest retry is the same request with the credential added: it carries the cookie the first
+// half carried, and a server that refuses the answer too is answered once, not again.
+func TestTheDigestRetryCarriesTheCookieAndAnswersOnce(t *testing.T) {
+	var mu sync.Mutex
+	var cookies, answers []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		cookies = append(cookies, r.Header.Get("Cookie"))
+		answers = append(answers, r.Header.Get("Authorization"))
+		mu.Unlock()
+		w.Header().Set("WWW-Authenticate", challenge)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	engine := newTestEngine(t, EngineConfig{})
+
+	res := engine.Do(context.Background(), Spec{
+		Method:  http.MethodGet,
+		URL:     srv.URL + "/thing",
+		Headers: []domain.HeaderPair{{Name: "Cookie", Value: "sid=1"}},
+		Digest:  &domain.DigestCredentials{Username: "user", Password: "pass"},
+	})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(cookies) != 2 {
+		t.Fatalf("the server was asked %d times, want the refusal and one answer", len(cookies))
+	}
+	if cookies[0] != "sid=1" || cookies[1] != "sid=1" {
+		t.Errorf("cookies = %q, want the cookie on both halves", cookies)
+	}
+	if answers[0] != "" || !strings.HasPrefix(answers[1], "Digest ") {
+		t.Errorf("authorization = %q, want none and then the answer", answers)
+	}
+	if res.Status != http.StatusUnauthorized || len(res.SentHeaders) != 1 {
+		t.Errorf("res = %d with sent %+v, want the second refusal and the masked answer", res.Status, res.SentHeaders)
+	}
+}
+
+// The request timeout bounds an event stream's handshake: a server that never answers is given up
+// on with the timeout's own error, and the caller's context is left alone.
+func TestAnEventStreamHandshakeTimesOut(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	engine := newTestEngine(t, EngineConfig{Requests: domain.Requests{Timeout: 1}})
+
+	res := engine.Do(ctx, Spec{Protocol: domain.ProtocolSSE, Method: http.MethodGet, URL: srv.URL})
+	if res.Error != context.DeadlineExceeded.Error() || res.Status != 0 || ctx.Err() != nil {
+		t.Errorf("res = %+v, caller context = %v, want the handshake timed out", res, ctx.Err())
+	}
+	if n := inflight(engine); n != 0 {
+		t.Errorf("%d attempts are still in flight, want none", n)
+	}
+}
+
+// Once the stream is open the timeout no longer applies: events that arrive after it are read.
+func TestAnOpenEventStreamOutlivesTheTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: first\n\n")
+		w.(http.Flusher).Flush()
+		time.Sleep(1500 * time.Millisecond)
+		_, _ = io.WriteString(w, "data: second\n\n")
+	}))
+	t.Cleanup(srv.Close)
+	engine := newTestEngine(t, EngineConfig{Requests: domain.Requests{Timeout: 1}})
+
+	res := engine.Do(context.Background(), Spec{Protocol: domain.ProtocolSSE, Method: http.MethodGet, URL: srv.URL})
+	if res.Error != "" || res.Cancelled || !strings.Contains(res.Body, "first") || !strings.Contains(res.Body, "second") {
+		t.Errorf("res = %+v, want both events and no error", res)
+	}
+}
+
+// A stream the user stops ends quietly with what it had read, and lets go of its id.
+func TestCancellingAnEventStreamEndsIt(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: first\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	engine := newTestEngine(t, EngineConfig{Requests: domain.DefaultRequests()})
+	stream := &Stream{limit: 1 << 20}
+
+	done := make(chan *domain.Response, 1)
+	go func() {
+		done <- engine.Do(context.Background(), Spec{ID: "events", Protocol: domain.ProtocolSSE,
+			Method: http.MethodGet, URL: srv.URL, Stream: stream})
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for len(stream.snapshot(0).Messages) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the first event never arrived")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if !engine.Cancel("events") {
+		t.Fatal("Cancel reported nothing in flight")
+	}
+
+	select {
+	case res := <-done:
+		if res.Error != "" || res.Status != http.StatusOK || !strings.Contains(res.Body, "first") {
+			t.Errorf("res = %+v, want the event read and no error", res)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the cancelled stream never returned")
+	}
+	if n := inflight(engine); n != 0 {
+		t.Errorf("%d attempts are still in flight, want none", n)
+	}
 }

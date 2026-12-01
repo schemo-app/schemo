@@ -24,18 +24,18 @@ const (
 var singleInstanceKey = [32]byte([]byte("schemo-v3-single-instance-key-01"))
 
 type Host struct {
-	mu                 sync.Mutex
-	app                *application.App
-	mainWin            *application.WebviewWindow
-	ready              atomic.Bool
-	appName            string
-	labels             MenuLabels
-	groups             []MenuGroup
-	theme              atomic.Value
-	language           atomic.Value
-	appearance         atomic.Value
-	tinted             atomic.Bool
-	appliedAppearance  atomic.Value
+	mu      sync.Mutex
+	app     *application.App
+	mainWin *application.WebviewWindow
+	ready   atomic.Bool
+	labels  MenuLabels
+	groups  []MenuGroup
+	// theme and language stay empty until the settings are read, so new windows' URLs leave them out.
+	theme      domain.Theme
+	language   domain.Language
+	appearance domain.Appearance
+	// tinted is the palette the main window was last tinted with, empty before the first tint.
+	tinted             domain.Theme
 	pendingTab         int
 	pendingLink        string
 	pendingUpdate      *parkedUpdate
@@ -44,33 +44,21 @@ type Host struct {
 }
 
 func NewHost() *Host {
-	host := &Host{}
-	host.theme.Store("")
-	host.language.Store("")
-	host.appearance.Store(domain.DefaultAppearance())
-	return host
+	return &Host{appearance: domain.DefaultAppearance()}
 }
 
 func (h *Host) SetLanguage(language domain.Language) {
-	h.language.Store(string(language))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.language = language
 }
 
 // SetAppearance puts the accent, scale and code font on new windows' URLs, so simple windows need
 // not load settings.
 func (h *Host) SetAppearance(appearance domain.Appearance) {
-	h.appearance.Store(appearance)
-}
-
-func (h *Host) SetAppName(name string) {
-	h.mu.Lock()
-	h.appName = name
-	h.mu.Unlock()
-}
-
-func (h *Host) windowTitle() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.appName
+	h.appearance = appearance
 }
 
 func (h *Host) Attach(app *application.App) {
@@ -125,6 +113,11 @@ func (h *Host) Broadcast(name string, data ...any) {
 	if app := h.App(); app != nil {
 		app.Event.Emit(name, data...)
 	}
+}
+
+// Publish makes the host the services' notifier: every event goes to every window.
+func (h *Host) Publish(topic string, payload any) {
+	h.Broadcast(topic, payload)
 }
 
 // SetHeaderHeight applies the main window's measured header height to its native controls.

@@ -65,7 +65,7 @@ func walkRequests(collection domain.Collection, visit func(domain.CollectionNode
 
 func requestNamed(t *testing.T, d *device, collectionID, name string) domain.CollectionNode {
 	t.Helper()
-	full, err := d.Collections.Full(t.Context(), collectionID)
+	full, _, err := d.Collections.Full(t.Context(), collectionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestSavingARequestUnchangedIsNoEdit(t *testing.T) {
 	d := newDevice(t)
 	ctx := t.Context()
 	collection := importSpec(t, d, path)
-	before, err := d.Collections.Full(ctx, collection.ID)
+	before, _, err := d.Collections.Full(ctx, collection.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestSavingARequestUnchangedIsNoEdit(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	after, err := d.Collections.Full(ctx, collection.ID)
+	after, _, err := d.Collections.Full(ctx, collection.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +425,7 @@ func TestAnUpdateKeepsTheScriptsOfRequestsAndCollections(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	full, err := d.Collections.Full(ctx, collection.ID)
+	full, _, err := d.Collections.Full(ctx, collection.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

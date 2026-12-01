@@ -106,10 +106,10 @@ func importV5(data []byte) (domain.Document, error) {
 			Description: strings.TrimSpace(file.Meta.Description),
 			Auth:        requestAuth(file.Authentication, &out),
 		}
-		vars := newValues()
-		vars.add(plain(secrets(variablesOf(base.Data, &out), base.ConfidentialKeys, false), &out), &out)
+		vars := &domain.VariableSet{}
+		vars.Add(plain(secrets(variablesOf(base.Data, &out), base.ConfidentialKeys, false), &out), &out)
 		readYAMLLevel(file.Collection, &collection, vars, &out)
-		collection.Variables = vars.list
+		collection.Variables = vars.List()
 		if len(collection.Items) > 0 || len(collection.Children) > 0 ||
 			len(collection.Variables) > 0 || len(drafts) > 0 {
 			out.Collections = []domain.Collection{collection}
@@ -123,7 +123,7 @@ func importV5(data []byte) (domain.Document, error) {
 	return out, nil
 }
 
-func readYAMLLevel(items []yamlItem, into *domain.Collection, vars *values, out *domain.Document) {
+func readYAMLLevel(items []yamlItem, into *domain.Collection, vars *domain.VariableSet, out *domain.Document) {
 	for index, item := range items {
 		item.Description = cmp.Or(item.Meta.Description, item.Description)
 		switch {
@@ -135,7 +135,7 @@ func readYAMLLevel(items []yamlItem, into *domain.Collection, vars *values, out 
 				Auth:        requestAuth(item.Auth, out),
 			}
 			// Folders hold no variables here; theirs join the collection's.
-			vars.add(plain(secrets(variablesOf(item.Environment, out), item.ConfidentialKeys, false), out), out)
+			vars.Add(plain(secrets(variablesOf(item.Environment, out), item.ConfidentialKeys, false), out), out)
 			readYAMLLevel(item.Children, &folder, vars, out)
 			into.Children = append(into.Children, folder)
 		case item.Method != "" || strings.HasPrefix(item.Meta.ID, "req_"):

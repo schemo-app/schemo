@@ -2,7 +2,7 @@ package agent
 
 import "schemo/internal/domain"
 
-// CapturedRequest represents a captured HTTP/HTTPS request and response payload recorded by the browser extension.
+// CapturedRequest is one exchange the browser extension recorded; the frames below mirror its protocol.
 type CapturedRequest struct {
 	Type            string            `json:"type"`
 	ID              string            `json:"id"`
@@ -24,19 +24,17 @@ type CapturedRequest struct {
 	DownloadMs      int64             `json:"downloadMs,omitempty"`
 }
 
-// CaptureState represents the current operational status and active capture configuration of the browser extension.
 type CaptureState struct {
-	Type      string `json:"type"`
-	Recording bool   `json:"recording"`
-	Paused    bool   `json:"paused"`
-	Tabs      int    `json:"tabs"`
-	Browser   string `json:"browser"`
-	Version   string `json:"version"`
-	// TabList contains details for each individual tab currently under capture.
-	TabList []TabState `json:"tabList"`
+	Type      string     `json:"type"`
+	Recording bool       `json:"recording"`
+	Paused    bool       `json:"paused"`
+	Tabs      int        `json:"tabs"`
+	Browser   string     `json:"browser"`
+	Version   string     `json:"version"`
+	TabList   []TabState `json:"tabList"`
 }
 
-// TabState represents a single captured tab along with the Unix timestamp (in milliseconds) when it was armed.
+// TabState is one captured tab; Since is when it was armed, in Unix milliseconds.
 type TabState struct {
 	TabID      int    `json:"tabId"`
 	Since      int64  `json:"since"`
@@ -46,13 +44,11 @@ type TabState struct {
 	Paused     bool   `json:"paused"`
 }
 
-// FocusRequest represents a command from the extension asking the window to focus on a specific tab.
 type FocusRequest struct {
 	Type string `json:"type"`
 	Tab  int    `json:"tab"`
 }
 
-// FiltersFrame transmits capture filter rules from the application to the extension.
 type FiltersFrame struct {
 	Type    string                `json:"type"`
 	Filters domain.CaptureFilters `json:"filters"`
@@ -66,7 +62,7 @@ type SettingsFrame struct {
 	RememberTabs bool   `json:"rememberTabs"`
 }
 
-// HelloFrame represents the initial handshake message sent by the application upon establishing a connection.
+// HelloFrame is the first frame on a connection: the extension checks which app answered.
 type HelloFrame struct {
 	Type    string `json:"type"`
 	App     string `json:"app"`

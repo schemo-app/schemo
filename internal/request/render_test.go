@@ -489,7 +489,7 @@ func TestASeedCarriesItsKind(t *testing.T) {
 	ctx := context.Background()
 	drafts := newLine(t)
 
-	out, err := drafts.Prepare(ctx, Seed{
+	out, err := drafts.prepareSeed(ctx, Seed{
 		Method: "POST", URL: "https://api.example.com/a", Body: "{}", BodyKind: domain.BodyJSON,
 	}, domain.VarLevels{})
 	if err != nil {
@@ -499,7 +499,7 @@ func TestASeedCarriesItsKind(t *testing.T) {
 		t.Errorf("Content-Type = %q, want the seed's kind to decide it", value)
 	}
 
-	plain, err := drafts.Prepare(ctx,
+	plain, err := drafts.prepareSeed(ctx,
 		Seed{Method: "POST", URL: "https://api.example.com/a", Body: "{}"}, domain.VarLevels{})
 	if err != nil {
 		t.Fatalf("Prepare: %v", err)
@@ -756,7 +756,7 @@ func TestPrepareSendsAnUnknownNameAsWritten(t *testing.T) {
 	ctx := context.Background()
 	drafts := newLine(t)
 
-	prepared, err := drafts.Prepare(ctx, Seed{
+	prepared, err := drafts.prepareSeed(ctx, Seed{
 		Method: "GET",
 		URL:    "https://{{host}}/{{var3}}/{{other}}",
 	}, domain.VarLevels{})
@@ -778,7 +778,7 @@ func TestPrepareAsksWithTheNamesTheLevelsAboveAnswer(t *testing.T) {
 		{Name: "var3", Value: "three", Kind: domain.VariableText, Enabled: true},
 	}
 	seed := Seed{Method: "GET", URL: "https://{{host}}/{{var3}}"}
-	prepared, err := drafts.Prepare(ctx, seed, domain.VarLevels{Variables: above})
+	prepared, err := drafts.prepareSeed(ctx, seed, domain.VarLevels{Variables: above})
 	if err != nil {
 		t.Fatalf("Prepare = %v, want a request the collection answers for to go out", err)
 	}
@@ -794,11 +794,17 @@ func TestMaskKeepsTheBracesOfASubstitutedRequest(t *testing.T) {
 	ctx := context.Background()
 	drafts := newLine(t)
 
-	prepared, err := drafts.Mask(ctx, Seed{Method: "GET", URL: "https://api.example.com/{{var3}}/a"})
+	prepared, err := drafts.maskIn(ctx, domain.WorkspacePersonalID,
+		Seed{Method: "GET", URL: "https://api.example.com/{{var3}}/a"}, domain.VarLevels{})
 	if err != nil {
 		t.Fatalf("Mask: %v", err)
 	}
 	if prepared.MaskedURL != "https://api.example.com/{{var3}}/a" {
 		t.Errorf("masked url = %q, want the text as it was handed over", prepared.MaskedURL)
 	}
+}
+
+// prepareSeed fills in a run's or a followed link's request the way a send does.
+func (s *Drafts) prepareSeed(ctx context.Context, seed Seed, above domain.VarLevels) (SendInput, error) {
+	return s.Prepared(ctx, s.draftOfSeed(seed), nil, above)
 }

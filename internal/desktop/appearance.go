@@ -15,35 +15,47 @@ import (
 // SetTheme re-tints open windows and records the theme for new ones' URLs. Windows first, since the
 // platforms repaint the frame asynchronously.
 func (h *Host) SetTheme(theme domain.Theme) {
-	h.theme.Store(string(theme))
+	h.mu.Lock()
+	h.theme = theme
+	h.mu.Unlock()
 	h.tint(theme)
 }
 
 // SystemThemeChanged follows the system's own switch, and only while the app follows it: the
 // material is the platform's, so no page can move it — the frontend wipes its palette on its own.
 func (h *Host) SystemThemeChanged() {
-	if theme, _ := h.theme.Load().(string); theme != string(domain.ThemeSystem) {
+	if h.heldTheme() != domain.ThemeSystem {
 		return
 	}
-	// The choice stays "system": a material that can follow it does so, one that cannot moves here.
 	h.tint(domain.ThemeSystem)
 }
 
 func (h *Host) tint(theme domain.Theme) {
-	appearance := appearanceFor(theme)
-	if h.tinted.Load() {
-		if applied, _ := h.appliedAppearance.Load().(string); applied == string(appearance) {
-			// A different choice that resolves to the palette already in force ("System" under a dark
-			// system while the app is dark) must not repaint the window: there is nothing to re-tint.
-			return
-		}
+	palette := resolvedTheme(theme)
+	h.mu.Lock()
+	// A different choice that resolves to the palette already in force ("System" under a dark system
+	// while the app is dark) must not repaint the window.
+	if h.tinted == palette {
+		h.mu.Unlock()
+		return
 	}
-	h.tinted.Store(true)
-	h.appliedAppearance.Store(string(appearance))
+	h.tinted = palette
+	main := h.mainWin
+	h.mu.Unlock()
 	// Only the window that shows the material: the About window is opaque.
-	if main := h.MainWindow(); main != nil {
-		retintWindow(main, appearance)
+	if main != nil {
+		retintWindow(main, palette)
 	}
+}
+
+// heldTheme is the stored theme choice, or "system" when none was stored yet.
+func (h *Host) heldTheme() domain.Theme {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.theme == "" {
+		return domain.ThemeSystem
+	}
+	return h.theme
 }
 
 // windowQuery is read by the pre-paint script before any IPC is possible; the flag tells the shared
@@ -52,25 +64,26 @@ func (h *Host) windowQuery(translucent bool) string {
 	return encodeQuery(h.windowParams(translucent))
 }
 
-// windowParams is the frame's own choices, kept apart from the string they are written as: a window
-// that needs one more thing on its address — the preferences window's category — adds it here.
+// windowParams are the frame's own choices; the settings window adds its category to them.
 func (h *Host) windowParams(translucent bool) url.Values {
+	h.mu.Lock()
+	theme, language, appearance := h.theme, h.language, h.appearance
+	h.mu.Unlock()
+
 	query := url.Values{}
-	if theme, _ := h.theme.Load().(string); theme != "" {
-		query.Set("theme", theme)
+	if theme != "" {
+		query.Set("theme", string(theme))
 	}
-	if language, _ := h.language.Load().(string); language != "" {
+	if language != "" {
 		query.Set("lang", language)
 	}
 	if translucent {
 		query.Set("translucent", "1")
 	}
-	if appearance, ok := h.appearance.Load().(domain.Appearance); ok {
-		query.Set("accent", string(appearance.Accent))
-		query.Set("size", string(appearance.Size))
-		query.Set("mono", string(appearance.MonoFont))
-		query.Set("monoSize", strconv.Itoa(appearance.MonoSize))
-	}
+	query.Set("accent", string(appearance.Accent))
+	query.Set("size", string(appearance.Size))
+	query.Set("mono", string(appearance.MonoFont))
+	query.Set("monoSize", strconv.Itoa(appearance.MonoSize))
 	return query
 }
 
@@ -104,18 +117,24 @@ func glassMacBackdrop() application.MacBackdrop {
 	return application.MacBackdropLiquidGlass
 }
 
-// windowTheme is set once, when the window is created: the stored theme is read before the window
-// exists, so the two agree at startup — a theme switched while the app runs is moved by tint.
-func windowTheme(theme domain.Theme) application.Theme {
+// resolvedTheme answers "system" with the system's current choice: a window's attributes and its
+// material are light or dark, never "system".
+func resolvedTheme(theme domain.Theme) domain.Theme {
 	switch theme {
-	case domain.ThemeDark:
-		return application.Dark
-	case domain.ThemeLight:
-		return application.Light
+	case domain.ThemeDark, domain.ThemeLight:
+		return theme
 	}
-	// Not SystemDefault: a window that never says it is dark gets light attributes and a mis-tinted
-	// material. Set once at creation.
 	if systemIsDark() {
+		return domain.ThemeDark
+	}
+	return domain.ThemeLight
+}
+
+// windowTheme is set once, when the window is created; a theme switched while the app runs is moved
+// by tint. Not SystemDefault: a window that never says it is dark gets light attributes and a
+// mis-tinted material.
+func windowTheme(theme domain.Theme) application.Theme {
+	if resolvedTheme(theme) == domain.ThemeDark {
 		return application.Dark
 	}
 	return application.Light

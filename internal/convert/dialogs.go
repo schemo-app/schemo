@@ -11,10 +11,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"schemo/internal/cloud"
 	"schemo/internal/desktop"
+	"schemo/internal/domain"
 )
 
 // SaveCSV writes the table selection from the window, including its column order and filters.
@@ -85,7 +88,7 @@ func (s *Transfer) PreviewText(
 	if err != nil {
 		return Preview{}, err
 	}
-	preview, err := s.previewText(ctx, parsed, text)
+	preview, err := s.stagePreview(parsed, []byte(text), specSource(parsed, "", ""))
 	if err != nil {
 		return Preview{}, err
 	}
@@ -103,7 +106,18 @@ func (s *Transfer) PreviewUrl(
 	if err != nil {
 		return Preview{}, err
 	}
-	preview, err := s.previewUrl(ctx, parsed, url)
+	// A published page is read at its document path.
+	address := url
+	if parsed == FormatPage {
+		if address, err = cloud.DocumentAddress(url); err != nil {
+			return Preview{}, err
+		}
+	}
+	data, err := s.remote.Fetch(ctx, address)
+	if err != nil {
+		return Preview{}, err
+	}
+	preview, err := s.stagePreview(parsed, data, specSource(parsed, domain.SpecURL, strings.TrimSpace(url)))
 	if err != nil {
 		return Preview{}, err
 	}

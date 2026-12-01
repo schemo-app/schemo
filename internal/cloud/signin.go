@@ -2,7 +2,6 @@ package cloud
 
 import (
 	"context"
-	"errors"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
 )
@@ -29,8 +28,8 @@ func (s *Account) Begin(ctx context.Context, address string) (AccountStatus, err
 		return AccountStatus{}, err
 	}
 
-	stored, err := s.store.Account(ctx)
-	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+	stored, err := s.Me(ctx)
+	if err != nil {
 		return AccountStatus{}, err
 	}
 	s.session.Lock()
@@ -50,18 +49,10 @@ func (s *Account) Begin(ctx context.Context, address string) (AccountStatus, err
 	}
 
 	watching, stop := context.WithCancel(context.WithoutCancel(ctx))
-	s.mu.Lock()
 	s.waiting, s.challenge, s.cancel = true, challenge, stop
-	s.mu.Unlock()
 	s.flows.Go(func() { s.pollSignIn(watching, to, challenge, revision) })
 	s.session.Unlock()
-
-	state, err := s.Status(ctx)
-	if err != nil {
-		return AccountStatus{}, err
-	}
-	s.notifier.Publish(TopicAccountChanged, state)
-	return state, nil
+	return s.publishStatus(ctx)
 }
 
 // Cancel aborts the active sign-in polling process locally.
@@ -112,9 +103,7 @@ func (s *Account) finishSignIn(revision uint64, failure *domain.Failure) {
 	if s.revision != revision {
 		return
 	}
-	s.mu.Lock()
 	s.waiting, s.challenge, s.cancel = false, domain.Challenge{}, nil
-	s.mu.Unlock()
 
 	state, err := s.readStatus(context.Background())
 	if err != nil {

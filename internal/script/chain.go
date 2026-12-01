@@ -27,13 +27,23 @@ func (s *Scripts) chain(ctx context.Context, workspace, nodeID string) ([]Level,
 		return nil, err
 	}
 	for _, collection := range tree {
-		chain, ok, err := s.pathTo(ctx, workspace, collection, nodeID)
-		if err != nil {
-			return nil, err
+		path, ok := pathTo(collection, nodeID)
+		if !ok {
+			continue
 		}
-		if ok {
-			return chain, nil
+		// A level that runs nothing is not a step, it is a collection on the way.
+		chain := []Level{}
+		for _, level := range path {
+			scripts, err := s.store.Scripts(ctx, workspace, level.NodeID)
+			if err != nil {
+				return nil, err
+			}
+			if !scripts.Empty() {
+				level.Scripts = *scripts
+				chain = append(chain, level)
+			}
 		}
+		return chain, nil
 	}
 
 	// A request in no tree, or under a level since deleted, runs only its own code.
@@ -50,72 +60,25 @@ func (s *Scripts) chain(ctx context.Context, workspace, nodeID string) ([]Level,
 	return []Level{{NodeID: nodeID, Kind: KindDraft, Scripts: *scripts}}, nil
 }
 
-// pathTo walks down from a collection to id, giving the chain's order; id being the collection is a
-// chain of one.
-func (s *Scripts) pathTo(
-	ctx context.Context,
-	workspace string,
-	from domain.Collection,
-	id string,
-) ([]Level, bool, error) {
-	own, err := s.levelOf(ctx, workspace, from.ID, from.Name, KindCollection)
-	if err != nil {
-		return nil, false, err
-	}
+// pathTo walks down from a collection to id, giving the chain's order without its code; id being
+// the collection is a path of one.
+func pathTo(from domain.Collection, id string) ([]Level, bool) {
+	here := Level{NodeID: from.ID, Name: from.Name, Kind: KindCollection}
 	if from.ID == id {
-		return levelsOf(own), true, nil
+		return []Level{here}, true
 	}
-
 	for _, entry := range from.Level() {
 		if entry.Collection != nil {
-			below, ok, err := s.pathTo(ctx, workspace, *entry.Collection, id)
-			if err != nil {
-				return nil, false, err
-			}
-			if ok {
-				return append(levelsOf(own), below...), true, nil
+			if below, ok := pathTo(*entry.Collection, id); ok {
+				return append([]Level{here}, below...), true
 			}
 			continue
 		}
-		if entry.Node.ID != id {
-			continue
-		}
-
-		last, err := s.levelOf(ctx, workspace, entry.Node.ID, entry.Node.Name, KindRequest)
-		if err != nil {
-			return nil, false, err
-		}
-		return levelsOf(own, last), true, nil
-	}
-	return nil, false, nil
-}
-
-// levelOf is one step of a chain, or nothing when the level has no code of its own to run: a level
-// that runs nothing is not a step, it is a collection on the way.
-func (s *Scripts) levelOf(
-	ctx context.Context,
-	workspace, id string,
-	name string,
-	kind string,
-) (*Level, error) {
-	scripts, err := s.store.Scripts(ctx, workspace, id)
-	if err != nil {
-		return nil, err
-	}
-	if scripts.Empty() {
-		return nil, nil
-	}
-	return &Level{NodeID: id, Name: name, Kind: kind, Scripts: *scripts}, nil
-}
-
-func levelsOf(levels ...*Level) []Level {
-	out := []Level{}
-	for _, level := range levels {
-		if level != nil {
-			out = append(out, *level)
+		if entry.Node.ID == id {
+			return []Level{here, {NodeID: entry.Node.ID, Name: entry.Node.Name, Kind: KindRequest}}, true
 		}
 	}
-	return out
+	return nil, false
 }
 
 // Level is one step of a chain: a collection, a collection inside one, or a request, and what it

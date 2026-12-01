@@ -8,9 +8,6 @@ import (
 	"unicode"
 )
 
-// Which variable values a page may carry. A value the app hides, or a name that reads like a
-// credential, is never published, and there is no override.
-
 // secretWords make a name look like a credential. They match whole words, so `api_key` and `apiKey`
 // match and `monkey` does not.
 var secretWords = map[string]bool{
@@ -24,8 +21,8 @@ var secretWords = map[string]bool{
 // is left alone.
 var variableToken = regexp.MustCompile(`\{\{\s*(` + domain.VariableNamePattern + `)\s*\}\}`)
 
-// hiddenNames is every name a page may not carry, with the reason. Scopes are read together, since a
-// variable referencing a secret anywhere is hidden too.
+// hiddenNames is every name a page may not carry, with the reason; there is no override. Scopes are
+// read together, since a variable referencing a secret anywhere is hidden too.
 func hiddenNames(scopes ...[]domain.Variable) map[string]domain.HiddenReason {
 	var every []domain.Variable
 	for _, scope := range scopes {

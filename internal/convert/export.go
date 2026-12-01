@@ -23,52 +23,56 @@ func (s *Transfer) export(
 	format Format,
 	secrets bool,
 ) (Export, error) {
-	collection, err := s.collections.Full(ctx, id)
+	collection, root, err := s.collections.Full(ctx, id)
 	if err != nil {
 		return Export{}, err
 	}
-	switch format {
-	case FormatPostman, FormatOpenAPI, FormatInsomnia:
-		if err := checkExportProtocol(collection, format); err != nil {
-			return Export{}, err
-		}
-	}
-
-	var environments []domain.EnvironmentDraft
-	switch format {
-	case FormatSchemo, FormatOpenAPI, FormatInsomnia:
-		if environments, err = s.environmentsOf(ctx, collection, secrets); err != nil {
-			return Export{}, err
-		}
-	}
-
-	var data []byte
-	switch format {
-	case FormatSchemo:
-		// The file carries this collection's blocks; values for every collection stay home.
-		for index := range environments {
-			environments[index].Variables = nil
-		}
-		data, err = schemofile.Write(domain.Document{
-			Collections:  []domain.Collection{collection},
-			Environments: environments,
-		}, secrets)
-	case FormatPostman:
-		data, err = postman.Export(collection)
-	case FormatOpenAPI:
-		data, err = openapi.Export(collection, effective(environments))
-	case FormatInsomnia:
-		data, err = insomnia.Export(collection, effective(environments), secrets)
-	default:
+	write, ok := exporters[format]
+	if !ok {
 		// A command and a published page are not files this app writes: cURL is written by Curl and a
 		// page by a publish, so asking for one here is the window saying the wrong thing.
 		return Export{}, domain.Refuse(domain.CodeUnknownFormat, domain.ErrNotAllowed,
 			domain.Args{"format": string(format)})
 	}
+	// Only the app's own file carries the other protocols; a Postman file carries no environments.
+	if format != FormatSchemo {
+		if err := checkExportProtocol(collection, format); err != nil {
+			return Export{}, err
+		}
+	}
+	var environments []domain.EnvironmentDraft
+	if format != FormatPostman {
+		if environments, err = s.environmentsOf(ctx, root, secrets); err != nil {
+			return Export{}, err
+		}
+	}
+	data, err := write(collection, environments, secrets)
 	if err != nil {
 		return Export{}, err
 	}
 	return Export{Data: data, Name: collection.Name}, nil
+}
+
+var exporters = map[Format]func(domain.Collection, []domain.EnvironmentDraft, bool) ([]byte, error){
+	FormatSchemo: func(collection domain.Collection, environments []domain.EnvironmentDraft, secrets bool) ([]byte, error) {
+		// The file carries this collection's blocks; values for every collection stay home.
+		for index := range environments {
+			environments[index].Variables = nil
+		}
+		return schemofile.Write(domain.Document{
+			Collections:  []domain.Collection{collection},
+			Environments: environments,
+		}, secrets)
+	},
+	FormatPostman: func(collection domain.Collection, _ []domain.EnvironmentDraft, _ bool) ([]byte, error) {
+		return postman.Export(collection)
+	},
+	FormatOpenAPI: func(collection domain.Collection, environments []domain.EnvironmentDraft, _ bool) ([]byte, error) {
+		return openapi.Export(collection, effective(environments))
+	},
+	FormatInsomnia: func(collection domain.Collection, environments []domain.EnvironmentDraft, secrets bool) ([]byte, error) {
+		return insomnia.Export(collection, effective(environments), secrets)
+	},
 }
 
 func checkExportProtocol(collection domain.Collection, format Format) error {
@@ -88,16 +92,15 @@ func checkExportProtocol(collection domain.Collection, format Format) error {
 	return nil
 }
 
-// environmentsOf is every environment with a block for the collection's top level: its values for
-// all collections and the block (as block 0). Secret values are revealed only when asked for.
+// environmentsOf is every environment with a block for the top-level collection: its values for all
+// collections and the block (as block 0). Secret values are revealed only when asked for.
 func (s *Transfer) environmentsOf(
 	ctx context.Context,
-	collection domain.Collection,
+	root string,
 	secrets bool,
 ) ([]domain.EnvironmentDraft, error) {
-	root, err := s.rootOf(ctx, collection)
-	if err != nil || root == "" {
-		return nil, err
+	if root == "" {
+		return nil, nil
 	}
 	state, err := s.environments.State(ctx)
 	if err != nil {
@@ -125,37 +128,6 @@ func (s *Transfer) environmentsOf(
 		})
 	}
 	return out, nil
-}
-
-// rootOf is the top-level collection an exported level or request sits in: blocks are keyed by it.
-func (s *Transfer) rootOf(ctx context.Context, collection domain.Collection) (string, error) {
-	id := collection.ID
-	if id == "" && len(collection.Items) == 1 {
-		id = collection.Items[0].CollectionID
-	}
-	if id == "" {
-		return "", nil
-	}
-	workspaces, err := s.workspaces.Snapshot(ctx)
-	if err != nil {
-		return "", err
-	}
-	tree, err := s.collections.TreeOf(ctx, workspaces.ActiveID)
-	if err != nil {
-		return "", err
-	}
-	for _, top := range tree {
-		if holds(top, id) {
-			return top.ID, nil
-		}
-	}
-	return "", nil
-}
-
-func holds(level domain.Collection, id string) bool {
-	return level.ID == id || slices.ContainsFunc(level.Children, func(child domain.Collection) bool {
-		return holds(child, id)
-	})
 }
 
 // exported copies variables for a file; a secret's value is read only when the person asked.

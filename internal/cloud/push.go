@@ -10,10 +10,8 @@ import (
 	"schemo/internal/domain"
 )
 
-// Sending what this device owes. Parents go first, or the server refuses children of a collection it
-// has not seen. Verdicts are per entity, so one refused row does not hold back the batch.
-
-// push sends what a workspace owes.
+// push sends what a workspace owes. Parents go first, or the server refuses children of a collection
+// it has not seen; verdicts are per entity, so one refused row does not hold back the batch.
 func (s *Sync) push(
 	ctx context.Context,
 	caller domain.Caller,
@@ -45,8 +43,13 @@ func (s *Sync) push(
 	return nil
 }
 
+// sendBatches halves a batch the server refuses for its size until each half fits, or parks the one
+// row that never will.
 func (s *Sync) sendBatches(ctx context.Context, caller domain.Caller, workspace domain.SyncWorkspace, changes []domain.PendingChange) error {
-	err := s.sendBatch(ctx, caller, workspace, changes)
+	verdicts, err := s.server.Push(ctx, caller, workspace.RemoteID, pushedOf(changes))
+	if err == nil {
+		return s.applyVerdicts(ctx, workspace, changes, verdicts)
+	}
 	if !domain.RefusedForSize(err) {
 		return err
 	}
@@ -78,20 +81,6 @@ func splitBatch(changes []domain.PendingChange) ([]domain.PendingChange, []domai
 		return cmp.Compare(domain.Depth(a.Entity.Kind), domain.Depth(b.Entity.Kind))
 	})
 	return entities, records
-}
-
-// sendBatch pushes a batch of rows and does what each verdict says.
-func (s *Sync) sendBatch(
-	ctx context.Context,
-	caller domain.Caller,
-	workspace domain.SyncWorkspace,
-	changes []domain.PendingChange,
-) error {
-	verdicts, err := s.server.Push(ctx, caller, workspace.RemoteID, pushedOf(changes))
-	if err != nil {
-		return err
-	}
-	return s.applyVerdicts(ctx, workspace, changes, verdicts)
 }
 
 // applyVerdicts applies the per-entity answer. A lost edit is replaced by the server's row and

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"maps"
+	"schemo/internal/db"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
 	"slices"
@@ -26,7 +27,7 @@ const (
 // Sync is the sync engine: the rounds that push what this device owes and pull what the
 // account holds, the live stream, and the status the window draws.
 type Sync struct {
-	store    SyncStore
+	store    *db.Store
 	server   SyncServer
 	session  domain.Principal
 	notifier domain.Notifier
@@ -54,36 +55,33 @@ type Sync struct {
 	roundAt  int64
 	// inRound is a round in flight, and pushed/pulled are what it has moved so far: the row that
 	// says "sending 2, receiving 5" is read while the round is still going.
-	inRound bool
-	pushed  int
-	pulled  int
+	inRound    bool
+	pushed     int
+	pulled     int
+	progressAt time.Time
 	// retryAt is when a failed round is tried again, and nothing while the rounds are going through.
 	retryAt int64
-	// contentAt and historyAt are the moments content and history last arrived; noticed… remember
-	// which of those the windows were already told about.
-	contentAt      int64
-	historyAt      int64
-	noticedAt      int64
-	noticedHistory int64
+	// contentAt and historyAt are the moments content and history last arrived. Arrivals happen in a
+	// round, whose end publishes them, or in LinkNow, which wakes one.
+	contentAt int64
+	historyAt int64
 
-	seen      map[string]bool
-	known     bool
-	mine      string
-	taken     domain.Limits
-	retention Retention
-	stream    *stream
+	seen   map[string]bool
+	known  bool
+	mine   string
+	taken  domain.Limits
+	stream *stream
 }
 
 func NewSync(
-	store SyncStore,
+	store *db.Store,
 	server SyncServer,
 	session domain.Principal,
-	retention Retention,
 	notifier domain.Notifier,
 	ids platform.IDGen,
 ) *Sync {
 	return &Sync{
-		store: store, server: server, session: session, retention: retention,
+		store: store, server: server, session: session,
 		notifier: notifier, ids: ids,
 		now:      time.Now,
 		interval: defaultInterval,
@@ -293,13 +291,8 @@ func (s *Sync) Fetched(
 	if err != nil {
 		return domain.RecordFetched{}, err
 	}
-	var found domain.SyncWorkspace
-	for _, workspace := range workspaces {
-		if workspace.ID == workspaceID {
-			found = workspace
-		}
-	}
-	if !found.Exchangeable() {
+	found := findWorkspace(workspaces, workspaceID)
+	if found == nil || !found.Exchangeable() {
 		return domain.RecordFetched{},
 			domain.Refuse(domain.CodeWorkspaceMissing, domain.ErrNotFound, nil)
 	}
@@ -309,11 +302,6 @@ func (s *Sync) Fetched(
 		return domain.RecordFetched{}, err
 	}
 	return s.server.Fetched(ctx, caller, found.RemoteID, id)
-}
-
-//wails:ignore
-func (s *Sync) Workspaces(ctx context.Context) ([]domain.SyncWorkspace, error) {
-	return s.store.SyncWorkspaces(ctx)
 }
 
 // RunRound executes a single sync round synchronously and returns updated Status.
@@ -459,97 +447,6 @@ type Conflict struct {
 	At          int64             `json:"at"`
 }
 
-// SyncStore provides local sync persistence and handles applying server changes.
-type SyncStore interface {
-	SyncWorkspaces(ctx context.Context) ([]domain.SyncWorkspace, error)
-
-	// Link links a local workspace with a remote workspace and queues local contents for push.
-	Link(ctx context.Context, workspaceID string, remote domain.RemoteWorkspace, account string) error
-
-	// Mirror adds a server-owned workspace locally without queuing existing contents.
-	Mirror(ctx context.Context, remote domain.RemoteWorkspace, account string) error
-
-	// Seen returns the account state as last recorded on this device.
-	Seen(ctx context.Context, key string) (userID string, known bool, err error)
-	Remember(ctx context.Context, key, userID string) error
-	// Rebind detaches workspaces from a re-created server account and updates the known user ID.
-	Rebind(ctx context.Context, key, userID string) error
-
-	// Context returns the currently active account key on this device.
-	Context(ctx context.Context) (string, error)
-	SetContext(ctx context.Context, key string) error
-	// Release drops local workspace copies for inactive accounts and returns released count.
-	Release(ctx context.Context, key string) (int, error)
-
-	Discard(ctx context.Context, workspaceID string) error
-	EnsureOne(ctx context.Context) error
-	// Adopt takes what the account says of a paired workspace, and answers whether the row moved.
-	Adopt(ctx context.Context, workspaceID string, remote domain.RemoteWorkspace) (bool, error)
-	MarkLinkPending(ctx context.Context, workspaceID, remoteID, account string) error
-	Holds(ctx context.Context, workspaceID string) (bool, error)
-
-	// Owed fetches pending local changes and marks them in-flight, bounded by what the server takes.
-	Owed(
-		ctx context.Context,
-		workspace domain.SyncWorkspace,
-		maxBytes int64,
-	) ([]domain.PendingChange, error)
-
-	Accepted(ctx context.Context, change domain.PendingChange, version int32) error
-	Superseded(
-		ctx context.Context,
-		change domain.PendingChange,
-		winner domain.SyncEntity,
-	) error
-	Failed(
-		ctx context.Context,
-		change domain.PendingChange,
-		reason domain.PushReason,
-		retryIn time.Duration,
-	) error
-	Parked(ctx context.Context, change domain.PendingChange, reason domain.PushReason) error
-
-	// ReleaseInFlight resets state for changes left in-flight by interrupted sync rounds.
-	ReleaseInFlight(ctx context.Context) error
-
-	// ApplyPage applies entity changes and atomically advances the content cursor.
-	ApplyPage(
-		ctx context.Context,
-		workspaceID string,
-		changes []domain.SyncChange,
-		cursor int64,
-	) (int, error)
-
-	// ApplyHistoryPage applies history changes and atomically advances the history cursor.
-	ApplyHistoryPage(
-		ctx context.Context,
-		workspaceID string,
-		changes []domain.RecordChange,
-		cursor int64,
-	) (int, error)
-
-	ApplyHistorySnapshot(
-		ctx context.Context,
-		workspaceID string,
-		records []domain.Record,
-		from, head int64,
-	) error
-
-	Reset(ctx context.Context, workspaceID string) error
-	SetState(ctx context.Context, workspaceID string, state domain.SyncState) error
-	RecordRound(
-		ctx context.Context,
-		workspaceID string,
-		state domain.SyncState,
-		at int64,
-		failed domain.Code,
-		attempts int,
-	) error
-
-	QueueCounts(ctx context.Context) (map[string]domain.SyncCounts, error)
-	Waiting(ctx context.Context, workspaceID string) ([]domain.QueuedChange, error)
-}
-
 // SyncServer defines remote sync API operations.
 type SyncServer interface {
 	Workspaces(ctx context.Context, caller domain.Caller) (domain.AccountWorkspaces, error)
@@ -621,11 +518,6 @@ type SyncServer interface {
 	) (domain.RecordFetched, error)
 }
 
-// Retention says how long this device keeps history.
-type Retention interface {
-	Retention(ctx context.Context) (domain.Retention, error)
-}
-
 func (s *Sync) recordFailure(workspace domain.SyncWorkspace, err error) {
 	state := workspace.State
 	if state == domain.SyncSynced && workspace.SyncedAt == 0 {
@@ -660,13 +552,16 @@ func (s *Sync) recordRetry(wait time.Duration, failed bool) {
 // the row that reads them draws "syncing" from that alone.
 func (s *Sync) beginRound() {
 	s.mu.Lock()
-	s.inRound, s.pushed, s.pulled, s.retryAt = true, 0, 0, 0
+	s.inRound, s.pushed, s.pulled, s.retryAt, s.progressAt = true, 0, 0, 0, time.Time{}
 	s.mu.Unlock()
 	s.publishStatus()
 }
 
+// progressGap paces the counters of a long round: a first sync can pull a hundred pages.
+const progressGap = 500 * time.Millisecond
+
 // addProgress counts what the round has moved so far and says so: the numbers are for the row that
-// reads them while the round is still going, so they are published as they grow.
+// reads them while the round is still going. The round's end publishes the final ones.
 func (s *Sync) addProgress(pushed, pulled int) {
 	if pushed == 0 && pulled == 0 {
 		return
@@ -674,8 +569,14 @@ func (s *Sync) addProgress(pushed, pulled int) {
 	s.mu.Lock()
 	s.pushed += pushed
 	s.pulled += pulled
+	due := s.now().Sub(s.progressAt) >= progressGap
+	if due {
+		s.progressAt = s.now()
+	}
 	s.mu.Unlock()
-	s.publishStatus()
+	if due {
+		s.publishStatus()
+	}
 }
 
 func (s *Sync) finishRound(err error) {
@@ -690,12 +591,11 @@ func (s *Sync) finishRound(err error) {
 	}
 	failed := (before == nil) != (s.failure == nil) ||
 		(before != nil && s.failure != nil && before.Code != s.failure.Code)
-	arrived := s.contentAt != s.noticedAt || s.historyAt != s.noticedHistory
 	s.mu.Unlock()
 
 	// The round closing is itself news: a window drawing "syncing" has to be told it is over even
 	// when nothing else about the engine moved.
-	if failed || arrived || wasRound {
+	if failed || wasRound {
 		s.publishStatus()
 	}
 }
@@ -736,9 +636,6 @@ func (s *Sync) publishStatus() {
 		return
 	}
 
-	s.mu.Lock()
-	s.noticedAt, s.noticedHistory = s.contentAt, s.historyAt
-	s.mu.Unlock()
 	status, err := s.Status(context.Background())
 	if err != nil {
 		return

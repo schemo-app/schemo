@@ -12,8 +12,6 @@ import (
 	snapshotv1 "github.com/schemo-app/proto/snapshot/v1"
 )
 
-// Reading a published page back as a collection to import.
-
 // Read bounds match the server's: stored bytes are not trusted to be small.
 const (
 	maxPackedBytes   = 4 << 20

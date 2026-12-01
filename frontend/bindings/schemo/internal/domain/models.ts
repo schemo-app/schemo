@@ -29,7 +29,7 @@ export interface Account {
 }
 
 /**
- * Action represents local mutation state before sync.
+ * Action is what a queued change did locally.
  */
 export enum Action {
     /**
@@ -478,7 +478,7 @@ export enum EntityType {
     EntityJarDomain = "jar_domain",
 
     /**
-     * EntityRecord represents history items pushed via history/v1 endpoint.
+     * EntityRecord goes through the history log, not the content log.
      */
     EntityRecord = "record",
 
@@ -1236,7 +1236,7 @@ export enum QueueStatus {
 };
 
 /**
- * QueuedChange represents UI-friendly outbox entry description.
+ * QueuedChange is an outbox entry as the sync panel shows it.
  */
 export interface QueuedChange {
     "kind": EntityType;
@@ -1285,7 +1285,7 @@ export interface ReadingRow {
 }
 
 /**
- * Record represents full execution history, including timing phases, headers, and bodies.
+ * Record is one sent request with its response, timing and headers.
  */
 export interface Record {
     "protocol"?: Protocol;
@@ -1976,15 +1976,6 @@ export enum UpdateChannel {
 };
 
 /**
- * VarImport is what bringing variables into a set did: names added, and names it already held,
- * whose values were left as they were.
- */
-export interface VarImport {
-    "added": number;
-    "kept": number;
-}
-
-/**
  * VarScope names one of the three places a script's variables live, by the name the script uses. It
  * is not an EnvScope: the active environment is a place a script only knows exists.
  */
@@ -2031,7 +2022,7 @@ export enum VariableKind {
 };
 
 /**
- * Workspace represents the primary entity container for collections, environments, and history.
+ * Workspace holds collections, environments and history.
  */
 export interface Workspace {
     "id": string;

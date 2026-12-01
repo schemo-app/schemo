@@ -15,19 +15,14 @@ type PlanServer interface {
 	Plan(ctx context.Context, caller domain.Caller) (domain.Plan, error)
 }
 
-// planSession is who this device is signed in as.
-type planSession interface {
-	Caller(ctx context.Context) (domain.Caller, error)
-}
-
 // Plan is the plan as the window reads it.
 type Plan struct {
 	store  *db.Store
 	server PlanServer
-	caller planSession
+	caller domain.Principal
 }
 
-func NewPlan(store *db.Store, server PlanServer, caller planSession) *Plan {
+func NewPlan(store *db.Store, server PlanServer, caller domain.Principal) *Plan {
 	return &Plan{store: store, server: server, caller: caller}
 }
 
@@ -83,9 +78,7 @@ func planOf(held *planv1.Plan, used *planv1.Usage) domain.Plan {
 		Features: db.Features(held.GetFeatures()),
 		Quotas:   map[string]int{},
 	}
-	if at := held.GetExpiresAt(); at != nil {
-		out.PlanUntil = at.AsTime().UnixMilli()
-	}
+	out.PlanUntil = millis(held.GetExpiresAt())
 	for _, quota := range held.GetQuotas() {
 		if !quota.HasLimit() {
 			continue

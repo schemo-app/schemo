@@ -4,17 +4,13 @@ import (
 	"context"
 	"log"
 	"schemo/internal/domain"
-	"time"
 )
-
-// Reading what other devices did. A page is applied whole with the cursor moved in the same
-// transaction, so a half-applied batch cannot skip changes. The wire names a workspace by RemoteID,
-// never by the local id.
 
 // maxPages bounds one round; the next round continues from the cursor.
 const maxPages = 50
 
-// pull reads what the workspace missed, until there is nothing more or the round has had enough.
+// pull reads what the workspace missed, until there is nothing more or the round has had enough. A
+// page is applied whole with its cursor in one transaction, so a half-applied batch cannot skip changes.
 func (s *Sync) pull(ctx context.Context, caller domain.Caller, workspace domain.SyncWorkspace) error {
 	cursor := workspace.Cursor
 	started := false
@@ -69,17 +65,6 @@ func (s *Sync) pull(ctx context.Context, caller domain.Caller, workspace domain.
 }
 
 const maxCatchUp = 500
-
-func (s *Sync) historyWindow(ctx context.Context) (time.Duration, int, error) {
-	if s.retention == nil {
-		return 0, domain.HistoryKeepCount, nil
-	}
-	retention, err := s.retention.Retention(ctx)
-	if err != nil {
-		return 0, 0, err
-	}
-	return retention.Age(), domain.HistoryKeepCount, nil
-}
 
 // pullHistory reads history changes until it catches up or reaches the page limit.
 func (s *Sync) pullHistory(
@@ -143,10 +128,12 @@ func (s *Sync) snapshotHistory(
 	caller domain.Caller,
 	workspace domain.SyncWorkspace,
 ) error {
-	age, keep, err := s.historyWindow(ctx)
+	retention, err := s.store.Retention(ctx)
 	if err != nil {
 		return err
 	}
+	age := retention.Age()
+	keep := domain.HistoryKeepCount
 
 	var from int64
 	if age > 0 {
@@ -198,14 +185,8 @@ func (s *Sync) Older(
 		return nil, err
 	}
 
-	var found domain.SyncWorkspace
-	for _, workspace := range workspaces {
-		if workspace.ID == workspaceID {
-			found = workspace
-		}
-	}
-
-	if !found.Exchangeable() {
+	found := findWorkspace(workspaces, workspaceID)
+	if found == nil || !found.Exchangeable() {
 		return nil, nil
 	}
 

@@ -234,7 +234,7 @@ func (s *Drafts) SaveAsNewCollection(
 // answers nothing: the draft is still usable, and only the inherited rows are missing.
 func (s *Drafts) Preview(ctx context.Context, d domain.Draft) (Preview, error) {
 	above := s.above(ctx, d.ID)
-	cookie, err := s.jarCookies(ctx, d)
+	cookie, err := s.jarCookies(ctx, d, above.Levels)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -273,7 +273,6 @@ func (s *Drafts) Send(ctx context.Context, d domain.Draft) (string, error) {
 		return "", err
 	}
 	prepared.Node = string(d.ID)
-	prepared.Levels = above.Levels
 	return s.records.send(ctx, workspace, prepared)
 }
 
@@ -301,7 +300,7 @@ func (s *Drafts) SendSeed(ctx context.Context, seed Seed) (string, error) {
 // token and opens no file: what it could not write is named instead.
 func (s *Drafts) CopyAs(ctx context.Context, d domain.Draft, format command.Format) (Copy, error) {
 	above := s.above(ctx, d.ID)
-	cookie, err := s.jarCookies(ctx, d)
+	cookie, err := s.jarCookies(ctx, d, above.Levels)
 	if err != nil {
 		return Copy{}, err
 	}
@@ -460,11 +459,12 @@ type CookieHeaders interface {
 	CookieHeader(ctx context.Context, workspace, rawURL string) (string, error)
 }
 
-// NetDefaults is what the engine adds to every request (URL completion, User-Agent, compression), read
-// from it so the editor shows the same.
+// NetDefaults is what the engine adds to every request (URL completion, User-Agent, compression,
+// the jar's cookies), read from it so the editor shows the same.
 type NetDefaults interface {
 	CompleteURL(raw string) string
 	WireDefaults() (userAgent string, acceptEncoding bool)
+	SendsCookies() bool
 }
 
 type FileSource interface {

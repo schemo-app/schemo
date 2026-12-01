@@ -8,67 +8,54 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"schemo/internal/agent"
-	"schemo/internal/cloud"
 	"schemo/internal/db"
 	"schemo/internal/desktop"
 	"schemo/internal/domain"
-	"schemo/internal/request"
-	"schemo/internal/workspace"
 )
 
 const shutdownTimeout = 3 * time.Second
 
-type startApplication func(context.Context) error
-type stopApplication func(context.Context) error
-
-type startupDeps struct {
-	Status     *desktop.Status
-	Workspaces *workspace.Workspaces
-	Records    *request.History
-	Sync       *cloud.Sync
-	Pages      *cloud.Publications
-	Bridge     *agent.Extension
-	MCP        *agent.MCP
-	Updates    *desktop.Updates
-	Store      *db.Store
-	Network    outbound
-	Host       *desktop.Host
-}
-
-func newStartup(in startupDeps) (startApplication, stopApplication) {
+func newStartup(s *Services, host *desktop.Host) (start, stop func(context.Context) error) {
 	lifetime, cancel := context.WithCancel(context.Background())
 	var jobs errgroup.Group
-	start := func(ctx context.Context) error {
-		if !in.Status.Ready() {
+	start = func(ctx context.Context) error {
+		if !s.Status.Ready() {
 			return nil
 		}
-		current := startupPreferences(ctx, in.Status, in.Store)
-		in.Host.SetTheme(current.Theme)
-		in.Host.SetLanguage(current.Language)
-		in.Host.SetAppearance(current.Appearance)
-		in.Network.Apply(current.Network())
-		startupError("workspace", in.Workspaces.Start(ctx))
-		_, err := in.Records.Prune(ctx)
-		startupError("history retention", err)
-		if err := in.Sync.Recover(ctx); err != nil {
+		current := startupPreferences(ctx, s.Status, s.Store)
+		applyLook(host, current)
+		s.Network.Apply(current.Network())
+		startupError("workspace", s.Workspaces.Start(ctx))
+		if err := s.Sync.Recover(ctx); err != nil {
 			return err
 		}
-		in.Bridge.Open()
 		if current.MCP.Enabled {
-			startupError("MCP", in.MCP.Apply(current.MCP))
+			startupError("MCP", s.MCP.Apply(current.MCP))
 		}
-		jobs.Go(func() error { in.Updates.Run(lifetime); return nil })
-		jobs.Go(func() error { startupError("publication takedowns", in.Pages.Replay(lifetime)); return nil })
+		jobs.Go(func() error {
+			_, err := s.History.Prune(lifetime)
+			startupError("history retention", err)
+			return nil
+		})
+		jobs.Go(func() error { s.Extension.Open(); return nil })
+		jobs.Go(func() error { s.Updates.Run(lifetime); return nil })
+		jobs.Go(func() error { startupError("publication takedowns", s.Publications.Replay(lifetime)); return nil })
 		return nil
 	}
-	stop := func(ctx context.Context) error {
+	stop = func(ctx context.Context) error {
 		cancel()
 		stopping, done := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer done()
-		return errors.Join(in.Records.StopAttempts(stopping), in.Sync.Stop(stopping), jobs.Wait())
+		return errors.Join(s.History.StopAttempts(stopping), s.Sync.Stop(stopping), jobs.Wait())
 	}
 	return start, stop
+}
+
+// applyLook puts the stored theme, language and appearance on the host for new windows' URLs.
+func applyLook(host *desktop.Host, current domain.Settings) {
+	host.SetTheme(current.Theme)
+	host.SetLanguage(current.Language)
+	host.SetAppearance(current.Appearance)
 }
 
 func startupPreferences(ctx context.Context, status *desktop.Status, store *db.Store) domain.Settings {

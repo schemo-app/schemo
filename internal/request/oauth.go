@@ -56,11 +56,7 @@ func endpointParams(auth domain.Auth) url.Values {
 
 // oauthToken asks the provider for a token by the grant the user chose. Three of the four are the
 // library's; the fourth needs a browser and lives in browser.go.
-func oauthToken(
-	ctx context.Context,
-	auth domain.Auth,
-	exchange codeExchange,
-) (string, time.Time, error) {
+func (m *Authorizer) oauthToken(ctx context.Context, auth domain.Auth) (string, time.Time, error) {
 	grant := auth.OrDefault("grant")
 
 	switch grant {
@@ -91,11 +87,15 @@ func oauthToken(
 	case domain.GrantAuthorizationCode, domain.GrantImplicit:
 		// These two need the person: without a browser to open — a test, or a platform the app
 		// cannot reach one on — saying so is better than a request that would hang.
-		if exchange == nil {
+		if m.browser == nil {
 			return "", time.Time{}, fmt.Errorf("asking for a token with the %s grant: %w", grant,
 				domain.ErrNotAllowed)
 		}
-		return exchange(ctx, auth)
+		// The words are read as the sign-in starts, not captured: they arrive as the window mounts.
+		m.mu.Lock()
+		pages := m.pages
+		m.mu.Unlock()
+		return signIn(ctx, m.browser, auth, pages)
 
 	default:
 		// A grant nobody implements is not one to guess at by falling back to another.
@@ -103,11 +103,3 @@ func oauthToken(
 			domain.ErrNotAllowed)
 	}
 }
-
-// fetcher obtains a scheme's credential, called only by Materialize; the exchange is passed in because
-// not every materializer has a browser.
-type fetcher func(ctx context.Context, auth domain.Auth, exchange codeExchange) (token string,
-	expires time.Time, err error)
-
-// codeExchange runs a browser grant; a function so materializers can be built without one.
-type codeExchange func(ctx context.Context, auth domain.Auth) (string, time.Time, error)

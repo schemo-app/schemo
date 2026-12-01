@@ -1,7 +1,9 @@
 package cloud
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"slices"
 	"strconv"
 	"sync"
@@ -9,14 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"schemo/internal/db"
+	"schemo/internal/db/dbtest"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
 )
 
-// These tests are about the decisions, not about the database or the wire: the store is a map and
-// the server is a script, and what is asserted is what the engine does with an answer. The shapes
-// it hands over — a payload, a version, a cursor — are the fakes' to invent, because none of them
-// is anything this package reads.
+// The engine runs over a real store in a temporary directory and only the server is a script: what
+// is asserted is what a round leaves in the store and what it asked the server.
 
 const (
 	workspaceA = "space-a"
@@ -28,361 +30,6 @@ const (
 	// and what a round compares the account's own answer against.
 	meUser = "user-me"
 )
-
-// A store that records what it was asked to do, so that a test asserts on the decisions rather than
-// on a database's state.
-type fakeStore struct {
-	// Live streams read workspace snapshots while synchronization rounds update links.
-	workspacesMu sync.Mutex
-	owing        map[string]bool
-	seen         map[string]string
-	holds        map[string]bool
-	work         string
-	workspaces   []domain.SyncWorkspace
-	owed         []domain.PendingChange
-	applied      []appliedPage
-	accepted     []string
-	superseded   []string
-	failed       []string
-	parked       []string
-	reset        []string
-	states       []string
-	marked       []domain.SyncState
-	mirrored     []string
-	letGo        []string
-	detached     []string
-	adopted      []string
-	rebound      []string
-	discarded    []string
-	pending      []string
-	historyPages []appliedHistory
-	snapshots    []appliedSnapshot
-	retry        time.Duration
-	queued       map[string]domain.SyncCounts
-	released     int
-	ensured      bool
-	claimed      bool
-}
-
-type appliedPage struct {
-	workspaceID string
-	changes     []domain.SyncChange
-	cursor      int64
-}
-
-// appliedHistory is one page of the other log as the store was told to write it.
-type appliedHistory struct {
-	workspaceID string
-	changes     []domain.RecordChange
-	cursor      int64
-}
-
-type appliedSnapshot struct {
-	workspaceID string
-	records     []domain.Record
-	from        int64
-	head        int64
-}
-
-// Workspaces is a reading, and a copy of one. The real store reads rows, so what a round holds is from
-// before the round began — a workspace it links is written behind its back. A fake handing over its own
-// slice would show that write, which is the one thing a guard against a stale reading is for.
-func (f *fakeStore) SyncWorkspaces(context.Context) ([]domain.SyncWorkspace, error) {
-	f.workspacesMu.Lock()
-	defer f.workspacesMu.Unlock()
-	out := make([]domain.SyncWorkspace, len(f.workspaces))
-	copy(out, f.workspaces)
-	return out, nil
-}
-
-func (f *fakeStore) Link(
-	_ context.Context,
-	workspaceID string,
-	remote domain.RemoteWorkspace,
-	account string,
-) error {
-	f.workspacesMu.Lock()
-	defer f.workspacesMu.Unlock()
-	for i := range f.workspaces {
-		if f.workspaces[i].ID == workspaceID {
-			f.workspaces[i].RemoteID = remote.ID
-			f.workspaces[i].Name = remote.Name
-			f.workspaces[i].RemoteAccount = account
-			f.workspaces[i].LinkPending = false
-		}
-	}
-	return nil
-}
-
-func (f *fakeStore) Mirror(_ context.Context, remote domain.RemoteWorkspace, account string) error {
-	f.workspacesMu.Lock()
-	defer f.workspacesMu.Unlock()
-	f.mirrored = append(f.mirrored, remote.ID)
-	f.workspaces = append(f.workspaces, domain.SyncWorkspace{
-		ID: "mirror-" + remote.ID, Name: remote.Name, Color: remote.Colour, RemoteID: remote.ID,
-		Kind: remote.Kind, RemoteAccount: account,
-	})
-	return nil
-}
-
-func (f *fakeStore) Context(context.Context) (string, error) { return f.work, nil }
-
-func (f *fakeStore) SetContext(_ context.Context, key string) error {
-	f.work = key
-	return nil
-}
-
-func (f *fakeStore) Seen(_ context.Context, key string) (string, bool, error) {
-	row, known := f.seen[key]
-	return row, known, nil
-}
-
-func (f *fakeStore) Remember(_ context.Context, key, userID string) error {
-	if f.seen == nil {
-		f.seen = map[string]string{}
-	}
-	f.seen[key] = userID
-	return nil
-}
-
-// Rebind leaves every workspace of the account linked to nothing and remembers the row it has now.
-func (f *fakeStore) Rebind(_ context.Context, key, userID string) error {
-	f.workspacesMu.Lock()
-	defer f.workspacesMu.Unlock()
-	for i := range f.workspaces {
-		if f.workspaces[i].RemoteAccount == key && f.workspaces[i].RemoteID != "" {
-			f.rebound = append(f.rebound, f.workspaces[i].ID)
-			f.workspaces[i].RemoteID, f.workspaces[i].RemoteAccount = "", ""
-			f.workspaces[i].LinkPending = false
-		}
-	}
-	return f.Remember(context.Background(), key, userID)
-}
-
-// Detach leaves the account's workspaces linked to nothing.
-func (f *fakeStore) Detach(_ context.Context, key string) error {
-	f.workspacesMu.Lock()
-	defer f.workspacesMu.Unlock()
-	for i := range f.workspaces {
-		if f.workspaces[i].RemoteAccount == key && f.workspaces[i].RemoteID != "" {
-			f.detached = append(f.detached, f.workspaces[i].ID)
-			f.workspaces[i].RemoteID, f.workspaces[i].RemoteAccount = "", ""
-			f.workspaces[i].LinkPending = false
-		}
-	}
-	return nil
-}
-
-// Release drops workspaces that owe nothing; the ones in owing stay.
-func (f *fakeStore) Release(_ context.Context, key string) (int, error) {
-	f.workspacesMu.Lock()
-	defer f.workspacesMu.Unlock()
-	kept := f.workspaces[:0]
-	let := 0
-	for _, workspace := range f.workspaces {
-		if workspace.RemoteAccount == key && workspace.RemoteID != "" && !workspace.LinkPending &&
-			!f.owing[workspace.ID] {
-			f.letGo = append(f.letGo, workspace.ID)
-			let++
-			continue
-		}
-		kept = append(kept, workspace)
-	}
-	f.workspaces = kept
-	return let, nil
-}
-
-// Discard removes a workspace and everything in it, which is what the account's answer about a workspace
-// longer has comes to. The workspaces it removed are written down, because that is the whole of what a
-// test about this is about.
-func (f *fakeStore) Discard(_ context.Context, workspaceID string) error {
-	f.workspacesMu.Lock()
-	defer f.workspacesMu.Unlock()
-	f.discarded = append(f.discarded, workspaceID)
-	held := f.workspaces[:0]
-	for _, workspace := range f.workspaces {
-		if workspace.ID != workspaceID {
-			held = append(held, workspace)
-		}
-	}
-	f.workspaces = held
-	return nil
-}
-
-// EnsureOne leaves the workspace the app is born with, when a discard emptied the device.
-func (f *fakeStore) EnsureOne(_ context.Context) error {
-	f.workspacesMu.Lock()
-	defer f.workspacesMu.Unlock()
-	if len(f.workspaces) > 0 {
-		return nil
-	}
-	f.ensured = true
-	f.workspaces = append(f.workspaces, domain.SyncWorkspace{
-		ID: domain.WorkspacePersonalID, Kind: domain.WorkspacePersonal,
-	})
-	return nil
-}
-
-// Adopt is the account's word for what a workspace is for arriving at a workspace this device already has.
-// It is written down here so that a test can see it asked, and it is what says a team workspace of the
-// account's stays a team's on this device.
-func (f *fakeStore) Adopt(
-	_ context.Context, workspaceID string, remote domain.RemoteWorkspace,
-) (bool, error) {
-	f.workspacesMu.Lock()
-	defer f.workspacesMu.Unlock()
-	f.adopted = append(f.adopted, workspaceID+"="+string(remote.Kind))
-	for at := range f.workspaces {
-		if f.workspaces[at].ID == workspaceID {
-			f.workspaces[at].Kind = remote.Kind
-		}
-	}
-	return true, nil
-}
-
-// MarkLinkPending is the id written down before the call, and the mark that says the account has
-// not confirmed it. Both are kept, the way the real store keeps them, because what a test about a
-// lost answer reads is that the id it chose is the one it asks under a second time.
-func (f *fakeStore) MarkLinkPending(_ context.Context, workspaceID, remoteID, account string) error {
-	f.workspacesMu.Lock()
-	defer f.workspacesMu.Unlock()
-	f.pending = append(f.pending, workspaceID+"="+remoteID)
-	for at := range f.workspaces {
-		if f.workspaces[at].ID == workspaceID {
-			f.workspaces[at].LinkPending = true
-			f.workspaces[at].RemoteID = remoteID
-			f.workspaces[at].RemoteAccount = account
-		}
-	}
-	return nil
-}
-
-// Holds answers what a test said the workspace holds, keyed by the workspace: a map and not a flag, because
-// what a test is about is which workspace is bare and which is not.
-func (f *fakeStore) Holds(_ context.Context, workspaceID string) (bool, error) {
-	return f.holds[workspaceID], nil
-}
-
-// Owed answers what a test said the workspace owes.
-func (f *fakeStore) Owed(
-	_ context.Context,
-	_ domain.SyncWorkspace,
-	_ int64,
-) ([]domain.PendingChange, error) {
-	f.claimed = true
-	return f.owed, nil
-}
-
-func (f *fakeStore) Accepted(_ context.Context, change domain.PendingChange, _ int32) error {
-	f.accepted = append(f.accepted, change.Entity.ID)
-	return nil
-}
-
-func (f *fakeStore) Superseded(
-	_ context.Context,
-	change domain.PendingChange,
-	_ domain.SyncEntity,
-) error {
-	f.superseded = append(f.superseded, change.Entity.ID)
-	return nil
-}
-
-func (f *fakeStore) Failed(
-	_ context.Context,
-	change domain.PendingChange,
-	_ domain.PushReason,
-	retryIn time.Duration,
-) error {
-	f.failed = append(f.failed, change.Entity.ID)
-	f.retry = retryIn
-	return nil
-}
-
-func (f *fakeStore) Parked(
-	_ context.Context,
-	change domain.PendingChange,
-	_ domain.PushReason,
-) error {
-	f.parked = append(f.parked, change.Entity.ID)
-	return nil
-}
-
-func (f *fakeStore) ReleaseInFlight(context.Context) error {
-	f.released++
-	return nil
-}
-
-func (f *fakeStore) ApplyPage(
-	_ context.Context,
-	workspaceID string,
-	changes []domain.SyncChange,
-	cursor int64,
-) (int, error) {
-	f.applied = append(f.applied, appliedPage{workspaceID: workspaceID, changes: changes, cursor: cursor})
-	return 0, nil
-}
-
-func (f *fakeStore) ApplyHistoryPage(
-	_ context.Context,
-	workspaceID string,
-	changes []domain.RecordChange,
-	cursor int64,
-) (int, error) {
-	f.historyPages = append(f.historyPages,
-		appliedHistory{workspaceID: workspaceID, changes: changes, cursor: cursor})
-	return 0, nil
-}
-
-func (f *fakeStore) ApplyHistorySnapshot(
-	_ context.Context,
-	workspaceID string,
-	records []domain.Record,
-	from, head int64,
-) error {
-	f.snapshots = append(f.snapshots,
-		appliedSnapshot{workspaceID: workspaceID, records: records, from: from, head: head})
-	return nil
-}
-
-func (f *fakeStore) Reset(_ context.Context, workspaceID string) error {
-	f.reset = append(f.reset, workspaceID)
-	return nil
-}
-
-func (f *fakeStore) SetState(_ context.Context, workspaceID string, state domain.SyncState) error {
-	f.workspacesMu.Lock()
-	defer f.workspacesMu.Unlock()
-	f.states = append(f.states, workspaceID+":"+string(state))
-	for at := range f.workspaces {
-		if f.workspaces[at].ID == workspaceID {
-			f.workspaces[at].State = state
-		}
-	}
-	return nil
-}
-
-func (f *fakeStore) RecordRound(
-	_ context.Context,
-	_ string,
-	state domain.SyncState,
-	_ int64,
-	_ domain.Code,
-	_ int,
-) error {
-	f.marked = append(f.marked, state)
-	return nil
-}
-
-func (f *fakeStore) QueueCounts(context.Context) (map[string]domain.SyncCounts, error) {
-	if f.queued == nil {
-		return map[string]domain.SyncCounts{}, nil
-	}
-	return f.queued, nil
-}
-
-func (f *fakeStore) Waiting(context.Context, string) ([]domain.QueuedChange, error) {
-	return nil, nil
-}
 
 // A server that answers what a test tells it to, and remembers what it was sent.
 //
@@ -720,25 +367,6 @@ func (n *syncEvents) published() []SyncStatus {
 	return append([]SyncStatus{}, n.statuses...)
 }
 
-func newEngine() (*Sync, *fakeStore, *fakeSyncServer, *syncEvents) {
-	store := &fakeStore{workspaces: []domain.SyncWorkspace{
-		{ID: workspaceA, Name: "Team", RemoteID: remote, State: domain.SyncSynced,
-			RemoteAccount: accountOf()},
-	}}
-	// The account still has the workspace this device holds, and it stands in the organisation the person
-	// owns: a round asks, and a server that answered with nothing would be saying the workspace is gone,
-	// which is a test of its own.
-	server := &fakeSyncServer{
-		remote: []domain.RemoteWorkspace{
-			{ID: remote, Name: "Team", OwnOrg: true, Kind: domain.WorkspacePersonal}},
-		ownOrg: ownOrg,
-	}
-	notifier := &syncEvents{}
-	engine := NewSync(store, server, syncSession{}, nil, notifier, fakeIDs())
-	engine.settle = 0
-	return engine, store, server, notifier
-}
-
 // fakeIDs names one id per call, in order. A test about a lost answer reads the id out of the call
 // the engine made and asserts the round after it asked under the same one, which a generator
 // answering something different every time would hide.
@@ -766,38 +394,206 @@ func pageWith(cursor int64, kind domain.EntityType, id string) domain.Page {
 	}
 }
 
-// change is one entry of the outbox, with the row a test is about.
-func change(kind domain.EntityType, id string) domain.PendingChange {
-	return domain.PendingChange{
-		QueueID:     "queue-" + id,
-		WorkspaceID: workspaceA,
-		Action:      domain.ActionUpdate,
-		OperationID: "op-" + id,
-		Entity:      domain.SyncEntity{Kind: kind, ID: id, Version: 3, Data: []byte("payload")},
+// teamWorkspace is the workspace most tests start from: here, linked to the account signed in, and
+// synced once.
+func teamWorkspace() domain.SyncWorkspace {
+	return domain.SyncWorkspace{
+		ID: workspaceA, Name: "Team", RemoteID: remote, State: domain.SyncSynced, RemoteAccount: accountOf(),
 	}
 }
 
-//
+func newEngine(t *testing.T) (*Sync, *db.Store, *fakeSyncServer, *syncEvents) {
+	t.Helper()
+	return bareEngine(t, teamWorkspace())
+}
+
+// bareEngine is a device holding exactly the given workspaces: the one the app is born with is there
+// only when a test names it. The account still has `remote`, standing in the organisation the person
+// owns; a server that answered with nothing would be saying the workspace is gone.
+func bareEngine(t *testing.T, workspaces ...domain.SyncWorkspace) (*Sync, *db.Store, *fakeSyncServer, *syncEvents) {
+	t.Helper()
+	store := dbtest.New(t)
+	must(t, store.DeleteWorkspace(t.Context(), domain.WorkspacePersonalID))
+	for _, workspace := range workspaces {
+		keep(t, store, workspace)
+	}
+	server := &fakeSyncServer{
+		remote: []domain.RemoteWorkspace{
+			{ID: remote, Name: "Team", OwnOrg: true, Kind: domain.WorkspacePersonal}},
+		ownOrg: ownOrg,
+	}
+	notifier := &syncEvents{}
+	engine := NewSync(store, server, syncSession{}, notifier, fakeIDs())
+	engine.settle = 0
+	return engine, store, server, notifier
+}
+
+// keep writes a workspace the way the rounds before would have left it: linked or waiting to be, its
+// state and cursors where they stood, and nothing owed.
+func keep(t *testing.T, store *db.Store, w domain.SyncWorkspace) {
+	t.Helper()
+	ctx := t.Context()
+	kind := cmp.Or(w.Kind, domain.WorkspacePersonal)
+	must(t, store.SaveWorkspace(ctx, domain.NewWorkspace(w.ID, w.Name, kind, w.Color, 1)))
+	switch {
+	case w.LinkPending:
+		must(t, store.MarkLinkPending(ctx, w.ID, w.RemoteID, w.RemoteAccount))
+	case w.RemoteID != "":
+		must(t, store.Link(ctx, w.ID,
+			domain.RemoteWorkspace{ID: w.RemoteID, Name: w.Name, Kind: kind}, w.RemoteAccount))
+	}
+	if w.State != "" || w.SyncedAt != 0 {
+		must(t, store.RecordRound(ctx, w.ID, cmp.Or(w.State, domain.SyncLocal), w.SyncedAt, "", 0))
+	}
+	if w.Cursor != 0 {
+		_, err := store.ApplyPage(ctx, w.ID, nil, w.Cursor)
+		must(t, err)
+	}
+	if w.HistoryCursor != 0 {
+		_, err := store.ApplyHistoryPage(ctx, w.ID, nil, w.HistoryCursor)
+		must(t, err)
+	}
+	clearQueue(t, store)
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// clearQueue empties the outbox, as if every round before had gone through.
+func clearQueue(t *testing.T, store *db.Store) {
+	t.Helper()
+	_, err := store.DB().ExecContext(t.Context(), `DELETE FROM sync_queue`)
+	must(t, err)
+}
+
+func saveCollection(t *testing.T, store *db.Store, workspaceID, id string) {
+	t.Helper()
+	must(t, store.SaveCollection(t.Context(), workspaceID, domain.Collection{ID: id, Name: "Mine"}))
+}
+
+func saveRequest(t *testing.T, store *db.Store, id, collectionID string) {
+	t.Helper()
+	must(t, store.SaveNode(t.Context(), domain.CollectionNode{
+		ID: id, CollectionID: collectionID, Name: id, Method: "GET", URL: "https://api.test/" + id,
+	}))
+}
+
+// saveRecord files a sent request in workspaceA and offers it, the way a finished send does.
+func saveRecord(t *testing.T, store *db.Store, id string) {
+	t.Helper()
+	ctx := t.Context()
+	must(t, store.SaveRecord(ctx, workspaceA, domain.Record{RecordSummary: domain.RecordSummary{
+		ID: id, Source: domain.SourceManual, Method: "GET", URL: "https://api.test/", StartedAt: 1_700_000_000_000,
+	}}))
+	must(t, store.QueueRecord(ctx, workspaceA, id))
+}
+
+// tried says a row has already gone out this many times without an answer.
+func tried(t *testing.T, store *db.Store, id string, times int) {
+	t.Helper()
+	_, err := store.DB().ExecContext(t.Context(),
+		`UPDATE sync_queue SET retry_count = ? WHERE entity_id = ?`, times, id)
+	must(t, err)
+}
+
+// queued is what the outbox of workspaceA holds for one row, if anything.
+func queued(t *testing.T, store *db.Store, id string) (domain.QueuedChange, bool) {
+	t.Helper()
+	entries, err := store.Waiting(t.Context(), workspaceA)
+	must(t, err)
+	for _, entry := range entries {
+		if entry.EntityID == id {
+			return entry, true
+		}
+	}
+	return domain.QueuedChange{}, false
+}
+
+// statusOf is where a row stands in the outbox of workspaceA; empty once it is settled.
+func statusOf(t *testing.T, store *db.Store, id string) domain.QueueStatus {
+	t.Helper()
+	entry, _ := queued(t, store, id)
+	return entry.Status
+}
+
+func workspaceHere(t *testing.T, store *db.Store, id string) (domain.SyncWorkspace, bool) {
+	t.Helper()
+	workspaces, err := store.SyncWorkspaces(t.Context())
+	must(t, err)
+	if found := findWorkspace(workspaces, id); found != nil {
+		return *found, true
+	}
+	return domain.SyncWorkspace{}, false
+}
+
+func remoteOf(t *testing.T, store *db.Store, id string) string {
+	t.Helper()
+	workspace, found := workspaceHere(t, store, id)
+	if !found {
+		t.Fatalf("workspace %s is not here", id)
+	}
+	return workspace.RemoteID
+}
+
+// copiesOf is how many workspaces here stand for one of the account's.
+func copiesOf(t *testing.T, store *db.Store, remoteID string) int {
+	t.Helper()
+	workspaces, err := store.SyncWorkspaces(t.Context())
+	must(t, err)
+	copies := 0
+	for _, workspace := range workspaces {
+		if workspace.RemoteID == remoteID {
+			copies++
+		}
+	}
+	return copies
+}
+
+func collectionHere(t *testing.T, store *db.Store, id string) (domain.Collection, bool) {
+	t.Helper()
+	collections, err := store.Collections(t.Context(), workspaceA)
+	must(t, err)
+	for _, collection := range collections {
+		if collection.ID == id {
+			return collection, true
+		}
+	}
+	return domain.Collection{}, false
+}
+
+func contextOf(t *testing.T, store *db.Store) string {
+	t.Helper()
+	key, err := store.Context(t.Context())
+	must(t, err)
+	return key
+}
+
 // One scenario each, because each is a different call and a different way of getting it wrong. What
 // they have in common is the only thing that matters here: the workspace is named on the wire by what
 // the server knows it by, and the local id is a word the server has never heard.
-
-// Every call to the server names the workspace by the server's id, not this device's.
 func TestEveryCallNamesTheWorkspaceTheServerKnowsItBy(t *testing.T) {
-	retraction := change(domain.EntityRecord, "rec-1")
-	retraction.Entity.Deleted = true
 	for _, c := range []struct {
 		what  string
-		owed  []domain.PendingChange
+		owe   func(*testing.T, *db.Store)
 		named func(*fakeSyncServer) []string
 	}{
-		{"the push", []domain.PendingChange{change(domain.EntityCollection, "col-1")}, func(s *fakeSyncServer) []string { return s.namedPush }},
-		{"the upload", []domain.PendingChange{change(domain.EntityRecord, "rec-1")}, func(s *fakeSyncServer) []string { return s.namedRecord }},
-		{"the retraction", []domain.PendingChange{retraction}, func(s *fakeSyncServer) []string { return s.namedTake }},
-		{"the pull", nil, func(s *fakeSyncServer) []string { return s.namedPull }},
+		{"the push", func(t *testing.T, store *db.Store) { saveCollection(t, store, workspaceA, "col-1") },
+			func(s *fakeSyncServer) []string { return s.namedPush }},
+		{"the upload", func(t *testing.T, store *db.Store) { saveRecord(t, store, "rec-1") },
+			func(s *fakeSyncServer) []string { return s.namedRecord }},
+		{"the retraction", func(t *testing.T, store *db.Store) {
+			saveRecord(t, store, "rec-1")
+			clearQueue(t, store)
+			must(t, store.DeleteRecords(t.Context(), workspaceA, []string{"rec-1"}))
+		}, func(s *fakeSyncServer) []string { return s.namedTake }},
+		{"the pull", func(*testing.T, *db.Store) {}, func(s *fakeSyncServer) []string { return s.namedPull }},
 	} {
-		engine, store, server, _ := newEngine()
-		store.owed = c.owed
+		engine, store, server, _ := newEngine(t)
+		c.owe(t, store)
 		server.verdicts = []domain.Verdict{{EntityID: "col-1", Status: domain.PushStored, Version: 4}}
 
 		round(t, engine)
@@ -808,26 +604,21 @@ func TestEveryCallNamesTheWorkspaceTheServerKnowsItBy(t *testing.T) {
 // And what lands here is named by this device's own word for it: the page arrives addressed to the
 // server's id, and the row it writes belongs to the local workspace.
 func TestWhatAPullAppliesIsNamedByTheLocalWorkspace(t *testing.T) {
-	engine, store, server, _ := newEngine()
+	engine, store, server, _ := newEngine(t)
 	server.page = pageWith(41, domain.EntityCollection, "col-1")
 
 	round(t, engine)
 
-	if len(store.applied) != 1 {
-		t.Fatalf("applied = %v, want the page", store.applied)
-	}
-	if got := store.applied[0].changes[0].WorkspaceID; got != workspaceA {
-		t.Errorf("the change landed as %q, want %q", got, workspaceA)
+	if _, found := collectionHere(t, store, "col-1"); !found {
+		t.Errorf("the pulled collection is not in %s", workspaceA)
 	}
 }
 
 func TestAnEditThatLostAdoptsTheServerRowAndSaysSo(t *testing.T) {
-	engine, store, server, notifier := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityCollection, "col-1")}
+	engine, store, server, notifier := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
 
-	winner := domain.SyncEntity{
-		Kind: domain.EntityCollection, ID: "col-1", Version: 9, Data: []byte("theirs"),
-	}
+	winner := domain.SyncEntity{Kind: domain.EntityCollection, ID: "col-1", Version: 9, Name: "Theirs"}
 	server.verdicts = []domain.Verdict{
 		{EntityID: "col-1", Status: domain.PushSuperseded, Winner: &winner},
 	}
@@ -835,11 +626,11 @@ func TestAnEditThatLostAdoptsTheServerRowAndSaysSo(t *testing.T) {
 	round(t, engine)
 
 	// The server's row is the one that lives, so it is applied whole and the entry goes with it.
-	if len(store.superseded) != 1 || store.superseded[0] != "col-1" {
-		t.Errorf("superseded = %v, want the edit applied over", store.superseded)
+	if held, _ := collectionHere(t, store, "col-1"); held.Name != "Theirs" {
+		t.Errorf("collection = %+v, want the server's row", held)
 	}
-	if len(store.accepted) != 0 {
-		t.Error("an edit that lost was recorded as one that landed")
+	if got := statusOf(t, store, "col-1"); got != "" {
+		t.Errorf("the edit that lost is still %q in the queue", got)
 	}
 
 	// And somebody is told: a person who typed something is owed the sentence that says it was not
@@ -851,27 +642,20 @@ func TestAnEditThatLostAdoptsTheServerRowAndSaysSo(t *testing.T) {
 	if status.Conflict == nil || status.Conflict.EntityID != "col-1" {
 		t.Errorf("conflict = %+v, want the row that lost", status.Conflict)
 	}
-	if len(notifier.topics) == 0 {
+	if notifier.told() == 0 {
 		t.Error("no window was told that an edit lost")
 	}
 }
 
 func TestAPushSendsParentsBeforeTheirChildren(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{
-		change(domain.EntityRequest, "req-1"),
-		change(domain.EntityVariable, "var-1"),
-		change(domain.EntityCollection, "col-1"),
-		change(domain.EntityWorkspace, remote),
-		change(domain.EntityEnvironment, "env-1"),
-	}
-	server.verdicts = []domain.Verdict{
-		{EntityID: "req-1", Status: domain.PushStored, Version: 4},
-		{EntityID: "var-1", Status: domain.PushStored, Version: 4},
-		{EntityID: "col-1", Status: domain.PushStored, Version: 4},
-		{EntityID: remote, Status: domain.PushStored, Version: 4},
-		{EntityID: "env-1", Status: domain.PushStored, Version: 4},
-	}
+	engine, store, server, _ := newEngine(t)
+	ctx := t.Context()
+	saveCollection(t, store, workspaceA, "col-1")
+	saveRequest(t, store, "req-1", "col-1")
+	must(t, store.SaveEnvironment(ctx, workspaceA, domain.Environment{ID: "env-1", Name: "Dev"}))
+	must(t, store.SaveVariable(ctx, workspaceA, domain.EnvScope{Environment: "env-1"},
+		domain.Variable{ID: "var-1", Name: "host", Enabled: true}))
+	must(t, store.SaveWorkspace(ctx, domain.NewWorkspace(workspaceA, "Team", domain.WorkspacePersonal, "", 2)))
 
 	round(t, engine)
 	if len(server.pushed) != 1 {
@@ -889,29 +673,33 @@ func TestAPushSendsParentsBeforeTheirChildren(t *testing.T) {
 		domain.EntityRequest,
 		domain.EntityVariable,
 	}
-	for at, kind := range want {
-		if order[at] != kind {
-			t.Fatalf("the batch is %v, want parents before children: %v", order, want)
-		}
+	if !slices.Equal(order, want) {
+		t.Fatalf("the batch is %v, want parents before children: %v", order, want)
 	}
 }
 
 func TestAStoredRowKeepsTheVersionTheServerAnswered(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityCollection, "col-1")}
+	engine, store, server, _ := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
 	server.verdicts = []domain.Verdict{
 		{EntityID: "col-1", Status: domain.PushStored, Version: 4},
 	}
 
 	round(t, engine)
-	if len(store.accepted) != 1 {
-		t.Errorf("settled = %v, want the row the server took", store.accepted)
+	if got := statusOf(t, store, "col-1"); got != "" {
+		t.Errorf("the row the server took is still %q in the queue", got)
+	}
+	var version int
+	must(t, store.DB().QueryRowContext(t.Context(),
+		`SELECT version FROM entities WHERE id = 'col-1'`).Scan(&version))
+	if version != 4 {
+		t.Errorf("version = %d, want the one the server answered", version)
 	}
 }
 
 func TestARetryThatTheServerAlreadyAppliedIsNotAFailure(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityCollection, "col-1")}
+	engine, store, server, _ := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
 	server.verdicts = []domain.Verdict{
 		{EntityID: "col-1", Status: domain.PushDuplicate, Version: 4},
 	}
@@ -919,32 +707,38 @@ func TestARetryThatTheServerAlreadyAppliedIsNotAFailure(t *testing.T) {
 	round(t, engine)
 	// A batch retried after a timeout is asking for what it already has, and the answer is the same
 	// as the one it never heard.
-	if len(store.accepted) != 1 || len(store.failed) != 0 {
-		t.Errorf("settled = %v, failed = %v, want a duplicate treated as landed",
-			store.accepted, store.failed)
+	if got := statusOf(t, store, "col-1"); got != "" {
+		t.Errorf("the duplicate is %q, want it treated as landed", got)
+	}
+}
+
+// owedRequest is one request waiting to go, under a collection the server already has.
+func owedRequest(t *testing.T, store *db.Store, ids ...string) {
+	t.Helper()
+	saveCollection(t, store, workspaceA, "col-1")
+	clearQueue(t, store)
+	for _, id := range ids {
+		saveRequest(t, store, id, "col-1")
 	}
 }
 
 func TestARefusalThatMayPassIsKeptWithAMomentToTryAgain(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityRequest, "req-1")}
+	engine, store, server, _ := newEngine(t)
+	owedRequest(t, store, "req-1")
 	server.verdicts = []domain.Verdict{
 		{EntityID: "req-1", Status: domain.PushRefused, Reason: domain.ReasonParentMissing},
 	}
 
 	round(t, engine)
-	if len(store.failed) != 1 || store.retry == 0 {
-		t.Errorf("failed = %v with a retry of %v, want it kept for another try",
-			store.failed, store.retry)
-	}
-	if len(store.parked) != 0 {
-		t.Error("a row waiting for its parent was given up on")
+	held, _ := queued(t, store, "req-1")
+	if held.Status != domain.QueueFailed || held.RetryAt <= time.Now().UnixMilli() {
+		t.Errorf("req-1 = %+v, want it kept for another try later", held)
 	}
 }
 
 func TestARefusalThatWillNotPassIsParkedRatherThanRetried(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityRequest, "req-1")}
+	engine, store, server, _ := newEngine(t)
+	owedRequest(t, store, "req-1")
 	server.verdicts = []domain.Verdict{
 		{EntityID: "req-1", Status: domain.PushRefused, Reason: domain.ReasonTooLarge},
 	}
@@ -952,39 +746,30 @@ func TestARefusalThatWillNotPassIsParkedRatherThanRetried(t *testing.T) {
 	round(t, engine)
 	// A row this server will not store is not going to fit next time either, and a device that asked
 	// again forever would be a device that never stopped asking.
-	if len(store.parked) != 1 {
-		t.Errorf("parked = %v, want the row kept where it can be seen", store.parked)
-	}
-	if len(store.failed) != 0 {
-		t.Errorf("failed = %v, want nothing left to retry", store.failed)
+	if got := statusOf(t, store, "req-1"); got != domain.QueueParked {
+		t.Errorf("req-1 is %q, want it parked where it can be seen", got)
 	}
 }
 
 func TestARecordWithNothingToFileItUnderIsParked(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityRecord, "rec-1")}
+	engine, store, server, _ := newEngine(t)
+	saveRecord(t, store, "rec-1")
 	server.outcomes = []domain.RecordVerdict{
 		{RecordID: "rec-1", Reason: domain.ReasonEmpty},
 	}
 
 	// The server refuses a record with no id and no moment it happened, and both are facts about the
-	// row here: it would be refused the same way every time it were sent, so asking again is asking
-	// forever. It stays visible instead.
+	// row here: it would be refused the same way every time it were sent. It stays visible instead.
 	round(t, engine)
-	if len(store.parked) != 1 {
-		t.Errorf("parked = %v, want the record kept where it can be seen", store.parked)
-	}
-	if len(store.failed) != 0 {
-		t.Errorf("failed = %v, want nothing left to retry", store.failed)
+	if got := statusOf(t, store, "rec-1"); got != domain.QueueParked {
+		t.Errorf("rec-1 is %q, want it parked where it can be seen", got)
 	}
 }
 
 func TestARecordGoesThroughHistoryAndNotThroughAPush(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{
-		change(domain.EntityRecord, "rec-1"),
-		change(domain.EntityCollection, "col-1"),
-	}
+	engine, store, server, _ := newEngine(t)
+	saveRecord(t, store, "rec-1")
+	saveCollection(t, store, workspaceA, "col-1")
 	server.outcomes = []domain.RecordVerdict{{RecordID: "rec-1"}}
 	server.verdicts = []domain.Verdict{
 		{EntityID: "col-1", Status: domain.PushStored, Version: 4},
@@ -1002,11 +787,11 @@ func TestARecordGoesThroughHistoryAndNotThroughAPush(t *testing.T) {
 // A run is a document of its own on the wire and it goes through the same door as the record that
 // names it: one call, two lists, because the server files them under two kinds of id.
 func TestARunGoesThroughHistoryBesideItsRecord(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{
-		change(domain.EntityRecord, "rec-1"),
-		change(domain.EntityRun, "run-1"),
-	}
+	engine, store, server, _ := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
+	clearQueue(t, store)
+	saveRecord(t, store, "rec-1")
+	must(t, store.SaveRun(t.Context(), domain.CollectionRun{ID: "run-1", CollectionID: "col-1", StartedAt: 1}))
 	server.outcomes = []domain.RecordVerdict{{RecordID: "rec-1"}}
 	server.runOutcomes = []domain.RecordVerdict{{RecordID: "run-1"}}
 
@@ -1022,118 +807,104 @@ func TestARunGoesThroughHistoryBesideItsRecord(t *testing.T) {
 	}
 	// Both lists are answered, so both are settled: a run left in flight because only the records'
 	// verdicts were read would go out again every round.
-	if len(store.accepted) != 2 {
-		t.Errorf("settled = %v, want the record and the run", store.accepted)
+	if statusOf(t, store, "rec-1") != "" || statusOf(t, store, "run-1") != "" {
+		t.Error("the record and the run are not both settled")
 	}
 }
 
 // A document larger than the server takes will not be smaller next time, and a round that asked
 // again would ask forever — holding the rest of the workspace's history behind the one row every time.
 func TestARecordTheServerWillNotTakeForItsSizeIsParked(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityRecord, "rec-1")}
+	engine, store, server, _ := newEngine(t)
+	saveRecord(t, store, "rec-1")
 	server.recordsErr = domain.Refuse(domain.CodeServerRefused, nil,
 		domain.Args{"reason": domain.ArgTooLarge})
 
 	round(t, engine)
-	if len(store.parked) != 1 {
-		t.Errorf("parked = %v, want the document kept where it can be seen", store.parked)
-	}
-	if len(store.failed) != 0 {
-		t.Errorf("failed = %v, want nothing left to retry", store.failed)
+	if got := statusOf(t, store, "rec-1"); got != domain.QueueParked {
+		t.Errorf("rec-1 is %q, want the document parked where it can be seen", got)
 	}
 }
 
 func TestOversizedRequestBatchRetriesWithSmallerBatches(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityRequest, "rpc"), change(domain.EntityRequest, "graphql")}
+	engine, store, server, _ := newEngine(t)
+	owedRequest(t, store, "rpc", "graphql")
 	server.maxPushItems = 1
 	server.verdicts = []domain.Verdict{
 		{EntityID: "rpc", Status: domain.PushStored},
 		{EntityID: "graphql", Status: domain.PushStored},
 	}
 	round(t, engine)
-	if len(server.pushed) != 3 || len(store.accepted) != 2 || len(store.parked) != 0 {
-		t.Fatalf("pushes = %v, accepted = %v, parked = %v", server.pushed, store.accepted, store.parked)
+	if len(server.pushed) != 3 || statusOf(t, store, "rpc") != "" || statusOf(t, store, "graphql") != "" {
+		t.Fatalf("pushes = %v, rpc %q, graphql %q, want both settled after the split",
+			server.pushed, statusOf(t, store, "rpc"), statusOf(t, store, "graphql"))
 	}
 }
 
 // The same refusal of a batch that is more than one document is not a row's fault: the server says
 // it of the call, and the next round asks again with the limits it was given.
 func TestABatchTooLargeForTheServerIsTriedAgain(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{
-		change(domain.EntityRecord, "rec-1"),
-		change(domain.EntityRecord, "rec-2"),
-	}
+	engine, store, server, _ := newEngine(t)
+	saveRecord(t, store, "rec-1")
+	saveRecord(t, store, "rec-2")
 	server.recordsErr = domain.Refuse(domain.CodeServerRefused, nil,
 		domain.Args{"reason": domain.ArgTooLarge})
 
 	round(t, engine)
-	if len(store.parked) != 0 {
-		t.Errorf("parked = %v, want nothing blamed on one row", store.parked)
+	for _, id := range []string{"rec-1", "rec-2"} {
+		if got := statusOf(t, store, id); got != domain.QueuePending {
+			t.Errorf("%s is %q, want it waiting for the next round", id, got)
+		}
 	}
 }
 
 // A row the server never answers about is not the same as one it refused, and asking again is worth
 // trying — but only so many times. Past that it is parked where a person can see it.
 func TestARecordTheServerNeverAnswersAboutIsParkedInTime(t *testing.T) {
-	engine, store, _, _ := newEngine()
-	waited := change(domain.EntityRecord, "rec-1")
-	waited.Attempts = unansweredTries
-	store.owed = []domain.PendingChange{waited}
+	engine, store, _, _ := newEngine(t)
+	saveRecord(t, store, "rec-1")
+	tried(t, store, "rec-1", unansweredTries)
 
-	// Nothing is said about the record: no outcome names it, so the round has an answer it cannot
-	// place. It has now been out as many times as it is allowed to be.
 	round(t, engine)
-	if len(store.parked) != 1 {
-		t.Errorf("parked = %v, want the row kept where it can be seen", store.parked)
-	}
-	if len(store.failed) != 0 {
-		t.Errorf("failed = %v, want nothing left to retry", store.failed)
+	if got := statusOf(t, store, "rec-1"); got != domain.QueueParked {
+		t.Errorf("rec-1 is %q, want it parked where it can be seen", got)
 	}
 }
 
 // The same row one round earlier is still worth trying: parking it on the first unanswered round
 // would give up on a record whose push merely overlapped a restart.
 func TestARecordStillWaitingIsTriedAgainRatherThanParked(t *testing.T) {
-	engine, store, _, _ := newEngine()
-	waited := change(domain.EntityRecord, "rec-1")
-	waited.Attempts = unansweredTries - 1
-	store.owed = []domain.PendingChange{waited}
+	engine, store, _, _ := newEngine(t)
+	saveRecord(t, store, "rec-1")
+	tried(t, store, "rec-1", unansweredTries-1)
 
 	round(t, engine)
-	if len(store.parked) != 0 {
-		t.Errorf("parked = %v, want it out again", store.parked)
-	}
-	if len(store.failed) != 1 {
-		t.Errorf("failed = %v, want the row waiting with a moment to try again", store.failed)
+	if got := statusOf(t, store, "rec-1"); got != domain.QueueFailed {
+		t.Errorf("rec-1 is %q, want it waiting with a moment to try again", got)
 	}
 }
 
 // The same holds on the door of the workspace's contents: a refusal this build has no word for is tried
 // again, and an entry that keeps coming back so is parked and not asked about every five minutes.
 func TestAnEntityTheServerKeepsRefusingForNoKnownReasonIsParkedInTime(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	stuck := change(domain.EntityRequest, "req-1")
-	stuck.Attempts = unansweredTries
-	store.owed = []domain.PendingChange{stuck}
+	engine, store, server, _ := newEngine(t)
+	owedRequest(t, store, "req-1")
+	tried(t, store, "req-1", unansweredTries)
 	server.verdicts = []domain.Verdict{
 		{EntityID: "req-1", Status: domain.PushRefused, Reason: domain.ReasonUnspecified},
 	}
 
 	round(t, engine)
-	if len(store.parked) != 1 || len(store.failed) != 0 {
-		t.Errorf("parked = %v, failed = %v, want the row kept where it can be seen",
-			store.parked, store.failed)
+	if got := statusOf(t, store, "req-1"); got != domain.QueueParked {
+		t.Errorf("req-1 is %q, want it parked where it can be seen", got)
 	}
 }
 
 func TestARecordSomebodyTookBackIsTakenBackOnTheServer(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	gone := change(domain.EntityRecord, "rec-1")
-	gone.Entity.Deleted = true
-	store.owed = []domain.PendingChange{gone}
+	engine, store, server, _ := newEngine(t)
+	saveRecord(t, store, "rec-1")
+	clearQueue(t, store)
+	must(t, store.DeleteRecords(t.Context(), workspaceA, []string{"rec-1"}))
 
 	round(t, engine)
 	if len(server.retract) != 1 || server.retract[0] != "rec-1" {
@@ -1142,14 +913,14 @@ func TestARecordSomebodyTookBackIsTakenBackOnTheServer(t *testing.T) {
 	if len(server.records) != 0 {
 		t.Error("a record that is gone was uploaded")
 	}
-	if len(store.accepted) != 1 {
-		t.Errorf("settled = %v, want the entry done with", store.accepted)
+	if got := statusOf(t, store, "rec-1"); got != "" {
+		t.Errorf("the retraction is still %q in the queue", got)
 	}
 }
 
 func TestABatchThatNeverArrivedIsPutBackInTheQueue(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityCollection, "col-1")}
+	engine, store, server, _ := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
 	server.pushErr = domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 
 	status := round(t, engine)
@@ -1161,13 +932,13 @@ func TestABatchThatNeverArrivedIsPutBackInTheQueue(t *testing.T) {
 	}
 	// An entry claimed by a round that failed is an entry nobody is sending, and leaving it in flight
 	// would leave it there until the next start.
-	if store.released != 1 {
-		t.Errorf("released = %d, want the batch put back", store.released)
+	if got := statusOf(t, store, "col-1"); got != domain.QueuePending {
+		t.Errorf("col-1 is %q, want the batch put back", got)
 	}
 }
 
 func TestAPageIsAppliedWithTheCursorItCameWith(t *testing.T) {
-	engine, store, server, _ := newEngine()
+	engine, store, server, _ := newEngine(t)
 	server.page = domain.Page{
 		Cursor: 41,
 		Changes: []domain.SyncChange{
@@ -1176,42 +947,41 @@ func TestAPageIsAppliedWithTheCursorItCameWith(t *testing.T) {
 	}
 
 	round(t, engine)
-	if len(store.applied) != 1 {
-		t.Fatalf("applied = %+v, want the page", store.applied)
+	held, _ := workspaceHere(t, store, workspaceA)
+	if _, found := collectionHere(t, store, "col-1"); !found || held.Cursor != 41 {
+		t.Errorf("collection found %v at cursor %d, want the change and the cursor it answered",
+			found, held.Cursor)
 	}
-	if store.applied[0].cursor != 41 || len(store.applied[0].changes) != 1 {
-		t.Errorf("applied = %+v, want one change and the cursor it answered",
-			store.applied[0])
-	}
-	if len(store.marked) == 0 || store.marked[len(store.marked)-1] != domain.SyncSynced {
-		t.Errorf("marked = %v, want the workspace left synced", store.marked)
+	if held.State != domain.SyncSynced || held.SyncedAt == 0 {
+		t.Errorf("workspace = %+v, want it left synced", held)
 	}
 }
 
 func TestAServerThatCannotAnswerFromTheCursorStartsTheWorkspaceOver(t *testing.T) {
-	engine, store, server, _ := newEngine()
+	w := teamWorkspace()
+	w.Cursor = 30
+	engine, store, server, _ := bareEngine(t, w)
 	server.page = domain.Page{Resync: true}
 
 	round(t, engine)
-	if len(store.reset) != 1 || store.reset[0] != workspaceA {
-		t.Errorf("reset = %v, want the workspace offered again from nothing", store.reset)
+	if held, _ := workspaceHere(t, store, workspaceA); held.Cursor != 0 {
+		t.Errorf("cursor = %d, want the workspace read from the beginning", held.Cursor)
+	}
+	if got := statusOf(t, store, workspaceA); got != domain.QueuePending {
+		t.Errorf("the workspace row is %q, want the workspace offered again from nothing", got)
 	}
 }
 
 func TestAWorkspaceIsLeftAloneWhileNobodyIsSignedIn(t *testing.T) {
-	store := &fakeStore{workspaces: []domain.SyncWorkspace{
-		{ID: workspaceA, Name: "Team", RemoteID: remote},
-	}}
-	server := &fakeSyncServer{}
-	engine := NewSync(store, server, syncSession{
-		refusal: domain.Refuse(domain.CodeNotSignedIn, nil, nil),
-	}, nil, &syncEvents{}, fakeIDs())
+	engine, store, server, _ := newEngine(t)
+	engine.session = syncSession{refusal: domain.Refuse(domain.CodeNotSignedIn, nil, nil)}
+	saveCollection(t, store, workspaceA, "col-1")
 
 	round(t, engine)
 
 	// This is a local app first, and nothing here is on the path of opening a collection: a round
 	// with nobody signed in is a round with nothing to do rather than a failure.
-	if len(server.pushed) != 0 || store.claimed {
+	if len(server.pushed) != 0 || statusOf(t, store, "col-1") != domain.QueuePending {
 		t.Error("something was sent without an account")
 	}
 }
@@ -1220,13 +990,8 @@ func TestAWorkspaceIsLeftAloneWhileNobodyIsSignedIn(t *testing.T) {
 // failure it is, so the loop backs off for it and the row counts the seconds. A round that ended
 // quietly would leave both of them waiting on the ten-minute interval.
 func TestARoundThatCouldNotReachTheServerIsNotAQuietOne(t *testing.T) {
-	store := &fakeStore{workspaces: []domain.SyncWorkspace{
-		{ID: workspaceA, Name: "Team", RemoteID: remote},
-	}}
-	server := &fakeSyncServer{}
-	engine := NewSync(store, server, syncSession{
-		refusal: domain.Refuse(domain.CodeServerUnreachable, nil, nil),
-	}, nil, &syncEvents{}, fakeIDs())
+	engine, _, _, _ := newEngine(t)
+	engine.session = syncSession{refusal: domain.Refuse(domain.CodeServerUnreachable, nil, nil)}
 
 	if err := engine.round(context.Background(), nil); err == nil {
 		t.Error("the round came back as if it had gone through")
@@ -1243,8 +1008,9 @@ func TestARoundThatCouldNotReachTheServerIsNotAQuietOne(t *testing.T) {
 // A round claims the queue and moves the cursors, and two at once — the button and the loop — would
 // claim the same entries and release each other's. The second waits for the first.
 func TestTwoRoundsDoNotRunAtOnce(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityCollection, "col-1")}
+	engine, store, server, _ := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
+	server.verdicts = []domain.Verdict{{EntityID: "col-1", Status: domain.PushStored, Version: 4}}
 	server.hold = make(chan struct{})
 
 	var done sync.WaitGroup
@@ -1265,15 +1031,15 @@ func TestTwoRoundsDoNotRunAtOnce(t *testing.T) {
 	if most := server.most.Load(); most != 1 {
 		t.Errorf("at most %d pushes were in flight at once, want 1", most)
 	}
-	if len(server.pushed) != 2 {
-		t.Errorf("pushes = %d, want each round to go through when its turn came", len(server.pushed))
+	if got := server.pullCount(); got != 2 {
+		t.Errorf("pulls = %d, want each round to go through when its turn came", got)
 	}
 }
 
 // A caller that gives up while it waits for the round in progress is let go and does not run.
 func TestAWaitingRoundThatIsCancelledDoesNotRun(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityCollection, "col-1")}
+	engine, store, server, _ := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
 	server.hold = make(chan struct{})
 	first := make(chan struct{})
 	go func() {
@@ -1296,8 +1062,7 @@ func TestAWaitingRoundThatIsCancelledDoesNotRun(t *testing.T) {
 }
 
 func TestAWorkspaceWithNothingToPushIsStillPulled(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = nil
+	engine, _, server, _ := newEngine(t)
 	server.page = domain.Page{Cursor: 7}
 
 	round(t, engine)
@@ -1309,13 +1074,21 @@ func TestAWorkspaceWithNothingToPushIsStillPulled(t *testing.T) {
 }
 
 // A role the account named without the word that writes is one this device holds its work back for:
-// a change sent from here would be refused, and a round that sent it anyway would fill the queue
-// with refusals and park the person's work where they cannot see it. The workspace is still read — what
-// the others put in it arrives whatever this person may do with it.
+// a change sent from here would be refused. The workspace is still read — what the others put in it
+// arrives whatever this person may do with it.
+//
+// The store drops the queue when the role changes, so the entry here is one owed from before: the
+// engine must not send it either way.
 func TestAWorkspaceTheAccountSaysThisPersonMayNotWriteInIsNotPushedTo(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces[0].ReadOnly = true
-	store.owed = []domain.PendingChange{change(domain.EntityCollection, "col-1")}
+	engine, store, server, _ := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
+	viewer := domain.WorkspaceAccess{RoleName: "Viewer"}
+	server.remote[0].Access = viewer
+	access, err := json.Marshal(viewer)
+	must(t, err)
+	_, err = store.DB().ExecContext(t.Context(), `UPDATE workspaces SET access_json = ? WHERE id = ?`,
+		string(access), workspaceA)
+	must(t, err)
 
 	round(t, engine)
 
@@ -1328,12 +1101,10 @@ func TestAWorkspaceTheAccountSaysThisPersonMayNotWriteInIsNotPushedTo(t *testing
 }
 
 // A reading the account never gave is not a reading that says no: a workspace this device holds alone,
-// and one linked before the role was ever asked for, are both a writer's. A device that withheld
-// its work on an answer it did not get would quietly stop syncing, and the server judges every
-// change on its own either way.
+// and one linked before the role was ever asked for, are both a writer's.
 func TestAWorkspaceNobodyAnsweredAboutIsStillWrittenTo(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityCollection, "col-1")}
+	engine, store, server, _ := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
 
 	round(t, engine)
 
@@ -1343,12 +1114,9 @@ func TestAWorkspaceNobodyAnsweredAboutIsStillWrittenTo(t *testing.T) {
 }
 
 func TestAWorkspaceWithNoPairIsMadeInTheAccountRatherThanGuessedAt(t *testing.T) {
-	store := &fakeStore{workspaces: []domain.SyncWorkspace{
-		{ID: workspaceA, Name: "Mine", Kind: domain.WorkspacePersonal}}}
-	server := &fakeSyncServer{remote: []domain.RemoteWorkspace{
-		{ID: "one", Name: "Only"}, {ID: "two", Name: "Another"},
-	}}
-	engine := NewSync(store, server, syncSession{}, nil, &syncEvents{}, fakeIDs())
+	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{ID: workspaceA, Name: "Mine"})
+	server.remote = []domain.RemoteWorkspace{{ID: "one", Name: "Only"}, {ID: "two", Name: "Another"}}
+	server.ownOrg = ""
 
 	round(t, engine)
 
@@ -1358,11 +1126,11 @@ func TestAWorkspaceWithNoPairIsMadeInTheAccountRatherThanGuessedAt(t *testing.T)
 	if len(server.asked) != 1 || server.asked[0].name != "Mine" {
 		t.Errorf("asked = %+v, want this device's workspace made in the account", server.asked)
 	}
-	if got := store.workspaces[0].RemoteID; got == "one" || got == "two" || got == "" {
+	if got := remoteOf(t, store, workspaceA); got == "one" || got == "two" || got == "" {
 		t.Errorf("remote = %q, want a workspace of its own", got)
 	}
-	if len(store.mirrored) != 2 {
-		t.Errorf("mirrored = %v, want both workspaces the account has", store.mirrored)
+	if copiesOf(t, store, "one") != 1 || copiesOf(t, store, "two") != 1 {
+		t.Error("the account's two workspaces were not both taken")
 	}
 }
 
@@ -1373,23 +1141,18 @@ func TestAWorkspaceWithNoPairIsMadeInTheAccountRatherThanGuessedAt(t *testing.T)
 // The account's own workspace is the nameless one; a personal workspace it has *named* is one somebody made
 // there (in a panel, or by an older build) and is as much somebody else's row as any other.
 func TestAWorkspaceIsNotPairedJustForBeingTheOnlyOneThere(t *testing.T) {
-	store := &fakeStore{workspaces: []domain.SyncWorkspace{
-		{ID: workspaceA, Name: "", Kind: domain.WorkspacePersonal}}}
-	server := &fakeSyncServer{
-		remote: []domain.RemoteWorkspace{
-			{ID: "only", Name: "Personal", OwnOrg: true, Kind: domain.WorkspacePersonal},
-		},
-		ownOrg: ownOrg,
+	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{ID: workspaceA})
+	server.remote = []domain.RemoteWorkspace{
+		{ID: "only", Name: "Personal", OwnOrg: true, Kind: domain.WorkspacePersonal},
 	}
-	engine := NewSync(store, server, syncSession{}, nil, &syncEvents{}, fakeIDs())
 
 	round(t, engine)
 
-	if got := store.workspaces[0].RemoteID; got != "" {
+	if got := remoteOf(t, store, workspaceA); got != "" {
 		t.Errorf("remote = %q, want the workspace left where it is", got)
 	}
-	if len(store.mirrored) != 1 || store.mirrored[0] != "only" {
-		t.Errorf("mirrored = %v, want the account's workspace taken as it is", store.mirrored)
+	if got := copiesOf(t, store, "only"); got != 1 {
+		t.Errorf("copies of the account's workspace = %d, want it taken as it is", got)
 	}
 	if len(server.asked) != 0 {
 		t.Errorf("asked = %+v, want nothing made for a nameless empty workspace", server.asked)
@@ -1397,13 +1160,13 @@ func TestAWorkspaceIsNotPairedJustForBeingTheOnlyOneThere(t *testing.T) {
 }
 
 func TestAWorkspaceTheAccountHasAndThisDeviceDoesNotIsTakenAsItIs(t *testing.T) {
-	engine, store, server, notifier := newEngine()
+	engine, store, server, notifier := newEngine(t)
 	server.remote = append(server.remote, domain.RemoteWorkspace{ID: "theirs", Name: "Payments"})
 
 	round(t, engine)
 
-	if len(store.mirrored) != 1 || store.mirrored[0] != "theirs" {
-		t.Fatalf("mirrored = %v, want the workspace this device never had", store.mirrored)
+	if got := copiesOf(t, store, "theirs"); got != 1 {
+		t.Fatalf("copies of the new workspace = %d, want the workspace this device never had", got)
 	}
 	// And it is exchanged in the round it appeared in, not the next one: a workspace that shows up late
 	// is a workspace whose contents show up late as well.
@@ -1419,9 +1182,7 @@ func TestAWorkspaceTheAccountHasAndThisDeviceDoesNotIsTakenAsItIs(t *testing.T) 
 // somebody made: the account has a personal workspace of its own, and a second empty one beside it is a
 // workspace nobody asked for.
 func TestAnEmptyNamelessWorkspaceIsNotMadeInTheAccount(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = []domain.SyncWorkspace{
-		{ID: domain.WorkspacePersonalID, Kind: domain.WorkspacePersonal}}
+	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{ID: domain.WorkspacePersonalID})
 	server.remote = []domain.RemoteWorkspace{
 		{ID: "one", Name: "Payments"}, {ID: "two", Name: "Another"},
 	}
@@ -1431,21 +1192,19 @@ func TestAnEmptyNamelessWorkspaceIsNotMadeInTheAccount(t *testing.T) {
 	if len(server.asked) != 0 {
 		t.Errorf("asked = %+v, want nothing made for a bare nameless workspace", server.asked)
 	}
-	if got := store.workspaces[0].RemoteID; got != "" {
+	if got := remoteOf(t, store, domain.WorkspacePersonalID); got != "" {
 		t.Errorf("remote = %q, want the workspace left here", got)
 	}
-	if len(store.mirrored) != 2 {
-		t.Errorf("mirrored = %v, want both of the account's workspaces taken", store.mirrored)
+	if copiesOf(t, store, "one") != 1 || copiesOf(t, store, "two") != 1 {
+		t.Error("the account's two workspaces were not both taken")
 	}
 }
 
 // And the moment it is used it is somebody's workspace, and it goes up with everything in it — a rule
 // that kept it here would be a rule that lost the work.
 func TestANamelessWorkspaceWithSomethingInItIsMadeInTheAccount(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = []domain.SyncWorkspace{
-		{ID: domain.WorkspacePersonalID, Kind: domain.WorkspacePersonal}}
-	store.holds = map[string]bool{domain.WorkspacePersonalID: true}
+	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{ID: domain.WorkspacePersonalID})
+	saveCollection(t, store, domain.WorkspacePersonalID, "col-1")
 	server.remote = []domain.RemoteWorkspace{
 		{ID: "one", Name: "Payments"}, {ID: "two", Name: "Another"},
 	}
@@ -1455,7 +1214,7 @@ func TestANamelessWorkspaceWithSomethingInItIsMadeInTheAccount(t *testing.T) {
 	if len(server.asked) != 1 {
 		t.Fatalf("asked = %+v, want the used workspace made in the account", server.asked)
 	}
-	if got := store.workspaces[0].RemoteID; got == "" {
+	if got := remoteOf(t, store, domain.WorkspacePersonalID); got == "" {
 		t.Error("the workspace was made in the account and left unlinked here")
 	}
 }
@@ -1464,9 +1223,7 @@ func TestANamelessWorkspaceWithSomethingInItIsMadeInTheAccount(t *testing.T) {
 // what neither side has named. Finding it is what makes a device that has never been here land on
 // the workspace that holds the work rather than beside it.
 func TestTheTwoPersonalWorkspacesAreFoundByTheirName(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = []domain.SyncWorkspace{
-		{ID: domain.WorkspacePersonalID, Kind: domain.WorkspacePersonal}}
+	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{ID: domain.WorkspacePersonalID})
 	// The account's personal workspace is the nameless one; the other was made in the panel.
 	server.remote = []domain.RemoteWorkspace{
 		{ID: "personal-of-account", Name: "", OwnOrg: true, Kind: domain.WorkspacePersonal},
@@ -1475,12 +1232,11 @@ func TestTheTwoPersonalWorkspacesAreFoundByTheirName(t *testing.T) {
 
 	round(t, engine)
 
-	if got := store.workspaces[0].RemoteID; got != "personal-of-account" {
+	if got := remoteOf(t, store, domain.WorkspacePersonalID); got != "personal-of-account" {
 		t.Errorf("remote = %q, want the account's own nameless workspace", got)
 	}
-	if len(server.asked) != 0 || len(store.mirrored) != 1 {
-		t.Errorf("asked = %+v, mirrored = %v, want one pairing and one mirror",
-			server.asked, store.mirrored)
+	if len(server.asked) != 0 || copiesOf(t, store, "personal-of-account") != 1 || copiesOf(t, store, "two") != 1 {
+		t.Errorf("asked = %+v, want one pairing and one mirror", server.asked)
 	}
 }
 
@@ -1491,9 +1247,7 @@ func TestTheTwoPersonalWorkspacesAreFoundByTheirName(t *testing.T) {
 // Pairing the two for sharing a word would offer a month of this machine's work into a workspace its
 // owner never offered.
 func TestAWorkspaceOfOneNameInOnesOwnOrgIsStillAnotherWorkspace(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = []domain.SyncWorkspace{
-		{ID: "here", Name: "Payments", Kind: domain.WorkspacePersonal}}
+	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{ID: "here", Name: "Payments"})
 	server.remote = []domain.RemoteWorkspace{
 		{ID: "cloud-1", Name: "Payments", OwnOrg: true, Kind: domain.WorkspacePersonal},
 		{ID: "cloud-2", Name: "Other"},
@@ -1501,36 +1255,30 @@ func TestAWorkspaceOfOneNameInOnesOwnOrgIsStillAnotherWorkspace(t *testing.T) {
 
 	round(t, engine)
 
-	if got := store.workspaces[0].RemoteID; got == "cloud-1" || got == "" {
+	if got := remoteOf(t, store, "here"); got == "cloud-1" || got == "" {
 		t.Errorf("remote = %q, want a workspace of this device's own", got)
 	}
 	if len(server.asked) != 1 || server.asked[0].name != "Payments" {
 		t.Errorf("asked = %+v, want this device's workspace made in the account", server.asked)
 	}
-	if len(store.mirrored) != 2 {
-		t.Errorf("mirrored = %v, want both of the account's workspaces taken as they are", store.mirrored)
+	if copiesOf(t, store, "cloud-1") != 1 || copiesOf(t, store, "cloud-2") != 1 {
+		t.Error("the account's two workspaces were not both taken as they are")
 	}
 }
 
 // A device's own workspace is never paired with somebody else's. A workspace the person was invited into is
 // one this device reads and works in, and the local workspace beside it is not one it offers into it.
-//
-// Pairing the two whenever they were the only ones on their side would move the whole of the local
-// workspace into a team's. A name makes no difference either: two workspaces of one name are one workspace only
-// when both are the person's.
 func TestALocalWorkspaceIsNotPairedWithSomebodyElsesWorkspace(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = []domain.SyncWorkspace{
-		{ID: "here", Name: "Payments", Kind: domain.WorkspacePersonal}}
+	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{ID: "here", Name: "Payments"})
 	server.remote = []domain.RemoteWorkspace{{ID: "theirs", Name: "Payments"}}
 
 	round(t, engine)
 
-	if got := store.workspaces[0].RemoteID; got == "theirs" {
+	if got := remoteOf(t, store, "here"); got == "theirs" {
 		t.Errorf("remote = %q, want the local workspace kept out of somebody else's", got)
 	}
-	if len(store.mirrored) != 1 || store.mirrored[0] != "theirs" {
-		t.Errorf("mirrored = %v, want their workspace taken as it is", store.mirrored)
+	if got := copiesOf(t, store, "theirs"); got != 1 {
+		t.Errorf("copies of their workspace = %d, want it taken as it is", got)
 	}
 	// Its own workspace is made in the organisation the person owns instead, and never wherever they
 	// happened to be working last: that is where this machine's work belongs.
@@ -1541,22 +1289,20 @@ func TestALocalWorkspaceIsNotPairedWithSomebodyElsesWorkspace(t *testing.T) {
 
 // And being one's own is not being one's alone. A team workspace of the person's own is one other
 // people are in, and a device that paired with it would hand the whole of this machine to whoever
-// was invited: the same disaster as a stranger's workspace, one invitation away.
+// was invited.
 func TestALocalWorkspaceIsNotPairedWithATeamWorkspaceOfOnesOwn(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = []domain.SyncWorkspace{
-		{ID: "here", Name: "Payments", Kind: domain.WorkspacePersonal}}
+	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{ID: "here", Name: "Payments"})
 	server.remote = []domain.RemoteWorkspace{
 		{ID: "our-team", Name: "Payments", OwnOrg: true, Kind: domain.WorkspaceTeam},
 	}
 
 	round(t, engine)
 
-	if got := store.workspaces[0].RemoteID; got == "our-team" {
+	if got := remoteOf(t, store, "here"); got == "our-team" {
 		t.Errorf("remote = %q, want the local workspace kept out of a shared one", got)
 	}
-	if len(store.mirrored) != 1 || store.mirrored[0] != "our-team" {
-		t.Errorf("mirrored = %v, want the team workspace taken as it is", store.mirrored)
+	if got := copiesOf(t, store, "our-team"); got != 1 {
+		t.Errorf("copies of the team workspace = %d, want it taken as it is", got)
 	}
 	if len(server.asked) != 1 || server.asked[0].kind != domain.WorkspacePersonal {
 		t.Errorf("asked = %+v, want a personal workspace made in the account", server.asked)
@@ -1564,16 +1310,10 @@ func TestALocalWorkspaceIsNotPairedWithATeamWorkspaceOfOnesOwn(t *testing.T) {
 }
 
 // The workspace the app is born with is paired with the account's own by what the two of them are, not
-// by a name: the pair is a personal workspace with no name standing in the organisation the caller owns
-// (the shape the server protects from a rename and a deletion), and it is found whatever this
-// device has called its own.
-//
-// A name would let a rename break the pair, whoever renames it having named it for everybody. What
-// a workspace is cannot be typed over.
+// by a name: a personal workspace with no name standing in the organisation the caller owns. A name
+// would let a rename break the pair.
 func TestTheBornWithWorkspaceIsPairedByWhatItIs(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = []domain.SyncWorkspace{
-		{ID: domain.WorkspacePersonalID, Kind: domain.WorkspacePersonal}}
+	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{ID: domain.WorkspacePersonalID})
 	server.remote = []domain.RemoteWorkspace{
 		{ID: "their-own", OwnOrg: true, Kind: domain.WorkspacePersonal},
 		{ID: "team", Name: "Work", OwnOrg: true, Kind: domain.WorkspaceTeam},
@@ -1581,7 +1321,7 @@ func TestTheBornWithWorkspaceIsPairedByWhatItIs(t *testing.T) {
 
 	round(t, engine)
 
-	if got := store.workspaces[0].RemoteID; got != "their-own" {
+	if got := remoteOf(t, store, domain.WorkspacePersonalID); got != "their-own" {
 		t.Errorf("remote = %q, want the account's own workspace paired with the born-with one", got)
 	}
 	if len(server.asked) != 0 {
@@ -1590,15 +1330,11 @@ func TestTheBornWithWorkspaceIsPairedByWhatItIs(t *testing.T) {
 }
 
 // And the pair above is not a create as well. The rows a round reads are from before it began, so
-// the workspace it has just paired still looks unlinked while the same round is making workspaces, and a
-// round that made this one would leave a second workspace beside it in the account.
-//
-// Naming it is what makes it worth sending (an unnamed one is held back anyway), which is why this
-// is the case the guard is for.
+// the workspace it has just paired still looks unlinked while the same round is making workspaces.
+// Naming it is what makes it worth sending, which is why this is the case the guard is for.
 func TestAPairedWorkspaceIsNotAlsoMade(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = []domain.SyncWorkspace{
-		{ID: domain.WorkspacePersonalID, Name: "Home", Kind: domain.WorkspacePersonal}}
+	engine, store, server, _ := bareEngine(t,
+		domain.SyncWorkspace{ID: domain.WorkspacePersonalID, Name: "Home"})
 	server.remote = []domain.RemoteWorkspace{
 		{ID: "their-own", OwnOrg: true, Kind: domain.WorkspacePersonal},
 	}
@@ -1608,43 +1344,39 @@ func TestAPairedWorkspaceIsNotAlsoMade(t *testing.T) {
 	if len(server.asked) != 0 {
 		t.Errorf("asked = %+v, want nothing made for a workspace that was just paired", server.asked)
 	}
-	if got := store.workspaces[0].RemoteID; got != "their-own" {
+	if got := remoteOf(t, store, domain.WorkspacePersonalID); got != "their-own" {
 		t.Errorf("remote = %q, want the account's own workspace", got)
 	}
 }
 
 func TestAWorkspaceIsTakenOnceAndNotEveryRound(t *testing.T) {
-	engine, store, server, _ := newEngine()
+	engine, store, server, _ := newEngine(t)
 	server.remote = append(server.remote, domain.RemoteWorkspace{ID: "theirs", Name: "Payments"})
 
 	round(t, engine)
 	round(t, engine)
 
-	if len(store.mirrored) != 1 {
-		t.Errorf("mirrored = %v, want one workspace taken once", store.mirrored)
+	if got := copiesOf(t, store, "theirs"); got != 1 {
+		t.Errorf("copies = %d, want one workspace taken once", got)
 	}
 }
 
 // A workspace the account no longer has is deleted here, with everything it holds: that is what the
-// person who deleted it asked for, and the devices are the only way the deletion reaches their own
-// machine. The panel keeps the row for a month, which is where a mistake is undone.
+// person who deleted it asked for. The panel keeps the row for a month, which is where a mistake is
+// undone.
 func TestAWorkspaceTheAccountNoLongerHasIsDeletedHere(t *testing.T) {
-	engine, store, server, notifier := newEngine()
-	// The account has other workspaces and not this one: it was deleted in the panel, or somebody was
-	// removed from it.
+	engine, store, server, notifier := newEngine(t)
 	server.remote = []domain.RemoteWorkspace{{ID: "theirs", Name: "Payments"}}
 
 	round(t, engine)
 
-	if len(store.discarded) != 1 || store.discarded[0] != workspaceA {
-		t.Fatalf("discarded = %v, want the workspace the account does not have", store.discarded)
+	if _, found := workspaceHere(t, store, workspaceA); found {
+		t.Fatal("the workspace the account does not have is still here")
 	}
-	// Nothing was addressed to it on the way out: the account would refuse every word about a workspace it
-	// has deleted, and a device that keeps asking is one burning somebody's battery to learn nothing.
-	for _, named := range server.namedPull {
-		if named == remote {
-			t.Errorf("the deleted workspace was read: %v", server.namedPull)
-		}
+	// Nothing was addressed to it on the way out: the account would refuse every word about a workspace
+	// it has deleted.
+	if slices.Contains(server.namedPull, remote) {
+		t.Errorf("the deleted workspace was read: %v", server.namedPull)
 	}
 	if notifier.told() == 0 {
 		t.Error("no window was told that a workspace had gone")
@@ -1652,20 +1384,21 @@ func TestAWorkspaceTheAccountNoLongerHasIsDeletedHere(t *testing.T) {
 }
 
 // A workspace of another account is not one this device concludes anything about: another account
-// into this machine answers with its own list, and a workspace of the first account is absent from it
-// without having been deleted by anybody.
+// answers with its own list, and a workspace of the first is absent from it without having been
+// deleted by anybody.
 func TestAWorkspaceOfAnotherAccountIsNotDeleted(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces[0].RemoteAccount = domain.AccountKey("https://server.test", "somebody@else.test")
+	w := teamWorkspace()
+	w.RemoteAccount = domain.AccountKey("https://server.test", "somebody@else.test")
+	engine, store, server, _ := bareEngine(t, w)
 	server.remote = []domain.RemoteWorkspace{{ID: "theirs", Name: "Payments"}}
 
 	round(t, engine)
 
-	if len(store.discarded) != 0 {
-		t.Errorf("discarded = %v, want another account's workspace left alone", store.discarded)
+	if _, found := workspaceHere(t, store, workspaceA); !found {
+		t.Error("another account's workspace was deleted")
 	}
 	// And it is not drawn as gone either: what the account that is signed in answers says nothing
-	// about it, which is a different fact from a workspace having been deleted.
+	// about it.
 	status, err := engine.Status(context.Background())
 	if err != nil {
 		t.Fatalf("Status: %v", err)
@@ -1680,13 +1413,14 @@ func TestAWorkspaceOfAnotherAccountIsNotDeleted(t *testing.T) {
 // What another account's hidden workspace owes is not counted as waiting: no round of this account
 // sends it, so a status line saying it waits would never change.
 func TestAnotherAccountsQueueIsNotCountedAsWaiting(t *testing.T) {
-	engine, store, _, _ := newEngine()
-	store.work = accountOf()
-	store.workspaces = append(store.workspaces, domain.SyncWorkspace{
+	engine, store, _, _ := bareEngine(t, teamWorkspace(), domain.SyncWorkspace{
 		ID: "space-before", Name: "Before", RemoteID: "remote-before", State: domain.SyncSynced,
 		RemoteAccount: domain.AccountKey("http://localhost:8080", "me@acme.com"),
 	})
-	store.queued = map[string]domain.SyncCounts{workspaceA: {Pending: 2}, "space-before": {Pending: 7, Failed: 1}}
+	must(t, store.SetContext(t.Context(), accountOf()))
+	saveCollection(t, store, workspaceA, "col-1")
+	saveCollection(t, store, workspaceA, "col-2")
+	saveCollection(t, store, "space-before", "col-3")
 
 	status, err := engine.Status(context.Background())
 	if err != nil {
@@ -1700,12 +1434,12 @@ func TestAnotherAccountsQueueIsNotCountedAsWaiting(t *testing.T) {
 // The app keeps its things in a workspace, so a deletion that emptied this device leaves it the one
 // born with rather than nothing at all.
 func TestADiscardThatEmptiesTheDeviceLeavesOneWorkspace(t *testing.T) {
-	engine, store, server, _ := newEngine()
+	engine, store, server, _ := newEngine(t)
 	server.remote = []domain.RemoteWorkspace{{ID: "theirs", Name: "Payments"}}
 
 	round(t, engine)
 
-	if !store.ensured {
+	if _, found := workspaceHere(t, store, domain.WorkspacePersonalID); !found {
 		t.Error("the last workspace was removed and no workspace was left to keep things in")
 	}
 }
@@ -1713,21 +1447,21 @@ func TestADiscardThatEmptiesTheDeviceLeavesOneWorkspace(t *testing.T) {
 // A workspace that comes back is one this device exchanges with again: what is held is the account's
 // last answer, and nothing about it has been written down.
 func TestAWorkspaceThatComesBackIsExchangedWithAgain(t *testing.T) {
-	engine, store, server, _ := newEngine()
+	engine, _, server, _ := newEngine(t)
 	server.remote = []domain.RemoteWorkspace{{ID: "theirs", Name: "Payments"}}
 	round(t, engine)
 
 	server.remote = append(server.remote, domain.RemoteWorkspace{ID: remote, Name: "Team"})
-	store.claimed = false
+	server.namedPull = nil
 	round(t, engine)
 
-	if !store.claimed {
+	if !slices.Contains(server.namedPull, remote) {
 		t.Error("a workspace the account has again was left alone")
 	}
 }
 
 func TestNothingIsGoneBeforeTheAccountHasAnswered(t *testing.T) {
-	engine, _, _, _ := newEngine()
+	engine, _, _, _ := newEngine(t)
 
 	// Nobody has asked yet, so no workspace is missing from an answer that was never given.
 	status, err := engine.Status(context.Background())
@@ -1742,22 +1476,22 @@ func TestNothingIsGoneBeforeTheAccountHasAnswered(t *testing.T) {
 }
 
 func TestNothingLeavesTheMachineWhileEverythingIsPaused(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces[0].State = domain.SyncPaused
-	store.workspaces = append(store.workspaces, domain.SyncWorkspace{ID: "here", Name: "Mine"})
+	w := teamWorkspace()
+	w.State = domain.SyncPaused
+	engine, _, server, _ := bareEngine(t, w, domain.SyncWorkspace{ID: "here", Name: "Mine"})
+	server.remote = append(server.remote, domain.RemoteWorkspace{ID: "theirs", Name: "Payments"})
 
 	round(t, engine)
 
 	// The switch means nothing leaves, and making a workspace in the account is something leaving.
-	if len(server.asked) != 0 || len(store.mirrored) != 0 {
-		t.Errorf("asked = %+v, mirrored = %v, want a pause respected",
-			server.asked, store.mirrored)
+	if len(server.asked) != 0 || server.pulls != 0 {
+		t.Errorf("asked = %+v, pulls = %d, want a pause respected", server.asked, server.pulls)
 	}
 }
 
 func TestAWorkspaceTheAccountWillNotMakeStaysHereAndIsSaidSo(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = append(store.workspaces, domain.SyncWorkspace{ID: "here", Name: "Mine"})
+	engine, store, server, _ := newEngine(t)
+	keep(t, store, domain.SyncWorkspace{ID: "here", Name: "Mine"})
 	server.makeErr = domain.Refuse(domain.CodeNotAllowed, nil, nil)
 
 	status := round(t, engine)
@@ -1765,10 +1499,9 @@ func TestAWorkspaceTheAccountWillNotMakeStaysHereAndIsSaidSo(t *testing.T) {
 	// An organisation may withhold the right to make a workspace from ordinary members, and that is not
 	// a reason for the workspaces beside it to stop, but it is not silence either.
 	//
-	// What it is left with is the id it was refused under rather than nothing: a refusal is not
-	// news that the call landed, and a workspace that named a second id next round would be made twice
-	// if the first call turns out to have arrived after all.
-	if workspace := store.workspaces[1]; !workspace.LinkPending || workspace.RemoteID != "chosen-1" {
+	// What it is left with is the id it was refused under rather than nothing: a workspace that named a
+	// second id next round would be made twice if the first call turns out to have arrived after all.
+	if workspace, _ := workspaceHere(t, store, "here"); !workspace.LinkPending || workspace.RemoteID != "chosen-1" {
 		t.Errorf("workspace = %+v, want it left here under the id it was refused under", workspace)
 	}
 	if status.Failure == nil {
@@ -1777,13 +1510,12 @@ func TestAWorkspaceTheAccountWillNotMakeStaysHereAndIsSaidSo(t *testing.T) {
 }
 
 // A create whose answer never arrived: the id was written down before the call, so the round asks
-// under the same id — and the account answers the workspace it already made rather than making a second
-// one. Nothing about a name is looked for, because a name is not what a workspace is.
+// under the same id — and the account answers the workspace it already made rather than making a
+// second one.
 func TestAWorkspaceWhoseAnswerWasLostIsAskedForAgainUnderItsId(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = append(store.workspaces, domain.SyncWorkspace{
-		ID: "here", Name: "Mine", RemoteID: "named-mine", LinkPending: true,
-		RemoteAccount: accountOf(),
+	engine, store, server, _ := newEngine(t)
+	keep(t, store, domain.SyncWorkspace{
+		ID: "here", Name: "Mine", RemoteID: "named-mine", LinkPending: true, RemoteAccount: accountOf(),
 	})
 
 	round(t, engine)
@@ -1791,21 +1523,17 @@ func TestAWorkspaceWhoseAnswerWasLostIsAskedForAgainUnderItsId(t *testing.T) {
 	if len(server.asked) != 1 || server.asked[0].id != "named-mine" {
 		t.Fatalf("asked = %+v, want the id already named for this workspace", server.asked)
 	}
-	if len(store.pending) != 0 {
-		t.Errorf("pending = %v, want no second id named for a workspace that has one", store.pending)
-	}
-	if workspace := store.workspaces[1]; workspace.RemoteID != "named-mine" || workspace.LinkPending {
+	if workspace, _ := workspaceHere(t, store, "here"); workspace.RemoteID != "named-mine" || workspace.LinkPending {
 		t.Errorf("workspace = %+v, want it linked under the id it was made under", workspace)
 	}
 }
 
-// And a call that never landed is made again, under the id the workspace already has. A round that
-// named a second id for it would be a round making a second workspace: it cannot tell "the call did not
-// land" from "the answer did not come back", and the first one is not worth a workspace the account
-// may already hold.
+// And a call that never landed is made again, under the id the workspace already has. A round cannot
+// tell "the call did not land" from "the answer did not come back", and a second id would be a
+// second workspace.
 func TestACallThatNeverLandedIsMadeAgainUnderTheSameId(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = append(store.workspaces, domain.SyncWorkspace{ID: "here", Name: "Mine"})
+	engine, store, server, _ := newEngine(t)
+	keep(t, store, domain.SyncWorkspace{ID: "here", Name: "Mine"})
 	server.makeErr = domain.Refuse(domain.CodeServerRefused, nil, nil)
 
 	round(t, engine)
@@ -1814,7 +1542,7 @@ func TestACallThatNeverLandedIsMadeAgainUnderTheSameId(t *testing.T) {
 		t.Fatalf("asked = %+v, want the workspace made under an id this device named", server.asked)
 	}
 	named := server.asked[0].id
-	if workspace := store.workspaces[1]; workspace.RemoteID != named || !workspace.LinkPending {
+	if workspace, _ := workspaceHere(t, store, "here"); workspace.RemoteID != named || !workspace.LinkPending {
 		t.Fatalf("workspace = %+v, want the id named and the making unconfirmed", workspace)
 	}
 
@@ -1826,26 +1554,26 @@ func TestACallThatNeverLandedIsMadeAgainUnderTheSameId(t *testing.T) {
 	if len(server.asked) != 1 || server.asked[0].id != named {
 		t.Errorf("asked = %+v, want the same id asked under again", server.asked)
 	}
-	if len(store.discarded) != 0 {
-		t.Errorf("discarded = %v, want a workspace nobody has confirmed left alone", store.discarded)
+	if _, found := workspaceHere(t, store, "here"); !found {
+		t.Error("a workspace nobody has confirmed was deleted")
 	}
 }
 
 func TestAPageIsAppliedEvenWhenThePushFailed(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityCollection, "col-1")}
+	engine, store, server, _ := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
 	server.pushErr = domain.Refuse(domain.CodeServerUnreachable, nil, nil)
-	server.page = pageWith(41, domain.EntityCollection, "col-1")
+	server.page = pageWith(41, domain.EntityCollection, "col-2")
 
 	status := round(t, engine)
 
 	// What another device sent is nobody's fault but the wire's, and the person whose edits are stuck
 	// is the last person who should also stop hearing about the rest.
-	if len(store.applied) != 1 {
-		t.Errorf("applied = %v, want the workspace read anyway", store.applied)
+	if _, found := collectionHere(t, store, "col-2"); !found {
+		t.Error("the page was not applied")
 	}
-	if store.released != 1 {
-		t.Errorf("released = %d, want what was in flight put back", store.released)
+	if got := statusOf(t, store, "col-1"); got != domain.QueuePending {
+		t.Errorf("col-1 is %q, want what was in flight put back", got)
 	}
 	if status.Failure == nil || status.Failure.Code != domain.CodeServerUnreachable {
 		t.Errorf("failure = %+v, want the push's own reason", status.Failure)
@@ -1853,24 +1581,22 @@ func TestAPageIsAppliedEvenWhenThePushFailed(t *testing.T) {
 }
 
 func TestAWorkspaceIsNotRecordedAsSyncedWhenItsPushFailed(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityCollection, "col-1")}
+	engine, store, server, _ := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
 	server.pushErr = domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 
 	round(t, engine)
 
 	// "Synced two minutes ago" beside a list of nineteen that have not gone is exactly the sentence
 	// the rest of this package is written to avoid. A half round is not a round.
-	for _, state := range store.marked {
-		if state == domain.SyncSynced {
-			t.Fatalf("marked = %v, want no sync recorded", store.marked)
-		}
+	if held, _ := workspaceHere(t, store, workspaceA); held.SyncedAt != 0 || held.Failed != domain.CodeServerUnreachable {
+		t.Errorf("workspace = %+v, want no sync recorded and the failure kept", held)
 	}
 }
 
 func TestTheFailureAWindowHearsIsTheOneThatHappenedFirst(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityCollection, "col-1")}
+	engine, store, server, _ := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
 	server.pushErr = domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 	server.pullErr = domain.Refuse(domain.CodeServerRefused, nil, nil)
 
@@ -1882,7 +1608,7 @@ func TestTheFailureAWindowHearsIsTheOneThatHappenedFirst(t *testing.T) {
 }
 
 func TestAStoppedEngineIsNotRunningAndSaysSo(t *testing.T) {
-	engine, _, _, _ := newEngine()
+	engine, _, _, _ := newEngine(t)
 
 	if err := engine.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -1912,11 +1638,9 @@ func TestAStoppedEngineIsNotRunningAndSaysSo(t *testing.T) {
 	}
 }
 
-// round runs one round and fails the test if the engine could not even try it. It is the shape
-// every test above uses: the round is the unit, and what it did to the store is the assertion.
-//
-// A round that came to nothing is not an error here (the engine says so in Status, which is what a
-// window draws), so a test about a failed round asserts on that.
+// round runs one round and fails the test if the engine could not even try it. A round that came to
+// nothing is not an error here (the engine says so in Status, which is what a window draws), so a
+// test about a failed round asserts on that.
 func round(t *testing.T, engine *Sync) SyncStatus {
 	t.Helper()
 
@@ -1931,8 +1655,8 @@ func round(t *testing.T, engine *Sync) SyncStatus {
 // one change in its outbox is shown as one sent before the round is over, and the last word says
 // the round has ended.
 func TestARoundIsCountedWhileItIsGoing(t *testing.T) {
-	engine, store, _, notifier := newEngine()
-	store.owed = []domain.PendingChange{change(domain.EntityCollection, "col-1")}
+	engine, store, _, notifier := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
 
 	round(t, engine)
 
@@ -1950,30 +1674,90 @@ func TestARoundIsCountedWhileItIsGoing(t *testing.T) {
 	}
 }
 
+// Content a round brings is told by the round's own end, whatever else it did.
+func TestContentThatArrivedInARoundIsToldWhenTheRoundEnds(t *testing.T) {
+	engine, _, server, notifier := newEngine(t)
+	server.page = pageWith(41, domain.EntityCollection, "col-1")
+
+	round(t, engine)
+
+	statuses := notifier.published()
+	if last := statuses[len(statuses)-1]; last.Round || last.ContentAt == 0 {
+		t.Errorf("the last status = %+v, want the round over with the arrival in it", last)
+	}
+}
+
+// A workspace linked between rounds is content arriving with no round to end: LinkNow wakes one, and
+// that round is what tells the windows.
+func TestAWorkspaceLinkedBetweenRoundsWakesTheRoundThatTellsIt(t *testing.T) {
+	engine, store, _, notifier := newEngine(t)
+	keep(t, store, domain.SyncWorkspace{ID: "here", Name: "Mine"})
+
+	if err := engine.LinkNow(t.Context(), "here"); err != nil {
+		t.Fatalf("LinkNow: %v", err)
+	}
+	select {
+	case <-engine.wake:
+	default:
+		t.Fatal("linking a workspace did not wake a round")
+	}
+
+	round(t, engine)
+	if statuses := notifier.published(); statuses[0].ContentAt == 0 {
+		t.Errorf("the woken round opened with %+v, want the link's arrival in it", statuses[0])
+	}
+}
+
+func TestALongRoundPublishesItsCountersAtAMeasuredPace(t *testing.T) {
+	engine, _, _, notifier := newEngine(t)
+	clock := time.UnixMilli(1_000_000_000_000)
+	engine.now = func() time.Time { return clock }
+
+	engine.beginRound()
+	for range 50 {
+		engine.addProgress(0, 200)
+		clock = clock.Add(5 * time.Millisecond)
+	}
+	if told := notifier.told(); told != 2 {
+		t.Errorf("the windows were told %d times during 250 ms of pages, want the round's start and one count", told)
+	}
+	engine.addProgress(0, 200)
+	clock = clock.Add(progressGap)
+	engine.addProgress(0, 200)
+	engine.finishRound(nil)
+
+	statuses := notifier.published()
+	if last := statuses[len(statuses)-1]; last.Round || last.Pulled != 52*200 {
+		t.Errorf("the last status = %+v, want the round over with every page counted", last)
+	}
+}
+
 func TestPausingStopsEveryWorkspaceThatWasSyncing(t *testing.T) {
-	engine, store, server, _ := newEngine()
+	engine, store, server, _ := newEngine(t)
 
 	if _, err := engine.Pause(context.Background()); err != nil {
 		t.Fatalf("Pause: %v", err)
 	}
-	if len(store.states) != 1 || store.states[0] != workspaceA+":"+string(domain.SyncPaused) {
-		t.Errorf("states = %v, want every linked workspace paused", store.states)
+	if held, _ := workspaceHere(t, store, workspaceA); held.State != domain.SyncPaused {
+		t.Errorf("state = %q, want every linked workspace paused", held.State)
 	}
 
 	// And a paused workspace is left alone by the round that follows: what a person turned off must not be
 	// pushed by the timer a moment later.
+	saveCollection(t, store, workspaceA, "col-1")
 	round(t, engine)
-	if len(server.pushed) != 0 || len(store.applied) != 0 {
+	if len(server.pushed) != 0 || server.pulls != 0 {
 		t.Error("a paused workspace was exchanged with anyway")
 	}
 }
 
 func TestResumingPutsBackOnlyWhatWasSyncing(t *testing.T) {
-	engine, store, _, _ := newEngine()
-	store.workspaces = append(store.workspaces, domain.SyncWorkspace{
-		ID: "never", Name: "Fresh", RemoteID: "remote-fresh",
+	synced := teamWorkspace()
+	synced.State, synced.SyncedAt = domain.SyncPaused, 1_700_000_000_000
+	engine, store, _, _ := bareEngine(t, synced, domain.SyncWorkspace{
+		ID: "never", Name: "Fresh", RemoteID: "remote-fresh", RemoteAccount: accountOf(),
+		State: domain.SyncPaused,
 	})
-	store.workspaces[0].SyncedAt = 1_700_000_000_000
 
 	if _, err := engine.Resume(context.Background()); err != nil {
 		t.Fatalf("Resume: %v", err)
@@ -1981,30 +1765,24 @@ func TestResumingPutsBackOnlyWhatWasSyncing(t *testing.T) {
 
 	// A workspace that had synced before goes back to being synced; one that never has goes back to being
 	// local, because it is.
-	want := []string{workspaceA + ":" + string(domain.SyncSynced), "never:" + string(domain.SyncLocal)}
-	if len(store.states) != len(want) {
-		t.Fatalf("states = %v, want %v", store.states, want)
-	}
-	for at, state := range want {
-		if store.states[at] != state {
-			t.Errorf("states = %v, want %v", store.states, want)
+	for id, want := range map[string]domain.SyncState{workspaceA: domain.SyncSynced, "never": domain.SyncLocal} {
+		if held, _ := workspaceHere(t, store, id); held.State != want {
+			t.Errorf("%s is %q, want %q", id, held.State, want)
 		}
 	}
 }
 
 func TestAWorkspaceNobodyLinkedIsNotPaused(t *testing.T) {
-	engine, store, _, _ := newEngine()
-	store.workspaces = append(store.workspaces, domain.SyncWorkspace{ID: "unlinked", Name: "Nowhere"})
+	engine, store, _, _ := newEngine(t)
+	keep(t, store, domain.SyncWorkspace{ID: "unlinked", Name: "Nowhere"})
 
 	if _, err := engine.Pause(context.Background()); err != nil {
 		t.Fatalf("Pause: %v", err)
 	}
 	// There is nothing to pause about a workspace with nowhere to go, and saying so would be a state
 	// nobody could see the point of.
-	for _, state := range store.states {
-		if state == "unlinked:"+string(domain.SyncPaused) {
-			t.Errorf("states = %v, want only the linked workspaces", store.states)
-		}
+	if held, _ := workspaceHere(t, store, "unlinked"); held.State == domain.SyncPaused {
+		t.Error("a workspace with nowhere to go was paused")
 	}
 }
 
@@ -2032,7 +1810,7 @@ func TestAFailingEngineBacksOffFromAShortFirstWait(t *testing.T) {
 // moment back: the row counts the seconds down from it, and it must stop when there is nothing to
 // count down to.
 func TestTheWaitBeforeARetryIsPublishedAndTakenBack(t *testing.T) {
-	engine, _, _, _ := newEngine()
+	engine, _, _, _ := newEngine(t)
 	ctx := context.Background()
 
 	engine.recordRetry(firstRetry, true)
@@ -2054,30 +1832,39 @@ func TestTheWaitBeforeARetryIsPublishedAndTakenBack(t *testing.T) {
 	}
 }
 
-// History half of a round: read above the device's cursor, written where the panel reads it.
+// historyEngine is the engine over workspaceA, with the history cursor it has got to.
+func historyEngine(t *testing.T, cursor int64) (*Sync, *db.Store, *fakeSyncServer) {
+	t.Helper()
+	w := teamWorkspace()
+	w.HistoryCursor = cursor
+	engine, store, server, _ := bareEngine(t, w)
+	return engine, store, server
+}
 
-// historyOf is the workspace the engine holds, with the history cursor it has got to.
-func historyWorkspace(cursor int64) []domain.SyncWorkspace {
-	return []domain.SyncWorkspace{{
-		ID: workspaceA, Name: "Team", RemoteID: remote, State: domain.SyncSynced,
-		RemoteAccount: accountOf(), HistoryCursor: cursor,
-	}}
+func historyCursor(t *testing.T, store *db.Store) int64 {
+	t.Helper()
+	held, _ := workspaceHere(t, store, workspaceA)
+	return held.HistoryCursor
+}
+
+func recordHere(t *testing.T, store *db.Store, id string) bool {
+	t.Helper()
+	records, err := store.Records(t.Context(), workspaceA, "", 0)
+	must(t, err)
+	return slices.ContainsFunc(records, func(record domain.Record) bool { return record.ID == id })
 }
 
 func TestTheHistoryIsReadAboveTheCursorAndWritten(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = historyWorkspace(4)
+	engine, store, server := historyEngine(t, 4)
 	server.recordPages = []domain.RecordPage{{
 		Changes: []domain.RecordChange{{
 			Seq:    5,
-			Record: domain.Record{RecordSummary: domain.RecordSummary{ID: "rec-1", Method: "GET"}},
+			Record: domain.Record{RecordSummary: domain.RecordSummary{ID: "rec-1", Source: domain.SourceManual, Method: "GET"}},
 		}},
 		Cursor: 5,
 	}}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if err := engine.round(ctx, nil); err != nil {
+	if err := engine.round(t.Context(), nil); err != nil {
 		t.Fatalf("round: %v", err)
 	}
 
@@ -2088,89 +1875,76 @@ func TestTheHistoryIsReadAboveTheCursorAndWritten(t *testing.T) {
 	if len(server.fromHistory) != 1 || server.fromHistory[0] != 4 {
 		t.Errorf("asked from %v, want the cursor this device holds", server.fromHistory)
 	}
-	if len(store.historyPages) != 1 {
-		t.Fatalf("pages written = %d, want the one that was read", len(store.historyPages))
-	}
-	written := store.historyPages[0]
-	if written.workspaceID != workspaceA || written.cursor != 5 || len(written.changes) != 1 {
-		t.Errorf("written = %+v, want the record and the cursor under this device's own workspace id",
-			written)
+	if !recordHere(t, store, "rec-1") || historyCursor(t, store) != 5 {
+		t.Errorf("record here %v at cursor %d, want the record and the cursor under this device's own workspace",
+			recordHere(t, store, "rec-1"), historyCursor(t, store))
 	}
 }
 
 // A record taken back arrives as the entry alone: there is no record to write, and what the store
 // is told is that the one it holds is gone.
 func TestARecordTakenBackArrivesAsItsOwnEntry(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = historyWorkspace(1)
+	engine, store, server := historyEngine(t, 0)
+	_, err := store.ApplyHistoryPage(t.Context(), workspaceA, []domain.RecordChange{{
+		Seq: 1, Record: domain.Record{RecordSummary: domain.RecordSummary{ID: "rec-1", Source: domain.SourceManual, Method: "GET"}},
+	}}, 1)
+	must(t, err)
 	server.recordPages = []domain.RecordPage{{
-		Changes: []domain.RecordChange{{Seq: 3, Deleted: true}},
+		Changes: []domain.RecordChange{{Seq: 3, RecordID: "rec-1", Deleted: true}},
 		Cursor:  3,
 	}}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if err := engine.round(ctx, nil); err != nil {
+	if err := engine.round(t.Context(), nil); err != nil {
 		t.Fatalf("round: %v", err)
 	}
 
-	written := store.historyPages[0]
-	if len(written.changes) != 1 || !written.changes[0].Deleted {
-		t.Errorf("written = %+v, want the deletion", written.changes)
+	if recordHere(t, store, "rec-1") {
+		t.Error("the record taken back is still here")
 	}
-	if written.cursor != 3 {
-		t.Errorf("cursor = %d, want where the page read to", written.cursor)
+	if got := historyCursor(t, store); got != 3 {
+		t.Errorf("cursor = %d, want where the page read to", got)
 	}
 }
 
 // A page with nothing in it still moves the cursor, so an empty range is not asked again.
 func TestAnEmptyHistoryPageMovesTheCursorPastTheHole(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = historyWorkspace(7)
+	engine, store, server := historyEngine(t, 7)
 	server.recordPages = []domain.RecordPage{{Cursor: 9}}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if err := engine.round(ctx, nil); err != nil {
+	if err := engine.round(t.Context(), nil); err != nil {
 		t.Fatalf("round: %v", err)
 	}
 
-	if len(store.historyPages) != 1 || store.historyPages[0].cursor != 9 {
-		t.Errorf("written = %+v, want the cursor moved past the numbers no record used",
-			store.historyPages)
+	if got := historyCursor(t, store); got != 9 {
+		t.Errorf("cursor = %d, want it moved past the numbers no record used", got)
 	}
 }
 
 // The floor is where the server's log was cut. A cursor below it is one nothing will ever answer
 // above, so the reader is lifted to it rather than left asking after records that are gone.
 func TestACursorBelowTheFloorIsLiftedToIt(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = historyWorkspace(2)
-	server.recordPages = []domain.RecordPage{{Floor: 40, Cursor: 40, HasMore: true},
-		{Cursor: 41}}
+	engine, store, server := historyEngine(t, 2)
+	server.recordPages = []domain.RecordPage{{Floor: 40, Cursor: 40, HasMore: true}, {Cursor: 41}}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if err := engine.round(ctx, nil); err != nil {
+	if err := engine.round(t.Context(), nil); err != nil {
 		t.Fatalf("round: %v", err)
 	}
 
 	if len(server.fromHistory) != 2 || server.fromHistory[1] != 40 {
 		t.Errorf("asked from %v, want the second page asked from the floor", server.fromHistory)
 	}
-	// The first page's number is the floor rather than the cursor this device held: what lies between
-	// the two is gone, and the number written down is where the log can still be read from.
-	if len(store.historyPages) != 2 || store.historyPages[0].cursor != 40 {
-		t.Errorf("written = %+v, want the cursor lifted to the floor", store.historyPages)
+	if got := historyCursor(t, store); got != 41 {
+		t.Errorf("cursor = %d, want the log read on from the floor", got)
 	}
 }
 
-// two is the engine over two linked workspaces, the second of which the account has as well.
-func twoWorkspaces() (*Sync, *fakeStore, *fakeSyncServer) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = append(store.workspaces, domain.SyncWorkspace{
-		ID: "space-b", Name: "Second", RemoteID: "remote-b", State: domain.SyncSynced,
-		RemoteAccount: accountOf(),
+// twoWorkspaces is the engine over two linked workspaces, the second of which the account has as well.
+func twoWorkspaces(t *testing.T) (*Sync, *db.Store, *fakeSyncServer) {
+	t.Helper()
+	engine, store, server, _ := newEngine(t)
+	keep(t, store, domain.SyncWorkspace{
+		ID: "space-b", Name: "Second", Kind: domain.WorkspaceTeam, RemoteID: "remote-b",
+		State: domain.SyncSynced, RemoteAccount: accountOf(),
 	})
 	server.remote = append(server.remote, domain.RemoteWorkspace{
 		ID: "remote-b", Name: "Second", Kind: domain.WorkspaceTeam,
@@ -2181,7 +1955,7 @@ func twoWorkspaces() (*Sync, *fakeStore, *fakeSyncServer) {
 // A round of one workspace asks the server about that workspace and about nothing else: the account's list
 // did not change because a workspace did, and the other workspace has nothing new.
 func TestARoundOfOneWorkspaceAsksAboutThatWorkspaceOnly(t *testing.T) {
-	engine, _, server := twoWorkspaces()
+	engine, _, server := twoWorkspaces(t)
 	listed := 0
 	server.onWorkspaces = func() { listed++ }
 
@@ -2207,7 +1981,7 @@ func TestARoundOfOneWorkspaceAsksAboutThatWorkspaceOnly(t *testing.T) {
 // What was asked since the last round is what the next one is of: named workspaces, or all of them when
 // anybody asked for all.
 func TestWhatWasAskedForIsWhatTheNextRoundIsOf(t *testing.T) {
-	engine, _, _ := twoWorkspaces()
+	engine, _, _ := twoWorkspaces(t)
 
 	engine.WakeWorkspace("space-b")
 	engine.WakeWorkspace("space-b")
@@ -2228,7 +2002,7 @@ func TestWhatWasAskedForIsWhatTheNextRoundIsOf(t *testing.T) {
 // A round that keeps failing keeps saying when the next one happens: the row counts the seconds
 // down from that moment, and the loop is the only side that knows it.
 func TestTheLoopTellsWhenAFailedRoundHappensAgain(t *testing.T) {
-	engine, _, server := twoWorkspaces()
+	engine, _, server := twoWorkspaces(t)
 	server.limitsErr = domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 	engine.interval = 10 * time.Millisecond
 	notifier, ok := engine.notifier.(*syncEvents)
@@ -2241,6 +2015,7 @@ func TestTheLoopTellsWhenAFailedRoundHappensAgain(t *testing.T) {
 	if err := engine.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
+	t.Cleanup(func() { _ = engine.Stop(context.Background()) })
 
 	waitFor(t, func() bool {
 		for _, told := range notifier.published() {
@@ -2255,7 +2030,7 @@ func TestTheLoopTellsWhenAFailedRoundHappensAgain(t *testing.T) {
 // A write to one workspace wakes a round of that workspace, and the loop runs it without touching the
 // other.
 func TestAWakeOfOneWorkspaceRunsARoundOfThatWorkspace(t *testing.T) {
-	engine, _, server := twoWorkspaces()
+	engine, _, server := twoWorkspaces(t)
 	// Streams that stay open, as real ones do: one that ended would ask for a round of its own.
 	engine.server = &streams{fakeSyncServer: server, called: make(chan struct{}, 8)}
 	engine.interval = time.Hour
@@ -2265,6 +2040,7 @@ func TestAWakeOfOneWorkspaceRunsARoundOfThatWorkspace(t *testing.T) {
 	if err := engine.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
+	t.Cleanup(func() { _ = engine.Stop(context.Background()) })
 	waitFor(t, func() bool { return server.pullCount() == 2 }, "the first round pulled both workspaces")
 
 	engine.WakeWorkspace("space-b")
@@ -2309,18 +2085,20 @@ type listAsk struct {
 // A device that has never read a workspace's history reads a snapshot of its window and follows the log
 // from where it stood: the history is not replayed from the beginning.
 func TestADeviceThatNeverReadTheHistoryReadsASnapshotOfItsWindow(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	engine.retention = fixedRetention(domain.RetainWeek)
+	engine, store, server := historyEngine(t, 0)
+	settings, err := store.Preferences(t.Context())
+	must(t, err)
+	settings.HistoryRetention = domain.RetainWeek
+	must(t, store.SavePreferences(t.Context(), settings))
 	engine.now = func() time.Time { return time.UnixMilli(1_000_000_000_000) }
-	store.workspaces = historyWorkspace(0)
 	server.list = domain.RecordList{
-		Records: []domain.Record{{RecordSummary: domain.RecordSummary{ID: "rec-2", StartedAt: 20}},
-			{RecordSummary: domain.RecordSummary{ID: "rec-1", StartedAt: 10}}},
+		Records: []domain.Record{{RecordSummary: domain.RecordSummary{ID: "rec-2", Source: domain.SourceManual, StartedAt: 20}},
+			{RecordSummary: domain.RecordSummary{ID: "rec-1", Source: domain.SourceManual, StartedAt: 10}}},
 		Head: 812,
 	}
 	server.recordPages = []domain.RecordPage{{Cursor: 1, HasMore: true, Head: 812}}
 
-	if err := engine.round(context.Background(), nil); err != nil {
+	if err := engine.round(t.Context(), nil); err != nil {
 		t.Fatalf("round: %v", err)
 	}
 
@@ -2330,49 +2108,42 @@ func TestADeviceThatNeverReadTheHistoryReadsASnapshotOfItsWindow(t *testing.T) {
 			server.listed)
 	}
 	// The log is asked once, for how far it stands, and not replayed.
-	if len(server.namedHistory) != 1 || len(store.historyPages) != 0 {
-		t.Errorf("the log was read %d times and %d pages applied, want one look at its head",
-			len(server.namedHistory), len(store.historyPages))
+	if len(server.namedHistory) != 1 {
+		t.Errorf("the log was read %d times, want one look at its head", len(server.namedHistory))
 	}
-	if len(store.snapshots) != 1 || len(store.snapshots[0].records) != 2 ||
-		store.snapshots[0].head != 812 {
-		t.Errorf("snapshots = %+v, want the two records and the cursor at where the log stood",
-			store.snapshots)
+	if !recordHere(t, store, "rec-1") || !recordHere(t, store, "rec-2") || historyCursor(t, store) != 812 {
+		t.Errorf("cursor = %d, want the two records and the cursor at where the log stood",
+			historyCursor(t, store))
 	}
 }
 
 // A device that is far behind reads a snapshot rather than the log; one that is near reads the log.
 func TestADeviceFarBehindTheLogReadsASnapshotAndOneNearItReadsTheLog(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = historyWorkspace(10)
+	engine, store, server := historyEngine(t, 10)
 	server.recordPages = []domain.RecordPage{{Cursor: 200, HasMore: true, Head: 10 + maxCatchUp + 1}}
 	server.list = domain.RecordList{Head: 9000}
 
-	if err := engine.round(context.Background(), nil); err != nil {
+	if err := engine.round(t.Context(), nil); err != nil {
 		t.Fatalf("round: %v", err)
 	}
-	if len(store.snapshots) != 1 || store.snapshots[0].head != 9000 || len(store.historyPages) != 0 {
-		t.Errorf("snapshots %+v and pages %+v, want the snapshot and not the page",
-			store.snapshots, store.historyPages)
+	if got := historyCursor(t, store); len(server.listed) != 1 || got != 9000 {
+		t.Errorf("listed %d with the cursor at %d, want the snapshot and not the page", len(server.listed), got)
 	}
 
-	engine, store, server, _ = newEngine()
-	store.workspaces = historyWorkspace(10)
+	engine, store, server = historyEngine(t, 10)
 	server.recordPages = []domain.RecordPage{{Cursor: 40, Head: 40}}
-	if err := engine.round(context.Background(), nil); err != nil {
+	if err := engine.round(t.Context(), nil); err != nil {
 		t.Fatalf("round: %v", err)
 	}
-	if len(store.snapshots) != 0 || len(server.listed) != 0 || len(store.historyPages) != 1 {
-		t.Errorf("snapshots %d, listed %d, pages %d, want the log read and no snapshot",
-			len(store.snapshots), len(server.listed), len(store.historyPages))
+	if got := historyCursor(t, store); len(server.listed) != 0 || got != 40 {
+		t.Errorf("listed %d with the cursor at %d, want the log read and no snapshot", len(server.listed), got)
 	}
 }
 
 // Older history is read on request, newest first from a moment, and comes back under this device's
 // name for the workspace.
 func TestOlderHistoryIsReadOnRequestUnderTheLocalWorkspace(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = historyWorkspace(5)
+	engine, _, server := historyEngine(t, 5)
 	server.list = domain.RecordList{
 		Records: []domain.Record{{RecordSummary: domain.RecordSummary{ID: "rec-1", WorkspaceID: remote}}},
 	}
@@ -2395,41 +2166,31 @@ func TestOlderHistoryIsReadOnRequestUnderTheLocalWorkspace(t *testing.T) {
 	}
 }
 
-// fixedRetention is a retention that says the same thing every time.
-type fixedRetention domain.Retention
-
-func (r fixedRetention) Retention(context.Context) (domain.Retention, error) {
-	return domain.Retention(r), nil
-}
-
 // A workspace nobody has filed anything in has a history at zero and no snapshot to take: a round that
 // read one every time would be a list — and a row in the server's journal — for nothing.
 func TestAnEmptyHistoryIsNotReadAsASnapshotByEveryRound(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.workspaces = historyWorkspace(0)
+	engine, store, server := historyEngine(t, 0)
 
 	for range 3 {
-		if err := engine.round(context.Background(), nil); err != nil {
+		if err := engine.round(t.Context(), nil); err != nil {
 			t.Fatalf("round: %v", err)
 		}
 	}
-	if len(server.listed) != 0 || len(store.snapshots) != 0 {
-		t.Errorf("listed %d and snapshots %d, want no snapshot of an empty history",
-			len(server.listed), len(store.snapshots))
+	if len(server.listed) != 0 || historyCursor(t, store) != 0 {
+		t.Errorf("listed %d, want no snapshot of an empty history", len(server.listed))
 	}
 }
 
 // A different account signing in releases the previous account's copies that owe nothing.
 func TestADifferentAccountSigningInLetsGoOfWhatNothingIsOwedFrom(t *testing.T) {
-	engine, store, server, _ := newEngine()
 	before := domain.AccountKey("https://server.test", "the-one@before.test")
-	store.work = before
-	store.owing = map[string]bool{"owes": true}
-	store.workspaces = []domain.SyncWorkspace{
-		{ID: "synced", Name: "A", RemoteID: "shared", RemoteAccount: before, State: domain.SyncSynced},
-		{ID: "owes", Name: "B", RemoteID: "theirs-2", RemoteAccount: before, State: domain.SyncSynced},
-		{ID: "local", Name: "C"},
-	}
+	engine, store, server, _ := bareEngine(t,
+		domain.SyncWorkspace{ID: "synced", Name: "A", RemoteID: "shared", RemoteAccount: before, State: domain.SyncSynced},
+		domain.SyncWorkspace{ID: "owes", Name: "B", RemoteID: "theirs-2", RemoteAccount: before, State: domain.SyncSynced},
+		domain.SyncWorkspace{ID: "local", Name: "C"},
+	)
+	must(t, store.SetContext(t.Context(), before))
+	saveCollection(t, store, "owes", "col-1")
 	server.remote = []domain.RemoteWorkspace{
 		{ID: "fresh", Kind: domain.WorkspacePersonal, OwnOrg: true},
 		{ID: "shared", Name: "A", Kind: domain.WorkspaceTeam},
@@ -2437,75 +2198,63 @@ func TestADifferentAccountSigningInLetsGoOfWhatNothingIsOwedFrom(t *testing.T) {
 
 	round(t, engine)
 
-	if len(store.letGo) != 1 || store.letGo[0] != "synced" {
-		t.Fatalf("let go = %v, want only the workspace that owed nothing", store.letGo)
+	if _, found := workspaceHere(t, store, "synced"); found {
+		t.Error("the workspace that owed nothing was not let go of")
 	}
-	if got := findWorkspace(store.workspaces, "owes"); got == nil || got.RemoteAccount != before {
+	if got, found := workspaceHere(t, store, "owes"); !found || got.RemoteAccount != before {
 		t.Errorf("owes = %+v, want it kept for the account it belongs to", got)
 	}
-	if got := findWorkspace(store.workspaces, "local"); got == nil {
+	if _, found := workspaceHere(t, store, "local"); !found {
 		t.Error("a workspace that is only here was let go of")
 	}
-	mirrored := map[string]bool{}
-	for _, id := range store.mirrored {
-		mirrored[id] = true
-	}
-	if !mirrored["shared"] || !mirrored["fresh"] {
-		t.Errorf("mirrored = %v, want the workspace the two share taken by the account signed in",
-			store.mirrored)
+	if copiesOf(t, store, "shared") != 1 || copiesOf(t, store, "fresh") != 1 {
+		t.Error("the account signed in did not take its workspaces, the one the two share among them")
 	}
 }
 
 // Signing out and in as the same account is not a change of account: nothing is let go of.
 func TestTheSameAccountSigningInAgainLetsGoOfNothing(t *testing.T) {
-	engine, store, _, _ := newEngine()
-	store.work = accountOf()
+	engine, store, _, _ := newEngine(t)
+	must(t, store.SetContext(t.Context(), accountOf()))
 
 	round(t, engine)
 
-	if len(store.letGo) != 0 {
-		t.Errorf("let go = %v, want nothing let go of", store.letGo)
+	if _, found := workspaceHere(t, store, workspaceA); !found {
+		t.Error("the account's own workspace was let go of")
 	}
 }
 
 // Another address's workspaces are left alone.
 func TestAWorkspaceOfAnotherPersonIsLeftAlone(t *testing.T) {
-	engine, store, server, _ := newEngine()
 	theirs := domain.AccountKey("https://server.test", "somebody@acme.com")
-	store.work = theirs
-	store.owing = map[string]bool{domain.WorkspacePersonalID: true}
-	store.workspaces = []domain.SyncWorkspace{{
-		ID: domain.WorkspacePersonalID, Kind: domain.WorkspacePersonal, RemoteID: "theirs",
-		RemoteAccount: theirs, State: domain.SyncSynced,
-	}}
+	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{
+		ID: domain.WorkspacePersonalID, RemoteID: "theirs", RemoteAccount: theirs, State: domain.SyncSynced,
+	})
+	must(t, store.SetContext(t.Context(), theirs))
+	saveCollection(t, store, domain.WorkspacePersonalID, "col-1")
 	server.remote = []domain.RemoteWorkspace{
 		{ID: "fresh", Kind: domain.WorkspacePersonal, OwnOrg: true}}
 
 	round(t, engine)
 
-	if len(store.discarded) != 0 || len(store.detached) != 0 {
-		t.Errorf("discarded %v, detached %v, want another person's workspace untouched",
-			store.discarded, store.detached)
+	if got, found := workspaceHere(t, store, domain.WorkspacePersonalID); !found ||
+		got.RemoteID != "theirs" || got.RemoteAccount != theirs {
+		t.Errorf("workspace = %+v, want it still theirs", got)
 	}
-	if store.workspaces[0].RemoteID != "theirs" || store.workspaces[0].RemoteAccount != theirs {
-		t.Errorf("workspace = %+v, want it still theirs", store.workspaces[0])
+	if got := copiesOf(t, store, "fresh"); got != 1 {
+		t.Errorf("copies of this account's workspace = %d, want it taken beside it", got)
 	}
-	if len(store.mirrored) != 1 || store.mirrored[0] != "fresh" {
-		t.Errorf("mirrored = %v, want this account's own workspace taken beside it", store.mirrored)
-	}
-	if store.work != accountOf() {
-		t.Errorf("the device works as %q, want the account that signed in", store.work)
+	if got := contextOf(t, store); got != accountOf() {
+		t.Errorf("the device works as %q, want the account that signed in", got)
 	}
 }
 
 // A workspace being made for another account is not made in this one.
 func TestAWorkspaceBeingMadeForAnotherAccountIsNotMadeInThisOne(t *testing.T) {
-	engine, store, server, _ := newEngine()
 	theirs := domain.AccountKey("https://server.test", "somebody@acme.com")
-	store.workspaces = []domain.SyncWorkspace{{
-		ID: "pending", Name: "Secrets", Kind: domain.WorkspacePersonal, RemoteID: "id-they-named",
-		RemoteAccount: theirs, LinkPending: true,
-	}}
+	engine, _, server, _ := bareEngine(t, domain.SyncWorkspace{
+		ID: "pending", Name: "Secrets", RemoteID: "id-they-named", RemoteAccount: theirs, LinkPending: true,
+	})
 	server.remote = nil
 
 	round(t, engine)
@@ -2517,42 +2266,40 @@ func TestAWorkspaceBeingMadeForAnotherAccountIsNotMadeInThisOne(t *testing.T) {
 
 // The device works as the new account only after its workspaces are here.
 func TestTheDeviceWorksAsTheAccountThatSignedInAndOnlyAfterItsWorkspacesAreHere(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.work = domain.AccountKey("https://server.test", "the-one@before.test")
-	store.workspaces = nil
+	engine, store, server, _ := bareEngine(t)
+	must(t, store.SetContext(t.Context(), domain.AccountKey("https://server.test", "the-one@before.test")))
 	server.remote = []domain.RemoteWorkspace{
 		{ID: "fresh", Kind: domain.WorkspacePersonal, OwnOrg: true}}
 
 	round(t, engine)
 
-	if len(store.mirrored) != 1 {
-		t.Fatalf("mirrored = %v, want the account's own workspace taken", store.mirrored)
+	if got := copiesOf(t, store, "fresh"); got != 1 {
+		t.Fatalf("copies = %d, want the account's own workspace taken", got)
 	}
-	if store.work != accountOf() {
-		t.Errorf("the device works as %q, want the account signed in now", store.work)
+	if got := contextOf(t, store); got != accountOf() {
+		t.Errorf("the device works as %q, want the account signed in now", got)
 	}
 }
 
 // An empty list from the account deletes nothing.
 func TestAnEmptyListFromTheAccountDeletesNothing(t *testing.T) {
-	engine, store, server, _ := newEngine()
+	engine, store, server, _ := newEngine(t)
 	server.remote = nil
 
 	round(t, engine)
 
-	if len(store.discarded) != 0 {
-		t.Errorf("discarded = %v, want nothing deleted on an empty answer", store.discarded)
+	if _, found := workspaceHere(t, store, workspaceA); !found {
+		t.Error("a workspace was deleted on an empty answer")
 	}
 }
 
 // Status describes only the workspaces in sight.
 func TestTheStatusDescribesOnlyTheWorkspacesInSight(t *testing.T) {
-	engine, store, _, _ := newEngine()
 	theirs := domain.AccountKey("https://server.test", "somebody@acme.com")
-	store.work = accountOf()
-	store.workspaces = append(store.workspaces,
+	engine, store, _, _ := bareEngine(t, teamWorkspace(),
 		domain.SyncWorkspace{ID: "theirs", Name: "Foreign", RemoteID: "r", RemoteAccount: theirs},
 		domain.SyncWorkspace{ID: "local", Name: "Own"})
+	must(t, store.SetContext(t.Context(), accountOf()))
 
 	status, err := engine.Status(context.Background())
 	if err != nil {
@@ -2577,80 +2324,80 @@ func TestTheSameServerWrittenTwoWaysIsOneAccount(t *testing.T) {
 	}
 }
 
+func seenOf(t *testing.T, store *db.Store) string {
+	t.Helper()
+	userID, _, err := store.Seen(t.Context(), accountOf())
+	must(t, err)
+	return userID
+}
+
 // The same address under a new id is the same person: workspaces are taken back, not deleted.
 func TestTheSameAddressUnderAnotherIdIsTheSamePersonAndTheirWorkspacesAreTakenBack(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	store.seen = map[string]string{accountOf(): "id-the-server-forgot"}
-	store.work = accountOf()
-	store.workspaces = []domain.SyncWorkspace{{
-		ID: domain.WorkspacePersonalID, Kind: domain.WorkspacePersonal, RemoteID: "lost",
-		RemoteAccount: accountOf(), State: domain.SyncSynced,
-	}}
+	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{
+		ID: domain.WorkspacePersonalID, RemoteID: "lost", RemoteAccount: accountOf(), State: domain.SyncSynced,
+	})
+	must(t, store.Remember(t.Context(), accountOf(), "id-the-server-forgot"))
+	must(t, store.SetContext(t.Context(), accountOf()))
 	server.remote = []domain.RemoteWorkspace{
 		{ID: "fresh", Kind: domain.WorkspacePersonal, OwnOrg: true}}
 
 	round(t, engine)
 
-	if len(store.rebound) != 1 || store.rebound[0] != domain.WorkspacePersonalID {
-		t.Fatalf("rebound = %v, want the workspace taken back", store.rebound)
-	}
-	got := store.workspaces[0]
+	got, _ := workspaceHere(t, store, domain.WorkspacePersonalID)
 	if got.RemoteID != "fresh" || got.RemoteAccount != accountOf() {
-		t.Errorf("workspace = %+v, want it paired with the account's own", got)
+		t.Errorf("workspace = %+v, want it taken back and paired with the account's own", got)
 	}
-	if len(store.mirrored) != 0 || len(store.discarded) != 0 {
-		t.Errorf("mirrored %v and discarded %v, want no second copy and nothing thrown away",
-			store.mirrored, store.discarded)
+	workspaces, err := store.SyncWorkspaces(t.Context())
+	must(t, err)
+	if len(workspaces) != 1 {
+		t.Errorf("workspaces = %+v, want no second copy and nothing thrown away", workspaces)
 	}
-	if store.seen[accountOf()] != meUser {
-		t.Errorf("seen = %q, want the account's row as it is now", store.seen[accountOf()])
+	if got := seenOf(t, store); got != meUser {
+		t.Errorf("seen = %q, want the account's row as it is now", got)
 	}
 }
 
 // The same id as before: nothing is taken back.
 func TestAnAccountWithTheRowItHadIsNotTakenBack(t *testing.T) {
-	engine, store, _, _ := newEngine()
-	store.seen = map[string]string{accountOf(): meUser}
+	engine, store, _, _ := newEngine(t)
+	must(t, store.Remember(t.Context(), accountOf(), meUser))
 
 	round(t, engine)
 
-	if len(store.rebound) != 0 {
-		t.Errorf("rebound = %v, want nothing taken back", store.rebound)
+	if got := remoteOf(t, store, workspaceA); got != remote {
+		t.Errorf("remote = %q, want nothing taken back", got)
 	}
 }
 
 // The first sign-in of an address only records its id.
 func TestTheFirstSignInOfAnAddressOnlyRemembersItsRow(t *testing.T) {
-	engine, store, _, _ := newEngine()
+	engine, store, _, _ := newEngine(t)
 
 	round(t, engine)
 
-	if len(store.rebound) != 0 || store.seen[accountOf()] != meUser {
-		t.Errorf("rebound %v, seen %v, want the row written down and nothing taken back",
-			store.rebound, store.seen)
+	if remoteOf(t, store, workspaceA) != remote || seenOf(t, store) != meUser {
+		t.Errorf("seen %q, want the row written down and nothing taken back", seenOf(t, store))
 	}
 }
 
 // A hidden account's workspaces are rebound when its person returns.
 func TestAWorkspaceOfAnAccountMadeAgainWhileAnotherWasHereIsTakenBackOnReturn(t *testing.T) {
-	engine, store, server, _ := newEngine()
-	other := domain.AccountKey("https://server.test", "the-one@before.test")
-	store.work = other
-	store.seen = map[string]string{accountOf(): "id-before-the-reset"}
-	store.owing = map[string]bool{"pending": true}
-	store.workspaces = []domain.SyncWorkspace{{
-		ID: "pending", Name: "Not sent", RemoteID: "lost", RemoteAccount: accountOf(),
-		State: domain.SyncSynced,
-	}}
+	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{
+		ID: "pending", Name: "Not sent", RemoteID: "lost", RemoteAccount: accountOf(), State: domain.SyncSynced,
+	})
+	must(t, store.SetContext(t.Context(), domain.AccountKey("https://server.test", "the-one@before.test")))
+	must(t, store.Remember(t.Context(), accountOf(), "id-before-the-reset"))
+	saveCollection(t, store, "pending", "col-1")
 	server.remote = []domain.RemoteWorkspace{
 		{ID: "fresh", Kind: domain.WorkspacePersonal, OwnOrg: true}}
 
 	round(t, engine)
 
-	if len(store.rebound) != 1 || store.rebound[0] != "pending" {
-		t.Errorf("rebound = %v, want the workspace kept for the person taken back", store.rebound)
+	got, found := workspaceHere(t, store, "pending")
+	if !found {
+		t.Fatal("the workspace kept for the person was thrown away")
 	}
-	if len(store.discarded) != 0 {
-		t.Errorf("discarded = %v, want nothing thrown away", store.discarded)
+	if got.RemoteID == "lost" {
+		t.Errorf("workspace = %+v, want it taken back from the account that is gone", got)
 	}
 }

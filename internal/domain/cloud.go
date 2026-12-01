@@ -261,7 +261,7 @@ const (
 	EntityVariable    EntityType = "variable"
 	EntityCookie      EntityType = "cookie"
 	EntityJarDomain   EntityType = "jar_domain"
-	// EntityRecord represents history items pushed via history/v1 endpoint.
+	// EntityRecord goes through the history log, not the content log.
 	EntityRecord EntityType = "record"
 	// EntityRun syncs through history beside its records, once by id, so it is not in EntityTypes.
 	EntityRun EntityType = "run"
@@ -288,7 +288,7 @@ func Depth(kind EntityType) int {
 	return len(EntityTypes)
 }
 
-// Action represents local mutation state before sync.
+// Action is what a queued change did locally.
 type Action string
 
 const (
@@ -360,7 +360,7 @@ type WorkspaceCursor struct {
 	History     int64
 }
 
-// Poke represents lightweight notification of remote workspace sequence progress.
+// Poke is the server's word that a workspace's logs moved past these sequences.
 type Poke struct {
 	WorkspaceID string
 	Content     int64
@@ -373,14 +373,14 @@ type Signal struct {
 	WorkspacesChanged bool
 }
 
-// SyncChange represents an incoming content log entry from the server.
+// SyncChange is one content log entry pulled from the server.
 type SyncChange struct {
 	WorkspaceID string
 	Seq         int64
 	Entity      SyncEntity
 }
 
-// RecordChange represents an incoming history log entry.
+// RecordChange is one history log entry pulled from the server.
 type RecordChange struct {
 	Seq      int64
 	RecordID string
@@ -391,7 +391,7 @@ type RecordChange struct {
 	Run *CollectionRun
 }
 
-// RecordPage represents a paginated history log result.
+// RecordPage is one page of the history log.
 type RecordPage struct {
 	Changes []RecordChange
 	Cursor  int64
@@ -400,7 +400,7 @@ type RecordPage struct {
 	Head    int64
 }
 
-// RecordList represents a chronological snapshot page of history records.
+// RecordList is one page of the history snapshot.
 type RecordList struct {
 	Records []Record
 	Head    int64
@@ -417,7 +417,7 @@ type PendingChange struct {
 	Entity      SyncEntity
 }
 
-// PushStatus represents the processing verdict of a single pushed entity.
+// PushStatus is the server's verdict on one pushed entity.
 type PushStatus string
 
 const (
@@ -466,7 +466,7 @@ type Pushed struct {
 	Entity      SyncEntity
 }
 
-// Page represents a page of pull changes from the server.
+// Page is one page of the content log.
 type Page struct {
 	Changes []SyncChange
 	Cursor  int64
@@ -474,7 +474,7 @@ type Page struct {
 	Resync  bool
 }
 
-// RecordVerdict represents server acceptance status for a history record.
+// RecordVerdict is the server's answer for one pushed record or run.
 type RecordVerdict struct {
 	RecordID string
 	Reason   PushReason
@@ -487,7 +487,7 @@ type Limits struct {
 	RetentionDays int32
 }
 
-// RemoteWorkspace represents workspace metadata provided by the server contract.
+// RemoteWorkspace is a workspace as the server lists it.
 type RemoteWorkspace struct {
 	ID      string        `json:"id"`
 	Name    string        `json:"name"`
@@ -531,7 +531,7 @@ const (
 	QueueParked  QueueStatus = "parked"
 )
 
-// QueuedChange represents UI-friendly outbox entry description.
+// QueuedChange is an outbox entry as the sync panel shows it.
 type QueuedChange struct {
 	Kind     EntityType  `json:"kind"`
 	EntityID string      `json:"entityId"`

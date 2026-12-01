@@ -12,6 +12,8 @@ import (
 // ImportVariables adds a file's variables to an environment, one of its blocks or the globals.
 // Only names the set does not hold are added; a value already there is never replaced, so the same
 // file imported twice adds nothing the second time.
+//
+//wails:ignore
 func (s *Environments) ImportVariables(ctx context.Context, scope domain.EnvScope, vars []domain.Variable) (domain.VarImport, error) {
 	workspace, state, err := s.writable(ctx, scope)
 	if err != nil {

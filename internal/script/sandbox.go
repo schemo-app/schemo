@@ -36,20 +36,20 @@ func NewEngine() *Engine {
 }
 
 // Run executes one script. A throw or a timeout is also a report, so the tab draws the same shape.
-func (e *Engine) Run(in domain.ScriptInput) domain.ScriptRun {
+func (e *Engine) Run(in domain.ScriptInput) (run domain.ScriptRun) {
 	started := time.Now()
-	run := domain.ScriptRun{
+	run = domain.ScriptRun{
 		Scope: in.Scope,
 		OK:    true,
 		Logs:  []domain.ScriptLog{},
 		Tests: []domain.TestResult{},
 	}
+	defer func() { run.DurationUs = time.Since(started).Microseconds() }()
 
 	vm := goja.New()
 	state := &runState{vm: vm, in: in, run: &run}
 	if err := state.bridge(); err != nil {
 		run.OK, run.Error = false, err.Error()
-		run.DurationUs = time.Since(started).Microseconds()
 		return run
 	}
 
@@ -59,7 +59,6 @@ func (e *Engine) Run(in domain.ScriptInput) domain.ScriptRun {
 	program, err := goja.Compile(scriptName(in.Scope), in.Source, false)
 	if err != nil {
 		run.OK, run.Error = false, err.Error()
-		run.DurationUs = time.Since(started).Microseconds()
 		return run
 	}
 	if _, err := vm.RunProgram(program); err != nil {
@@ -68,7 +67,6 @@ func (e *Engine) Run(in domain.ScriptInput) domain.ScriptRun {
 
 	state.readBack(in.Request)
 	state.closeReport()
-	run.DurationUs = time.Since(started).Microseconds()
 	return run
 }
 
@@ -80,18 +78,16 @@ func scriptName(scope domain.ScriptScope) string {
 	return preName
 }
 
-var (
-	prelude     *goja.Program
-	preludeErr  error
-	preludeOnce sync.Once
-)
-
 // The prelude is compiled once: it is the same file for every run, and a collection of fifty
 // requests would otherwise parse it fifty times. A Program stays safe to run in many runtimes.
+var compilePrelude = sync.OnceValues(func() (*goja.Program, error) {
+	return goja.Compile("prelude.js", preludeSource, false)
+})
+
 func preludeProgram() (*goja.Program, error) {
-	preludeOnce.Do(func() { prelude, preludeErr = goja.Compile("prelude.js", preludeSource, false) })
-	if preludeErr != nil {
-		return nil, fmt.Errorf("the sandbox does not compile: %w", preludeErr)
+	prelude, err := compilePrelude()
+	if err != nil {
+		return nil, fmt.Errorf("the sandbox does not compile: %w", err)
 	}
 	return prelude, nil
 }

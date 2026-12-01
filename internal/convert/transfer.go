@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
-	"schemo/internal/cloud"
 	"schemo/internal/desktop"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
+	"schemo/internal/workspace"
 )
 
 // pendingTTL is how long what a preview read waits to be written. A dialog is a person deciding;
@@ -20,32 +20,56 @@ const pendingTTL = 10 * time.Minute
 
 // Transfer is what comes in from other tools and goes out to them, as the window asks for it.
 type Transfer struct {
-	collections  Collections
-	environments Environments
-	workspaces   Workspaces
-	files        Files
+	collections  *workspace.Collections
+	environments *workspace.Environments
+	workspaces   *workspace.Workspaces
+	files        *platform.FileReader
 	remote       Remote
 	commands     Commands
 	ids          platform.IDGen
 	host         *desktop.Host
 	specs        *Specs
-	mu           sync.Mutex
-	staged       *stagedRead
+	staged       pending[stagedRead]
 }
 
-// stagedRead is a document that was read and not yet written, under the token the window holds.
+// stagedRead is a document that was read and not yet written.
 type stagedRead struct {
-	token    string
 	document domain.Document
 	source   *domain.SpecSource
-	at       time.Time
+}
+
+// pending holds what a preview read until the window applies it, under a token that is good once:
+// a second apply with the same token is a window that lost track, and would write the file twice.
+type pending[T any] struct {
+	mu    sync.Mutex
+	token string
+	value T
+	at    time.Time
+}
+
+func (p *pending[T]) put(token string, value T) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.token, p.value, p.at = token, value, time.Now()
+}
+
+func (p *pending[T]) take(token string) (T, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var zero T
+	if p.token == "" || p.token != token || time.Since(p.at) > pendingTTL {
+		return zero, domain.Refuse(domain.CodeImportExpired, domain.ErrNotFound, nil)
+	}
+	value := p.value
+	p.token, p.value = "", zero
+	return value, nil
 }
 
 func NewTransfer(
-	collections Collections,
-	environments Environments,
-	workspaces Workspaces,
-	files Files,
+	collections *workspace.Collections,
+	environments *workspace.Environments,
+	workspaces *workspace.Workspaces,
+	files *platform.FileReader,
 	remote Remote,
 	commands Commands,
 	ids platform.IDGen,
@@ -63,28 +87,6 @@ func NewTransfer(
 		host:         host,
 		specs:        specs,
 	}
-}
-
-// previewText reads a pasted text — a collection somebody sent, or commands copied from a terminal.
-func (s *Transfer) previewText(ctx context.Context, format Format, text string) (Preview, error) {
-	return s.stagePreview(format, []byte(text), specSource(format, "", ""))
-}
-
-// previewUrl reads a document from a URL; a published page is read at its document path.
-func (s *Transfer) previewUrl(ctx context.Context, format Format, url string) (Preview, error) {
-	address := url
-	if format == FormatPage {
-		held, err := cloud.DocumentAddress(url)
-		if err != nil {
-			return Preview{}, err
-		}
-		address = held
-	}
-	data, err := s.remote.Fetch(ctx, address)
-	if err != nil {
-		return Preview{}, err
-	}
-	return s.stagePreview(format, data, specSource(format, domain.SpecURL, strings.TrimSpace(url)))
 }
 
 // stagePreview puts what was read where Apply will find it and answers the counters the dialog
@@ -108,9 +110,7 @@ func specSource(format Format, kind domain.SpecKind, location string) *domain.Sp
 
 func (s *Transfer) stage(document domain.Document, size int, source *domain.SpecSource) Preview {
 	token := s.ids()
-	s.mu.Lock()
-	s.staged = &stagedRead{token: token, document: document, source: source, at: time.Now()}
-	s.mu.Unlock()
+	s.staged.put(token, stagedRead{document: document, source: source})
 
 	requests, folders := countDocument(document)
 	return Preview{
@@ -135,7 +135,7 @@ func (s *Transfer) Apply(
 	name string,
 	readonlySuffix string,
 ) (Summary, error) {
-	read, err := s.claimStaged(token)
+	read, err := s.staged.take(token)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -191,20 +191,6 @@ func (s *Transfer) Apply(
 		}
 	}
 	return summary, nil
-}
-
-// claimStaged is the document a token names, once: a second Apply with the same token is a window
-// that lost track, and answering it twice would write the file twice.
-func (s *Transfer) claimStaged(token string) (stagedRead, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	read := s.staged
-	if read == nil || read.token != token || time.Since(read.at) > pendingTTL {
-		return stagedRead{}, domain.Refuse(domain.CodeImportExpired, domain.ErrNotFound, nil)
-	}
-	s.staged = nil
-	return *read, nil
 }
 
 // nameOfFirst is what the document calls its first collection, or its first environment where it
@@ -271,13 +257,13 @@ func (s *Transfer) ImportFromWorkspace(
 		collections = append(collections, collection)
 	}
 
-	tree, err := s.collections.Import(ctx, collections, parentID)
+	imported, err := s.collections.ImportCollections(ctx, collections, parentID)
 	if err != nil {
 		return Summary{}, err
 	}
 	requests, _ := countDocument(domain.Document{Collections: collections})
 	return Summary{
-		Tree:        tree,
+		Tree:        imported.Tree,
 		Name:        collections[0].Name,
 		Collections: len(collections),
 		Requests:    requests,
@@ -389,63 +375,6 @@ type WorkspaceCollection struct {
 type Export struct {
 	Data []byte `json:"data"`
 	Name string `json:"name"`
-}
-
-// The I/O this feature needs, declared here on the side that needs it: a service names what it
-// needs, and only the composition root wires the implementations.
-
-// Collections is the tree as bringing collections in and taking copies out reads it.
-type Collections interface {
-	// Import writes the collections of a document at the end of a level, or of the top level when
-	// the id is empty, and answers with the tree to draw.
-	Import(
-		ctx context.Context,
-		collections []domain.Collection,
-		parentID string,
-	) ([]domain.Collection, error)
-	// ImportCollections is Import that also says which collection each of the file's collections
-	// answers to in the environments.
-	ImportCollections(
-		ctx context.Context,
-		collections []domain.Collection,
-		parentID string,
-	) (domain.Imported, error)
-	// Full is a collection — or one request, when the id names one — read whole: what an export
-	// writes down.
-	Full(ctx context.Context, id string) (domain.Collection, error)
-	// FullOf is Full for a named workspace, which the window may not be looking at.
-	FullOf(ctx context.Context, workspace, id string) (domain.Collection, error)
-	// TreeOf is the tree of a named workspace, as the source list draws it.
-	TreeOf(ctx context.Context, workspace string) ([]domain.Collection, error)
-	// Requests is every request under a collection, with the authorization and the variables its
-	// levels answer.
-	Requests(ctx context.Context, collectionID, nodeID string) ([]domain.ResolvedRequest, error)
-}
-
-// Environments is the environment list as importing one and exporting the values reads it.
-type Environments interface {
-	// ImportDrafts writes the environments a document described into the list, by name and without
-	// replacing a value already there; a block goes to the collection its index names in targets.
-	ImportDrafts(ctx context.Context, drafts []domain.EnvironmentDraft, targets []string,
-		readonlySuffix string) (domain.EnvImport, error)
-	// ImportVariables adds the names a scope does not hold yet; values already there stay.
-	ImportVariables(ctx context.Context, scope domain.EnvScope, vars []domain.Variable) (domain.VarImport, error)
-	// State is the whole list, with secret values withheld.
-	State(ctx context.Context) (domain.EnvState, error)
-	// Reveal is the one way a secret's value leaves the database — here, into a file the person
-	// asked to carry it.
-	Reveal(ctx context.Context, variableID string) (string, error)
-}
-
-// Workspaces is the workspaces of the app, as the source that copies from another one lists them.
-type Workspaces interface {
-	Snapshot(ctx context.Context) (domain.WorkspaceState, error)
-}
-
-// Files reads a file the person picked: the dialog is the window's, and what it answered is read
-// here.
-type Files interface {
-	Read(path string) ([]byte, error)
 }
 
 // Remote reads a document from a URL — a specification or a collection somebody published.

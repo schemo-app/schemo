@@ -268,7 +268,7 @@ func (s *History) maskedCapture(
 	workspace string,
 	in IngestInput,
 ) (IngestInput, error) {
-	if s.mask == nil {
+	if s.secrets == nil {
 		return in, nil
 	}
 	texts := make([]string, 0, 3+len(in.RequestHeaders))
@@ -277,7 +277,7 @@ func (s *History) maskedCapture(
 		texts = append(texts, header.Value)
 	}
 
-	masked, err := s.mask.MaskTexts(ctx, workspace, texts)
+	masked, err := s.secrets.MaskTextsIn(ctx, workspace, domain.VarLevels{}, texts)
 	if err != nil {
 		return in, err
 	}

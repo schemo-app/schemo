@@ -31,7 +31,7 @@ type History struct {
 	retention RetentionSource
 	source    Source
 	screen    Screener
-	mask      Masker
+	secrets   SecretMasker
 	ids       platform.IDGen
 	build     platform.BuildInfo
 	host      *desktop.Host
@@ -43,7 +43,7 @@ type History struct {
 	stopping   bool
 }
 
-// HistoryDeps is what history is assembled from. Jar, Source, Screen, Mask, Retention and Host may be nil
+// HistoryDeps is what history is assembled from. Jar, Source, Screen, Secrets, Retention and Host may be nil
 // in a test that does not reach them.
 type HistoryDeps struct {
 	Store     *db.Store
@@ -54,7 +54,7 @@ type HistoryDeps struct {
 	Retention RetentionSource
 	Source    Source
 	Screen    Screener
-	Mask      Masker
+	Secrets   SecretMasker
 	IDs       platform.IDGen
 	Build     platform.BuildInfo
 	Host      *desktop.Host
@@ -63,7 +63,7 @@ type HistoryDeps struct {
 func NewHistory(d HistoryDeps) *History {
 	return &History{
 		store: d.Store, scope: d.Scope, jar: d.Jar, executor: d.Executor, notifier: d.Notifier,
-		retention: d.Retention, source: d.Source, screen: d.Screen, mask: d.Mask, ids: d.IDs,
+		retention: d.Retention, source: d.Source, screen: d.Screen, secrets: d.Secrets, ids: d.IDs,
 		build: d.Build, host: d.Host,
 		attempts: make(map[string]*attempt),
 	}
@@ -153,10 +153,12 @@ type Screener interface {
 // SendInput is the request to send and the masked copy for history; only the draft knows what a
 // secret was, so it supplies both.
 type SendInput struct {
-	Protocol      domain.Protocol `json:"-"`
-	rpc           rpcCall
-	message       messageResolver
-	Levels        domain.VarLevels      `json:"-"`
+	Protocol domain.Protocol `json:"-"`
+	rpc      rpcCall
+	message  messageResolver
+	// remask masks the request again once a pre-request script rewrote it: only the preparation
+	// knows the workspace and levels its secrets came from.
+	remask        func(context.Context, domain.ScriptRequest) (Masked, error)
 	RecordOptions *domain.ReplayOptions `json:"-"`
 	Method        string                `json:"method"`
 	URL           string                `json:"url"`
@@ -184,14 +186,10 @@ type SendInput struct {
 	Agent string `json:"agent,omitempty"`
 }
 
-// Masker masks sensitive values in requests modified by scripts, and in the texts a capture brought
-// in from outside the app.
-type Masker interface {
-	Mask(ctx context.Context, workspace string, in SendInput, sent domain.ScriptRequest) (Masked, error)
-
-	// MaskTexts masks secret values in the texts, keeping order. The workspace is the record's, not
-	// necessarily the one on screen.
-	MaskTexts(ctx context.Context, workspace string, texts []string) ([]string, error)
+// SecretMasker masks a workspace's secret values in the texts a capture brought in from outside the
+// app, keeping their order. The workspace is the record's, not necessarily the one on screen.
+type SecretMasker interface {
+	MaskTextsIn(ctx context.Context, workspace string, above domain.VarLevels, texts []string) ([]string, error)
 }
 
 // Masked represents a request payload with sensitive values redacted.

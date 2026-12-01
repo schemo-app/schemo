@@ -13,15 +13,13 @@ import (
 	"schemo/internal/platform"
 )
 
-// bridgeShutdownTimeout limits how long the bridge socket waits to close during app exit.
+// bridgeShutdownTimeout keeps a stuck peer from holding the app's exit.
 const bridgeShutdownTimeout = 2 * time.Second
 
-// PauseCapture broadcasts a pause command to all connected extensions.
 func (s *Extension) PauseCapture() {
 	s.Broadcast([]byte(`{"type":"pause"}`))
 }
 
-// ResumeCapture broadcasts a resume command to all connected extensions.
 func (s *Extension) ResumeCapture() {
 	s.Broadcast([]byte(`{"type":"resume"}`))
 }
@@ -47,7 +45,6 @@ func (s *Extension) SetTabCapture(tabID int, browser string, paused bool) error 
 	return nil
 }
 
-// ApplyCaptureFilters broadcasts updated capture rules to all connected extension clients.
 func (s *Extension) ApplyCaptureFilters(filters domain.CaptureFilters) error {
 	frame, err := json.Marshal(FiltersFrame{Type: "filters", Filters: filters})
 	if err != nil {
@@ -57,7 +54,6 @@ func (s *Extension) ApplyCaptureFilters(filters domain.CaptureFilters) error {
 	return nil
 }
 
-// ApplyExtensionSettings sends the extension switches to every connected extension, which applies them.
 func (s *Extension) ApplyExtensionSettings(settings domain.ExtensionSettings) error {
 	frame, err := json.Marshal(SettingsFrame{
 		Type:         "settings",
@@ -86,14 +82,13 @@ func (s *Extension) Open() {
 	}
 }
 
-// ServiceShutdown gracefully stops the extension bridge server within the timeout limit.
+// ServiceShutdown is Wails' hook for Shutdown.
 func (s *Extension) ServiceShutdown() error {
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeShutdownTimeout)
 	defer cancel()
 	return s.Shutdown(ctx)
 }
 
-// registerHost registers the current executable as a browser native messaging host.
 func registerHost(dir platform.DataDir) error {
 	exe, err := os.Executable()
 	if err != nil {

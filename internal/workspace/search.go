@@ -4,18 +4,21 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"schemo/internal/domain"
 	"slices"
 	"strings"
+
+	"schemo/internal/db"
+	"schemo/internal/domain"
 )
 
+// Search matches above the store, since SQLite folds ASCII only.
 type Search struct {
-	index Index
+	store *db.Store
 	scope domain.Scope
 }
 
-func NewSearch(index Index, scope domain.Scope) *Search {
-	return &Search{index: index, scope: scope}
+func NewSearch(store *db.Store, scope domain.Scope) *Search {
+	return &Search{store: store, scope: scope}
 }
 
 // Find searches every area or the one asked for. The workspace is resolved once so every area
@@ -68,10 +71,10 @@ type area struct {
 // The areas, in the order the palette draws them.
 func (s *Search) areas() []area {
 	return []area{
-		{domain.SearchRequest, s.index.FindRequests},
-		{domain.SearchCollection, s.index.FindCollections},
-		{domain.SearchEnvironment, s.index.FindEnvironments},
-		{domain.SearchHistory, s.index.FindHistory},
+		{domain.SearchRequest, s.store.FindRequests},
+		{domain.SearchCollection, s.store.FindCollections},
+		{domain.SearchEnvironment, s.store.FindEnvironments},
+		{domain.SearchHistory, s.store.FindHistory},
 	}
 }
 
@@ -150,13 +153,4 @@ func rank(hits []domain.SearchHit, limit int) ([]domain.SearchHit, int) {
 		hits = hits[:limit]
 	}
 	return hits, total
-}
-
-// Index is what search reads, one Find method per area. Matching happens above, since SQLite folds
-// ASCII only. Names start with Find because *db.Store implements every port.
-type Index interface {
-	FindRequests(ctx context.Context, workspaceID string) ([]domain.SearchHit, error)
-	FindCollections(ctx context.Context, workspaceID string) ([]domain.SearchHit, error)
-	FindEnvironments(ctx context.Context, workspaceID string) ([]domain.SearchHit, error)
-	FindHistory(ctx context.Context, workspaceID string) ([]domain.SearchHit, error)
 }

@@ -79,10 +79,7 @@ func (s *shape) observe(n *node) {
 	}
 }
 
-var (
-	dateOnly  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-	emailForm = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]{2,}$`)
-)
+var dateOnly = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
 // formatOf names a string's format: uuid, date, date-time, uri or email.
 func formatOf(s string) string {
@@ -95,7 +92,7 @@ func formatOf(s string) string {
 		return "date-time"
 	case strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://"):
 		return "uri"
-	case emailForm.MatchString(s):
+	case emailShape.MatchString(s):
 		return "email"
 	}
 	return ""

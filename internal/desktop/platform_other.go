@@ -16,10 +16,6 @@ func systemIsDark() bool {
 	return false
 }
 
-func appearanceFor(theme domain.Theme) domain.Theme {
-	return theme
-}
-
 func retintWindow(*application.WebviewWindow, domain.Theme) {}
 
 func hideToolbarInFullscreen(*application.WebviewWindow) {}

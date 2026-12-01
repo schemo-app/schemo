@@ -1,14 +1,12 @@
 package convert
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"schemo/internal/domain"
-	"schemo/internal/platform"
 )
 
 // A variables file is told apart by what it holds, not by its name.
@@ -87,11 +85,12 @@ func TestParseVariablesRefusesWhatHoldsNone(t *testing.T) {
 
 // A globals file writes the globals scope, and the summary carries the list as it is now.
 func TestApplyWritesGlobals(t *testing.T) {
-	h := newHarness()
-	h.files.content = []byte(`{"name":"Globals","_postman_variable_scope":"globals","values":[{"key":"region","value":"eu"}]}`)
-	ctx := context.Background()
+	h := newHarness(t)
+	path := h.file("workspace.postman_globals.json",
+		`{"name":"Globals","_postman_variable_scope":"globals","values":[{"key":"region","value":"eu"}]}`)
+	ctx := t.Context()
 
-	preview, err := h.transfer.previewFile(ctx, FormatPostman, "workspace.postman_globals.json")
+	preview, err := h.transfer.previewFile(ctx, FormatPostman, path)
 	if err != nil {
 		t.Fatalf("previewFile: %v", err)
 	}
@@ -102,42 +101,44 @@ func TestApplyWritesGlobals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	if len(h.environments.scopes) != 1 || h.environments.scopes[0] != (domain.EnvScope{}) ||
-		h.environments.vars[0][0].Name != "region" {
-		t.Errorf("imported = %+v %+v, want region into the globals", h.environments.scopes, h.environments.vars)
+	if globals := h.state().Globals; len(globals) != 1 || globals[0].Name != "region" || globals[0].Value != "eu" {
+		t.Errorf("globals = %+v, want region from the file", globals)
 	}
-	if summary.Globals != 1 || summary.EnvState == nil {
+	if summary.Globals != 1 || summary.EnvState == nil || len(summary.EnvState.Globals) != 1 {
 		t.Errorf("summary = %+v, want the globals counted and the list", summary)
 	}
 }
 
 // Every export format reads the blocks of the exported level's top collection only.
 func TestExportUsesTheBlocksOfTheTopCollection(t *testing.T) {
-	h := newHarness()
-	h.ledgerTree()
-	h.collections.full = domain.Collection{
-		ID: "admin", Name: "Admin",
-		Variables: []domain.Variable{{Name: "baseUrl", Value: "https://api.example", Enabled: true}},
-		Items:     []domain.CollectionNode{{Name: "List", Method: "GET", URL: "{{baseUrl}}/users"}},
-	}
-	h.environments.state = domain.EnvState{Environments: []domain.Environment{
-		{
-			ID: "prod", Name: "Prod", Color: "red",
-			Vars: []domain.Variable{
+	h := newHarness(t)
+	ids := h.seed(personal,
+		domain.Collection{Name: "Ledger", Children: []domain.Collection{{
+			Name:      "Admin",
+			Variables: []domain.Variable{{Name: "baseUrl", Value: "https://api.example", Enabled: true}},
+			Items:     []domain.CollectionNode{{Name: "List", Method: "GET", URL: "{{baseUrl}}/users"}},
+		}}},
+		domain.Collection{Name: "Elsewhere"},
+	)
+	h.seedEnvironments(ids,
+		domain.EnvironmentDraft{
+			Name: "Prod", Color: "red",
+			Variables: []domain.Variable{
 				{Name: "baseUrl", Value: "https://all.example", Enabled: true},
 				{Name: "region", Value: "eu", Enabled: true},
 			},
-			Collections: map[string][]domain.Variable{"ledger": {
+			Blocks: []domain.BlockDraft{{Collection: 0, Variables: []domain.Variable{
 				{Name: "baseUrl", Value: "https://prod.example", Enabled: true},
-			}},
+			}}},
 		},
-		{ID: "other", Name: "Other", Collections: map[string][]domain.Variable{"elsewhere": {
+		domain.EnvironmentDraft{Name: "Other", Blocks: []domain.BlockDraft{{Collection: 1, Variables: []domain.Variable{
 			{Name: "baseUrl", Value: "https://other.example", Enabled: true},
-		}}},
-	}}
-	ctx := context.Background()
+		}}}},
+	)
+	admin := h.tree()[0].Children[0].ID
+	ctx := t.Context()
 
-	openapi, err := h.transfer.export(ctx, "admin", FormatOpenAPI, false)
+	openapi, err := h.transfer.export(ctx, admin, FormatOpenAPI, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func TestExportUsesTheBlocksOfTheTopCollection(t *testing.T) {
 		t.Errorf("openapi = %s, want the Prod block's baseUrl as a server", text)
 	}
 
-	insomnia, err := h.transfer.export(ctx, "admin", FormatInsomnia, false)
+	insomnia, err := h.transfer.export(ctx, admin, FormatInsomnia, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,8 +161,7 @@ func TestExportUsesTheBlocksOfTheTopCollection(t *testing.T) {
 
 // A folder of exports joins the documents, so a block keeps pointing at its own collection.
 func TestReadFolderShiftsBlocksToTheirCollection(t *testing.T) {
-	h := newHarness()
-	h.transfer.files = platform.NewFileReader()
+	h := newHarness(t)
 	dir := t.TempDir()
 	for name, data := range map[string]string{
 		"a.yaml": "type: collection.insomnia.rest/5.0\nname: A\ncollection:\n  - {name: One, method: GET, url: https://a.example}\n" +

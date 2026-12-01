@@ -22,36 +22,14 @@ func (s *Collections) Above(ctx context.Context, id domain.DraftID) (Above, erro
 	if err != nil {
 		return Above{}, err
 	}
-	for _, collection := range tree {
-		if found, ok := aboveUnder([]domain.Collection{collection}, string(id), nil, nil); ok {
-			found.Levels.Collection = collection.ID
-			return found, nil
+	for _, top := range tree {
+		_, auth, variables, ok := findNodeInherited(top, string(id),
+			effectiveAuth(top.Auth, nil), appendLevel(nil, top.Variables))
+		if ok {
+			return Above{Auth: auth, Levels: domain.VarLevels{Collection: top.ID, Variables: variables}}, nil
 		}
 	}
 	return Above{}, nil
-}
-
-// aboveUnder descends one level at a time, carrying what the levels over the request answered.
-func aboveUnder(
-	collections []domain.Collection,
-	id string,
-	inherited *domain.Auth,
-	above []domain.Variable,
-) (Above, bool) {
-	for _, collection := range collections {
-		at := effectiveAuth(collection.Auth, inherited)
-		variables := appendLevel(above, collection.Variables)
-
-		for _, node := range collection.Items {
-			if node.ID == id {
-				return Above{Auth: effectiveAuth(node.Auth, at), Levels: domain.VarLevels{Variables: variables}}, true
-			}
-		}
-		if found, ok := aboveUnder(collection.Children, id, at, variables); ok {
-			return found, true
-		}
-	}
-	return Above{}, false
 }
 
 // Both walks over the tree go through here, so "None" means the same thing in a run as in a card.
@@ -118,7 +96,7 @@ func runnablesUnder(tree []domain.Collection, collectionID, nodeID string) ([]ru
 }
 
 // findCollectionInherited is a collection and what the levels above it answer — the pair requestsIn
-// needs to carry the walk down, and the same walk aboveUnder does for a card.
+// needs to carry the walk down.
 func findCollectionInherited(
 	collections []domain.Collection,
 	id string,

@@ -48,11 +48,11 @@ func importV4(file export) (domain.Document, error) {
 			Auth:        requestAuth(workspace.Auth, &out),
 		}
 		base, subs := read.environments(workspace.ID)
-		vars := newValues()
-		vars.add(variablesOf(base.Data, &out), &out)
-		vars.add(variablesOf(workspace.Environment, &out), &out)
+		vars := &domain.VariableSet{}
+		vars.Add(variablesOf(base.Data, &out), &out)
+		vars.Add(variablesOf(workspace.Environment, &out), &out)
 		read.level(workspace.ID, &collection, vars, &out)
-		collection.Variables = vars.list
+		collection.Variables = vars.List()
 
 		drafts := make([]domain.EnvironmentDraft, 0, len(subs))
 		for _, sub := range subs {
@@ -155,7 +155,7 @@ func (r *reader) of(parent, kind string) []resource {
 
 // level writes what hangs off one id: a request becomes a node and a group becomes a collection
 // inside the current one, both in export order.
-func (r *reader) level(parent string, into *domain.Collection, vars *values, out *domain.Document) {
+func (r *reader) level(parent string, into *domain.Collection, vars *domain.VariableSet, out *domain.Document) {
 	position := int64(0)
 	for _, one := range r.resources {
 		if one.ParentID != parent {
@@ -173,7 +173,7 @@ func (r *reader) level(parent string, into *domain.Collection, vars *values, out
 			}
 			position++
 			// Folders hold no variables here; theirs join the collection's.
-			vars.add(variablesOf(one.Environment, out), out)
+			vars.Add(variablesOf(one.Environment, out), out)
 			r.level(one.ID, &nested, vars, out)
 			into.Children = append(into.Children, nested)
 		case "request":

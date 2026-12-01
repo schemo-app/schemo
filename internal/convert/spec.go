@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -15,34 +14,32 @@ import (
 	"schemo/internal/desktop"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
+	"schemo/internal/workspace"
 )
 
 // Specs updates a collection from an OpenAPI description. What the description said at the last
 // update is kept with the collection; where this device reads it stays here.
 type Specs struct {
-	collections  SpecCollections
-	environments SpecEnvironments
-	files        Files
+	collections  *workspace.Collections
+	environments *workspace.Environments
+	files        *platform.FileReader
 	remote       Remote
 	ids          platform.IDGen
 	host         *desktop.Host
-	mu           sync.Mutex
-	staged       *stagedSpec
+	staged       pending[stagedSpec]
 }
 
 type stagedSpec struct {
-	token      string
 	workspace  string
 	collection string
 	source     domain.SpecSource
 	document   domain.Document
-	at         time.Time
 }
 
 func NewSpecs(
-	collections SpecCollections,
-	environments SpecEnvironments,
-	files Files,
+	collections *workspace.Collections,
+	environments *workspace.Environments,
+	files *platform.FileReader,
 	remote Remote,
 	ids platform.IDGen,
 	host *desktop.Host,
@@ -68,22 +65,6 @@ type SpecSummary struct {
 	Added    int                 `json:"added"`
 	Updated  int                 `json:"updated"`
 	Removed  int                 `json:"removed"`
-}
-
-// SpecCollections is the tree as an update reads and writes it.
-type SpecCollections interface {
-	Open(ctx context.Context) (string, error)
-	WholeLevel(ctx context.Context, workspace, id string) (domain.Collection, string, error)
-	SpecLink(ctx context.Context, workspace, id string) (domain.SpecLink, bool, error)
-	SpecSnapshot(ctx context.Context, id string) (json.RawMessage, error)
-	WriteUpdate(ctx context.Context, workspace string, update domain.TreeUpdate) ([]domain.Collection, error)
-}
-
-// SpecEnvironments is the environments as an update reads and writes them.
-type SpecEnvironments interface {
-	Held(ctx context.Context, workspace string) ([]domain.Environment, error)
-	WriteBlocks(ctx context.Context, workspace, collection string, drafts []domain.EnvironmentDraft) error
-	StateOf(ctx context.Context, workspace string) (domain.EnvState, error)
 }
 
 // Linked is the source a collection is updated from; nil when it has none.
@@ -150,10 +131,8 @@ func (s *Specs) review(ctx context.Context, collectionID string, source domain.S
 		return SpecReview{}, err
 	}
 	token := s.ids()
-	s.mu.Lock()
-	s.staged = &stagedSpec{token: token, workspace: workspace, collection: collectionID, source: source,
-		document: document, at: time.Now()}
-	s.mu.Unlock()
+	s.staged.put(token, stagedSpec{workspace: workspace, collection: collectionID, source: source,
+		document: document})
 	return SpecReview{Token: token, Source: source, Review: merge.Compare(input), Skipped: document.Skipped}, nil
 }
 
@@ -200,7 +179,7 @@ func (s *Specs) input(ctx context.Context, workspace, collectionID string, docum
 
 // Apply writes the choices made on a review, against the collection as it is now.
 func (s *Specs) Apply(ctx context.Context, token string, choices merge.Choices) (SpecSummary, error) {
-	staged, err := s.claim(token)
+	staged, err := s.staged.take(token)
 	if err != nil {
 		return SpecSummary{}, err
 	}
@@ -221,7 +200,7 @@ func (s *Specs) Apply(ctx context.Context, token string, choices merge.Choices) 
 		if err := s.environments.WriteBlocks(ctx, staged.workspace, input.Block, result.Environments); err != nil {
 			return SpecSummary{}, err
 		}
-		state, err := s.environments.StateOf(ctx, staged.workspace)
+		state, err := s.environments.InWorkspace(staged.workspace).State(ctx)
 		if err != nil {
 			return SpecSummary{}, err
 		}
@@ -263,16 +242,4 @@ func record(
 	source.ReadAt = time.Now().UnixMilli()
 	update.Snapshot, update.Link = data, domain.SpecLink{CollectionID: collectionID, Source: source}
 	return nil
-}
-
-// claim is the review a token names, once, as for an import.
-func (s *Specs) claim(token string) (stagedSpec, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.staged == nil || s.staged.token != token || time.Since(s.staged.at) > pendingTTL {
-		return stagedSpec{}, domain.Refuse(domain.CodeImportExpired, domain.ErrNotFound, nil)
-	}
-	staged := *s.staged
-	s.staged = nil
-	return staged, nil
 }

@@ -10,32 +10,15 @@ import (
 	"schemo/internal/workspace"
 )
 
-// Ingest handles data received from the extension.
-type Ingest interface {
-	Captured(req CapturedRequest)
-	StateChanged(state CaptureState)
-	ClientGone()
-	FocusRequested(req FocusRequest)
-	FiltersChanged(filters domain.CaptureFilters)
-}
-
-type nopIngest struct{}
-
-func (nopIngest) Captured(CapturedRequest)             {}
-func (nopIngest) StateChanged(CaptureState)            {}
-func (nopIngest) ClientGone()                          {}
-func (nopIngest) FocusRequested(FocusRequest)          {}
-func (nopIngest) FiltersChanged(domain.CaptureFilters) {}
-
 // Events the window hears from the extension.
 const (
 	EventCaptureState        = "capture-state"
 	EventCaptureDisconnected = "capture-disconnected"
 )
 
-// capture is the app's side of Ingest: captures become history history, popup filters become
-// saved settings, and state changes reach the window.
-type capture struct {
+// Capture is what the app does with the frames the extension sends: captures become history, popup
+// filters become saved settings, and state changes reach the window.
+type Capture struct {
 	host     *desktop.Host
 	history  *request.History
 	settings *workspace.Settings
@@ -45,12 +28,12 @@ func NewCapture(
 	host *desktop.Host,
 	history *request.History,
 	settings *workspace.Settings,
-) Ingest {
-	return capture{host: host, history: history, settings: settings}
+) Capture {
+	return Capture{host: host, history: history, settings: settings}
 }
 
 // FiltersChanged stores filters edited in the extension popup; windows get the settings change.
-func (c capture) FiltersChanged(filters domain.CaptureFilters) {
+func (c Capture) FiltersChanged(filters domain.CaptureFilters) {
 	filters.Hosts = domain.OrEmpty(filters.Hosts)
 	patch := map[string]any{"captureFilters": map[string]any{
 		"hosts": filters.Hosts, "static": filters.Static, "analytics": filters.Analytics, "json": filters.JSON,
@@ -60,8 +43,9 @@ func (c capture) FiltersChanged(filters domain.CaptureFilters) {
 	}
 }
 
-// The window hears about this as the same event, and the same record, as one this app sent.
-func (c capture) Captured(req CapturedRequest) {
+// Captured stores a request the browser made; the window hears about it as the same event, and the
+// same record, as one this app sent.
+func (c Capture) Captured(req CapturedRequest) {
 	responseHeaders := domain.PairsFromMap(req.ResponseHeaders)
 
 	if _, err := c.history.Ingest(context.Background(), request.IngestInput{
@@ -90,15 +74,15 @@ func (c capture) Captured(req CapturedRequest) {
 	}
 }
 
-func (c capture) StateChanged(state CaptureState) {
+func (c Capture) StateChanged(state CaptureState) {
 	c.host.Emit(EventCaptureState, state)
 }
 
-func (c capture) ClientGone() {
+func (c Capture) ClientGone() {
 	c.host.Emit(EventCaptureDisconnected)
 }
 
-func (c capture) FocusRequested(req FocusRequest) {
+func (c Capture) FocusRequested(req FocusRequest) {
 	c.host.FocusMain()
 	if req.Tab > 0 {
 		c.host.OpenTab(req.Tab)

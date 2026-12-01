@@ -235,16 +235,20 @@ func (f *fakeFiles) Read(path string) ([]byte, error) {
 }
 
 // fakeNet is the engine's own answers as the draft reads them: how a typed address is completed,
-// what the app calls itself, and whether the server is allowed to compress. The rules themselves
-// are the engine's and tested where they live; what these tests are about is that a draft asks.
+// what the app calls itself, whether the server is allowed to compress and whether cookies go out.
+// The rules themselves are the engine's and tested where they live; what these tests are about is
+// that a draft asks.
 type fakeNet struct {
-	agent string
-	gzip  bool
+	agent     string
+	gzip      bool
+	noCookies bool
 }
 
 func (fakeNet) CompleteURL(raw string) string { return raw }
 
 func (f fakeNet) WireDefaults() (string, bool) { return f.agent, f.gzip }
+
+func (f fakeNet) SendsCookies() bool { return !f.noCookies }
 
 // fakeJar stands in for the cookie jar: the header one address goes out with. Its own working is
 // tested where it lives; what this package must get right is that a request reads it.
@@ -495,7 +499,7 @@ func (l *line) setAuth(t *testing.T, auth domain.Auth) {
 // copyAs is a copy of the draft in hand, with what the levels above answer handed in.
 func (l *line) copyAs(inherits *domain.Auth, above domain.VarLevels, format command.Format) (Copy, error) {
 	ctx := context.Background()
-	cookie, err := l.jarCookies(ctx, l.d)
+	cookie, err := l.jarCookies(ctx, l.d, above)
 	if err != nil {
 		return Copy{}, err
 	}
@@ -586,5 +590,57 @@ func TestAnObtainedTokenIsTheOneASendFinds(t *testing.T) {
 	r.preview(t, d)
 	if len(r.auth.held) == 0 || !reflect.DeepEqual(r.auth.held[len(r.auth.held)-1], obtained) {
 		t.Errorf("held was read for %+v, want %+v", r.auth.held, obtained)
+	}
+}
+
+// The jar is asked about the address a send goes to, filled in with what the levels above answer:
+// a preview or a copy of a request whose host is a collection's variable carries the cookie the
+// send carries.
+func TestTheJarIsAskedAboutTheAddressTheLevelsAboveFillIn(t *testing.T) {
+	ctx := context.Background()
+	line := newLine(t)
+	line.jar.header = "sid=1"
+	above := domain.VarLevels{Variables: []domain.Variable{
+		{Name: "base", Value: "up.example.com", Kind: domain.VariableText, Enabled: true},
+	}}
+	seed := Seed{Method: "GET", URL: "https://{{base}}/a"}
+	line.seed(seed)
+
+	if _, err := line.prepareSeed(ctx, seed, above); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	sent := line.jar.got.url
+
+	out, err := line.copyAs(nil, above, command.FormatCurl)
+	if err != nil {
+		t.Fatalf("copyAs: %v", err)
+	}
+	if sent != "https://up.example.com/a" || line.jar.got.url != sent {
+		t.Errorf("jar asked about %q by the send and %q by the copy, want both the filled-in address",
+			sent, line.jar.got.url)
+	}
+	if !strings.Contains(out.Text, "Cookie: sid=1") {
+		t.Errorf("copy = %q, want the cookie the send carries", out.Text)
+	}
+}
+
+// Cookies switched off in the settings keep the jar off the request and out of its preview.
+func TestTheJarStaysOutWhileTheSettingsSendNoCookies(t *testing.T) {
+	r := newRig(t)
+	r.net = fakeNet{noCookies: true}
+	r.jar.header = "sid=1"
+	d := r.request(Seed{Method: "GET", URL: "https://api.example.com/a"})
+
+	prepared := r.prepared(t, d)
+	if _, ok := renderedHeader(prepared.Headers, "Cookie"); ok {
+		t.Errorf("headers = %+v, want no Cookie", prepared.Headers)
+	}
+	for _, row := range r.preview(t, d).Auto {
+		if row.Name == "Cookie" {
+			t.Errorf("preview drew %+v, want no Cookie row", row)
+		}
+	}
+	if r.jar.got.url != "" {
+		t.Errorf("the jar was asked about %q, want it left alone", r.jar.got.url)
 	}
 }

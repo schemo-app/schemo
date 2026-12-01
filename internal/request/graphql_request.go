@@ -36,10 +36,6 @@ func graphQLBody(input parts, masked bool) (string, error) {
 	return string(payload), err
 }
 
-func graphQLReplayOptions(options domain.ProtocolOptions) *domain.ReplayOptions {
-	return &domain.ReplayOptions{Variables: options.Variables, OperationName: options.OperationName}
-}
-
 func graphQLRecord(body string, in SendInput) (string, *domain.ReplayOptions, string) {
 	query, options := graphQLReplay(body)
 	if options == nil {

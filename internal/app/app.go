@@ -22,9 +22,7 @@ func setup(
 	store *db.Store,
 ) {
 	current := startupPreferences(context.Background(), status, store)
-	host.SetTheme(current.Theme)
-	host.SetLanguage(current.Language)
-	host.SetAppearance(current.Appearance)
+	applyLook(host, current)
 
 	register(app,
 		application.NewService(in.System),

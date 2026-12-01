@@ -248,3 +248,4 @@ func TestInheritIsKeptOnAFolder(t *testing.T) {
 		t.Errorf("inside inherited %+v, want the collection's token", got)
 	}
 }
+

@@ -22,7 +22,7 @@ func (s *Drafts) CopySaved(
 	secrets bool,
 ) (Copy, error) {
 	current := FromNode(from.Node)
-	cookie, err := s.jarCookies(ctx, current)
+	cookie, err := s.jarCookies(ctx, current, from.Levels)
 	if err != nil {
 		return Copy{}, err
 	}
@@ -59,9 +59,8 @@ func (s *Drafts) renderCommand(
 		return Copy{}, err
 	}
 
-	rules := protocols[current.Protocol]
-	if format != command.FormatURL && rules.commandError != nil {
-		return Copy{}, rules.commandError
+	if refused := protocols[current.Protocol].commandError; format != command.FormatURL && refused != nil {
+		return Copy{}, refused
 	}
 	kind := requestBodyKind(current)
 	var body, boundary string
@@ -79,7 +78,7 @@ func (s *Drafts) renderCommand(
 	// Project, never Materialize: a copy answers with what a scheme already holds and goes for no
 	// token. A link carries no credential at all, so nothing is reported about one.
 	projected, err := s.auth.Project(resolved.auth,
-		authRequest(current.Protocol.HTTPMethod(current.Method), rules.httpURL(resolved.url), resolved.headers, body))
+		authRequest(current.Protocol.HTTPMethod(current.Method), cookieURL(current.Protocol, resolved.url), resolved.headers, body))
 	if err != nil {
 		return Copy{}, err
 	}

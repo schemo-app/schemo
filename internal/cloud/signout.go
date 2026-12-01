@@ -2,7 +2,6 @@ package cloud
 
 import (
 	"context"
-	"errors"
 	"schemo/internal/domain"
 	"time"
 )
@@ -12,8 +11,8 @@ import (
 func (s *Account) SignOut(ctx context.Context, wipe bool) (AccountStatus, error) {
 	s.cancelPendingSignIn()
 	revision := s.currentRevision()
-	stored, err := s.store.Account(ctx)
-	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+	stored, err := s.Me(ctx)
+	if err != nil {
 		return AccountStatus{}, err
 	}
 

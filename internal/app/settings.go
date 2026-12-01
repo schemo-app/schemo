@@ -16,7 +16,7 @@ import (
 // the one that can refuse (a port that cannot be taken), and a refusal undoes the save.
 func watchSettings(
 	settings *workspace.Settings,
-	net outbound,
+	net *request.Engine,
 	host *desktop.Host,
 	server *agent.MCP,
 	bridge *agent.Extension,

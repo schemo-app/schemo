@@ -61,6 +61,10 @@ func (t appTools) Collections(ctx context.Context, workspaceID string) ([]Collec
 	if err != nil {
 		return nil, err
 	}
+	mask, err := t.masker(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
 	out := []Collection{}
 	var walk func(rows []domain.Collection)
 	walk = func(rows []domain.Collection) {
@@ -69,30 +73,15 @@ func (t appTools) Collections(ctx context.Context, workspaceID string) ([]Collec
 				ID:          row.ID,
 				Workspace:   workspaceID,
 				Name:        row.Name,
-				Description: row.Description,
+				Description: mask(row.Description),
 				Parent:      row.ParentID,
 				Requests:    len(row.Items),
-				Auth:        row.Auth,
+				Auth:        maskedAuth(row.Auth, mask),
 			})
 			walk(row.Children)
 		}
 	}
 	walk(tree)
-	texts := make([]string, len(out))
-	for i := range out {
-		texts[i] = out[i].Description
-	}
-	masked, err := t.environments.MaskTextsIn(ctx, workspaceID, domain.VarLevels{}, texts)
-	if err != nil {
-		return nil, err
-	}
-	for i := range out {
-		out[i].Description = masked[i]
-		out[i].Auth, err = t.agentAuth(ctx, workspaceID, out[i].Auth)
-		if err != nil {
-			return nil, err
-		}
-	}
 	return out, nil
 }
 
@@ -105,25 +94,20 @@ func (t appTools) Requests(ctx context.Context, collectionID string) ([]Request,
 	if err != nil {
 		return nil, err
 	}
-
-	texts := make([]string, len(rows))
-	for i, row := range rows {
-		texts[i] = row.URL
-	}
-	masked, err := t.environments.MaskTextsIn(ctx, workspace, domain.VarLevels{}, texts)
+	mask, err := t.masker(ctx, workspace)
 	if err != nil {
 		return nil, err
 	}
 
 	out := make([]Request, 0, len(rows))
-	for i, row := range rows {
+	for _, row := range rows {
 		out = append(out, Request{
 			ID:         row.ID,
 			Workspace:  workspace,
 			Collection: collectionID,
 			Name:       row.Name,
 			Method:     row.Method,
-			URL:        masked[i],
+			URL:        mask(row.URL),
 		})
 	}
 	return out, nil
@@ -138,56 +122,34 @@ func (t appTools) Request(ctx context.Context, id string) (Request, error) {
 	if err != nil {
 		return Request{}, err
 	}
-
-	// Stored fields are readable; only values protected as secret variables are masked.
-	rows := enabledHeaders(node.Headers)
-	params := enabledHeaders(node.Params)
-	texts := make([]string, 0, 2+2*len(rows))
-	texts = append(texts, node.URL, node.Body)
-	for _, row := range rows {
-		texts = append(texts, row.Name, row.Value)
-	}
-	texts = append(texts, node.Description)
-	for _, row := range params {
-		texts = append(texts, row.Name, row.Value)
-	}
-	formOffset := len(texts)
-	for _, row := range node.Form {
-		if row.Enabled && !row.File {
-			texts = append(texts, row.Name, row.Value)
-		}
-	}
-	masked, err := t.environments.MaskTextsIn(ctx, workspace, domain.VarLevels{}, texts)
+	mask, err := t.masker(ctx, workspace)
 	if err != nil {
 		return Request{}, err
 	}
 
+	// Stored fields are readable; only values protected as secret variables are masked.
 	out := Request{
 		ID:          node.ID,
 		Workspace:   workspace,
 		Collection:  node.CollectionID,
 		Name:        node.Name,
 		Method:      node.Method,
-		URL:         masked[0],
-		Body:        masked[1],
+		URL:         mask(node.URL),
+		Body:        mask(node.Body),
 		BodyKind:    string(node.BodyKind),
-		Description: masked[2+2*len(rows)],
+		Description: mask(node.Description),
+		Auth:        maskedAuth(node.Auth, mask),
 	}
-	out.Auth, err = t.agentAuth(ctx, workspace, node.Auth)
-	if err != nil {
-		return Request{}, err
+	for _, row := range enabledHeaders(node.Headers) {
+		out.Headers = append(out.Headers, Header{Name: mask(row.Name), Value: mask(row.Value)})
 	}
-	for i := range rows {
-		out.Headers = append(out.Headers, Header{
-			Name:  masked[2+2*i],
-			Value: masked[2+2*i+1],
-		})
+	for _, row := range enabledHeaders(node.Params) {
+		out.Params = append(out.Params, Header{Name: mask(row.Name), Value: mask(row.Value)})
 	}
-	for i := range params {
-		out.Params = append(out.Params, Header{Name: masked[3+2*len(rows)+2*i], Value: masked[4+2*len(rows)+2*i]})
-	}
-	for i := formOffset; i < len(masked); i += 2 {
-		out.Form = append(out.Form, Header{Name: masked[i], Value: masked[i+1]})
+	for _, row := range node.Form {
+		if row.Enabled && !row.File {
+			out.Form = append(out.Form, Header{Name: mask(row.Name), Value: mask(row.Value)})
+		}
 	}
 	return out, nil
 }
@@ -201,27 +163,21 @@ func (t appTools) History(
 	if err != nil {
 		return nil, err
 	}
-
-	// A row of history is a text a value can sit in like any other: a captured address carries what
-	// the page had in its query, and a failure quotes back the address that failed.
-	texts := make([]string, 0, 2*len(history))
-	for _, rec := range history {
-		texts = append(texts, rec.URL, rec.Error)
-	}
-	masked, err := t.environments.MaskTextsIn(ctx, workspaceID, domain.VarLevels{}, texts)
+	mask, err := t.masker(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
 
+	// A captured address carries what the page had in its query, and a failure quotes the address back.
 	out := make([]HistoryRow, 0, len(history))
-	for i, rec := range history {
+	for _, rec := range history {
 		out = append(out, HistoryRow{
 			ID:         rec.ID,
 			Workspace:  workspaceID,
 			Method:     rec.Method,
-			URL:        masked[2*i],
+			URL:        mask(rec.URL),
 			Status:     rec.Status,
-			Error:      masked[2*i+1],
+			Error:      mask(rec.Error),
 			DurationMs: rec.DurationUs / 1000,
 			StartedAt:  rec.StartedAt,
 		})
@@ -261,56 +217,46 @@ func (t appTools) responseOf(ctx context.Context, rec domain.Record) (Response, 
 	if err != nil {
 		return Response{}, err
 	}
+	mask, err := t.masker(ctx, rec.WorkspaceID)
+	if err != nil {
+		return Response{}, err
+	}
 
 	out := Response{
 		Record:     rec.ID,
 		Status:     rec.Status,
 		StatusText: rec.StatusText,
 		DurationMs: rec.DurationUs / 1000,
+		Body:       mask(body.Inline),
 		Binary:     body.Binary,
+		Error:      mask(rec.Error),
 		Workspace:  rec.WorkspaceID,
 	}
-
-	texts := make([]string, 0, 2+2*len(rec.ResponseHeaders))
-	texts = append(texts, body.Inline, rec.Error)
-	for _, header := range rec.ResponseHeaders {
-		texts = append(texts, header.Name, header.Value)
-	}
-	masked, err := t.environments.MaskTextsIn(ctx, rec.WorkspaceID, domain.VarLevels{}, texts)
-	if err != nil {
-		return Response{}, err
-	}
-
-	out.Body, out.Error = masked[0], masked[1]
 	// Redact before truncating so a secret crossing the cut cannot leak its prefix.
 	if len(out.Body) > maxAgentBody {
 		out.Body = strings.ToValidUTF8(out.Body[:maxAgentBody], "")
 		out.Truncated = true
 	}
-	for i := range rec.ResponseHeaders {
-		out.Headers = append(out.Headers, Header{Name: masked[2+2*i], Value: masked[3+2*i]})
+	for _, header := range rec.ResponseHeaders {
+		out.Headers = append(out.Headers, Header{Name: mask(header.Name), Value: mask(header.Value)})
 	}
 	return out, nil
 }
 
-func (t appTools) agentAuth(ctx context.Context, workspace string, auth *domain.Auth) (*domain.Auth, error) {
+// masker hides the workspace's secret values, as history does.
+func (t appTools) masker(ctx context.Context, workspace string) (func(string) string, error) {
+	return t.environments.MaskerIn(ctx, workspace, domain.VarLevels{})
+}
+
+func maskedAuth(auth *domain.Auth, mask func(string) string) *domain.Auth {
 	if auth == nil {
-		return nil, nil
+		return nil
 	}
 	fields := maps.Clone(auth.Fields)
-	keys := slices.Sorted(maps.Keys(fields))
-	values := make([]string, len(keys))
-	for i, key := range keys {
-		values[i] = fields[key]
+	for key, value := range fields {
+		fields[key] = mask(value)
 	}
-	masked, err := t.environments.MaskTextsIn(ctx, workspace, domain.VarLevels{}, values)
-	if err != nil {
-		return nil, err
-	}
-	for i, key := range keys {
-		fields[key] = masked[i]
-	}
-	return &domain.Auth{Type: auth.Type, Fields: fields}, nil
+	return &domain.Auth{Type: auth.Type, Fields: fields}
 }
 
 // enabledHeaders are the rows a request would actually carry: a row switched off is not part of the

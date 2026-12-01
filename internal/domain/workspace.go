@@ -39,7 +39,7 @@ func OwnAccess() WorkspaceAccess {
 	return WorkspaceAccess{Update: true, Delete: true, Write: true, ManageMembers: true, Invite: true}
 }
 
-// Workspace represents the primary entity container for collections, environments, and history.
+// Workspace holds collections, environments and history.
 type Workspace struct {
 	ID        string        `json:"id"`
 	Name      string        `json:"name"`

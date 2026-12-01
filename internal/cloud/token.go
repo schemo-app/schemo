@@ -57,8 +57,8 @@ func (s *Account) Me(ctx context.Context) (domain.Account, error) {
 }
 
 func (s *Account) requireSignedIn(ctx context.Context) (domain.Account, string, error) {
-	stored, err := s.store.Account(ctx)
-	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+	stored, err := s.Me(ctx)
+	if err != nil {
 		return domain.Account{}, "", err
 	}
 	if !stored.SignedIn() {
@@ -128,26 +128,34 @@ func (s *Account) renewAccessToken(ctx context.Context, stored domain.Account) (
 	if tokens.Refresh != "" && tokens.Refresh != refresh {
 		s.storeRefreshToken(stored, tokens.Refresh)
 	}
-	s.mu.Lock()
-	s.access, s.expiresAt, s.accessKey = tokens.Access, tokens.ExpiresAt, sessionKey(stored)
-	s.mu.Unlock()
+	s.keepAccess(stored, tokens)
 	s.session.Unlock()
 	return tokens.Access, nil
 }
 
+// accessToken is the short-lived access token of one session.
+type accessToken struct {
+	value, key string
+	expiresAt  time.Time
+}
+
 func (s *Account) cachedAccessToken(stored domain.Account) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.accessKey == sessionKey(stored) && s.access != "" && s.now().Add(time.Minute).Before(s.expiresAt) {
-		return s.access
+	held := s.access.Load()
+	if held != nil && held.key == sessionKey(stored) && held.value != "" &&
+		s.now().Add(time.Minute).Before(held.expiresAt) {
+		return held.value
 	}
 	return ""
 }
 
+func (s *Account) keepAccess(stored domain.Account, tokens domain.Tokens) {
+	s.access.Store(&accessToken{value: tokens.Access, key: sessionKey(stored), expiresAt: tokens.ExpiresAt})
+}
+
 func (s *Account) forgetAccountLocked(ctx context.Context, server string) error {
 	s.cancelPendingSignInLocked()
-	stored, err := s.store.Account(ctx)
-	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+	stored, err := s.Me(ctx)
+	if err != nil {
 		return err
 	}
 	s.forgetTokens()
@@ -167,7 +175,5 @@ func (s *Account) forgetAccountLocked(ctx context.Context, server string) error 
 }
 
 func (s *Account) forgetTokens() {
-	s.mu.Lock()
-	s.access, s.expiresAt, s.accessKey = "", time.Time{}, ""
-	s.mu.Unlock()
+	s.access.Store(nil)
 }

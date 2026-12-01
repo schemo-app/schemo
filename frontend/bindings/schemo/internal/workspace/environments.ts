@@ -59,15 +59,6 @@ export function EnsureDefaults(): $CancellablePromise<void> {
 }
 
 /**
- * ImportVariables adds a file's variables to an environment, one of its blocks or the globals.
- * Only names the set does not hold are added; a value already there is never replaced, so the same
- * file imported twice adds nothing the second time.
- */
-export function ImportVariables(scope: domain$0.EnvScope, vars: domain$0.Variable[] | null): $CancellablePromise<domain$0.VarImport> {
-    return $Call.ByID(3214172422, scope, vars);
-}
-
-/**
  * Merge moves what one environment holds into another and deletes it: the shared values into the
  * shared ones, a block into the block of the same collection. A name both hold keeps the target's
  * value. The selection follows the values when the source was the active one.

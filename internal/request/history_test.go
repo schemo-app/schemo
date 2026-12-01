@@ -206,28 +206,26 @@ type historyMask struct {
 	asked  int
 	masked Masked
 	fail   error
-	// seen is the attempt the mask was asked about, so a test can say what it was given to render.
-	seen SendInput
 
 	// secrets are the values this fake holds, replaced wherever they sit in a text, and texts is
-	// what the last MaskTexts was asked about.
+	// what the last MaskTextsIn was asked about.
 	secrets []string
 	failAt  error
 	texts   []string
 }
 
-func (f *historyMask) Mask(_ context.Context, _ string, in SendInput, _ domain.ScriptRequest) (Masked, error) {
+// remask stands in for the preparation's own; a test hands it to the attempt as the draft would.
+func (f *historyMask) remask(context.Context, domain.ScriptRequest) (Masked, error) {
 	f.asked++
-	f.seen = in
 	if f.fail != nil {
 		return Masked{}, f.fail
 	}
 	return f.masked, nil
 }
 
-// MaskTexts leaves each known value as its mask, which is what the real one does with the values of
-// the workspace.
-func (f *historyMask) MaskTexts(_ context.Context, _ string, texts []string) ([]string, error) {
+// MaskTextsIn leaves each known value as its mask, which is what the real one does with the values
+// of the workspace.
+func (f *historyMask) MaskTextsIn(_ context.Context, _ string, _ domain.VarLevels, texts []string) ([]string, error) {
 	f.texts = append(f.texts, texts...)
 	if f.failAt != nil {
 		return nil, f.failAt
@@ -242,6 +240,15 @@ func (f *historyMask) MaskTexts(_ context.Context, _ string, texts []string) ([]
 	return out, nil
 }
 
+// sendNow starts an attempt in the workspace on screen, as the window's sends do.
+func sendNow(ctx context.Context, h *History, in SendInput) (string, error) {
+	workspace, err := h.scope.ActiveWorkspace(ctx)
+	if err != nil {
+		return "", err
+	}
+	return h.send(ctx, workspace, in)
+}
+
 func newHistory(t *testing.T) (*History, *fixture, *fakeExecutor, *fakeNotifier) {
 	history, store, executor, notifier, _ := newScriptedHistory(t, nil, nil)
 	return history, store, executor, notifier
@@ -250,9 +257,9 @@ func newHistory(t *testing.T) (*History, *fixture, *fakeExecutor, *fakeNotifier)
 func newScriptedHistory(
 	t *testing.T,
 	screen Screener,
-	mask Masker,
+	secrets SecretMasker,
 ) (*History, *fixture, *fakeExecutor, *fakeNotifier, *undoJar) {
-	return newScopedHistory(t, domain.WorkspaceScope(domain.WorkspacePersonalID), screen, mask)
+	return newScopedHistory(t, domain.WorkspaceScope(domain.WorkspacePersonalID), screen, secrets)
 }
 
 // newScopedHistory is newScriptedHistory with the workspace the scope answers with named by the
@@ -261,7 +268,7 @@ func newScopedHistory(
 	t *testing.T,
 	scope domain.Scope,
 	screen Screener,
-	mask Masker,
+	secrets SecretMasker,
 ) (*History, *fixture, *fakeExecutor, *fakeNotifier, *undoJar) {
 	store := &fixture{t: t, store: dbtest.New(t)}
 	micros := func(us int64) *int64 { return &us }
@@ -275,7 +282,7 @@ func newScopedHistory(
 		return domain.RetainWeek, nil
 	})
 	return NewHistory(HistoryDeps{Store: store.store, Scope: scope, Jar: jar, Executor: executor, Notifier: notifier,
-			Retention: retention, Source: &fakeSource{}, Screen: screen, Mask: mask, IDs: platform.NewIDGen(),
+			Retention: retention, Source: &fakeSource{}, Screen: screen, Secrets: secrets, IDs: platform.NewIDGen(),
 			Build: platform.BuildInfo{Name: "Schemo", Version: "test"}}), store,
 		executor, notifier, jar
 }
@@ -342,7 +349,7 @@ func TestSendRecordsWhatTheEngineAdded(t *testing.T) {
 	in.Headers = nil
 	in.MaskedHeaders = nil
 	in.Digest = &domain.DigestCredentials{Username: "user", Password: "pass"}
-	if _, err := history.Send(context.Background(), in); err != nil {
+	if _, err := sendNow(context.Background(), history, in); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	// The answer is what says the attempt is over; the engine has been asked by then.
@@ -374,7 +381,7 @@ func TestSendRecordsWhatTheAnswerDidToTheJar(t *testing.T) {
 		{Name: "session", Value: "abc", State: domain.CookieAdded},
 	}
 
-	if _, err := history.Send(context.Background(), input()); err != nil {
+	if _, err := sendNow(context.Background(), history, input()); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	finished := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
@@ -396,7 +403,7 @@ func TestUndoAsksTheJarWithWhatTheRecordKept(t *testing.T) {
 		{Name: "session", Value: "abc", State: domain.CookieAdded},
 	}
 
-	if _, err := history.Send(context.Background(), input()); err != nil {
+	if _, err := sendNow(context.Background(), history, input()); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	finished := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
@@ -428,7 +435,7 @@ func TestUndoKeepsWhatWasNeverSaved(t *testing.T) {
 		{Name: "blocked", Value: "x", State: domain.CookieNotSaved},
 	}
 
-	if _, err := history.Send(context.Background(), input()); err != nil {
+	if _, err := sendNow(context.Background(), history, input()); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	finished := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
@@ -449,7 +456,7 @@ func TestASendRemembersTheRequestItCameFrom(t *testing.T) {
 
 	in := input()
 	in.Node = "r-1"
-	if _, err := history.Send(context.Background(), in); err != nil {
+	if _, err := sendNow(context.Background(), history, in); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	finished := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
@@ -461,7 +468,7 @@ func TestASendRemembersTheRequestItCameFrom(t *testing.T) {
 	// a draft is not a request of any collection.
 	line := input()
 	line.Node = "tab:line"
-	if _, err := history.Send(context.Background(), line); err != nil {
+	if _, err := sendNow(context.Background(), history, line); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	fromLine := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
@@ -474,7 +481,7 @@ func TestASendRemembersTheRequestItCameFrom(t *testing.T) {
 func TestSendRecordsTheMaskedRequest(t *testing.T) {
 	history, store, executor, notifier := newHistory(t)
 
-	id, err := history.Send(context.Background(), input())
+	id, err := sendNow(context.Background(), history, input())
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}
@@ -532,7 +539,8 @@ func TestTheScriptsRunAroundTheAttempt(t *testing.T) {
 
 	in := input()
 	in.Node, in.Run = "r-1", "run-1"
-	id, err := history.Send(context.Background(), in)
+	in.remask = mask.remask
+	id, err := sendNow(context.Background(), history, in)
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}
@@ -569,6 +577,31 @@ func TestTheScriptsRunAroundTheAttempt(t *testing.T) {
 	}
 }
 
+// A rewritten request whose mask cannot be made again is written down with the preparation's mask:
+// the unmasked copy would put a secret in clear.
+func TestARewrittenRequestThatCannotBeMaskedKeepsThePreparedMask(t *testing.T) {
+	screen := &fakeScreen{change: func(pass *domain.ScriptPass) {
+		pass.Request.URL += "&sign=s3cret"
+	}}
+	mask := &historyMask{fail: errors.New("no values")}
+	history, _, _, notifier, _ := newScriptedHistory(t, screen, mask)
+
+	in := input()
+	in.Node = "r-1"
+	in.remask = mask.remask
+	if _, err := sendNow(context.Background(), history, in); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	finished, _ := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
+
+	if mask.asked != 1 {
+		t.Errorf("the mask was asked %d times, want once", mask.asked)
+	}
+	if finished.Record.URL != in.MaskedURL {
+		t.Errorf("recorded url = %q, want the preparation's mask %q", finished.Record.URL, in.MaskedURL)
+	}
+}
+
 // The reports of a request hang off its record, so the record has to be there when they are
 // written: the pre-request scripts run before anything is stored — there is nothing to store yet —
 // and the post-response ones after it. Writing a report first leaves it belonging to nothing, which
@@ -580,7 +613,7 @@ func TestTheReportsBelongToARecordThatExists(t *testing.T) {
 
 	in := input()
 	in.Node = "r-1"
-	if _, err := history.Send(context.Background(), in); err != nil {
+	if _, err := sendNow(context.Background(), history, in); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	notifier.waitFor(t, TopicRequestFinished)
@@ -602,7 +635,7 @@ func TestARecordIsOfferedOnceItsScriptsHaveReported(t *testing.T) {
 
 	in := input()
 	in.Node = "r-1"
-	id, err := history.Send(context.Background(), in)
+	id, err := sendNow(context.Background(), history, in)
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}
@@ -621,7 +654,7 @@ func TestARequestWithNoScriptsIsOfferedOnce(t *testing.T) {
 
 	in := input()
 	in.Node = "r-1"
-	if _, err := history.Send(context.Background(), in); err != nil {
+	if _, err := sendNow(context.Background(), history, in); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	notifier.waitFor(t, TopicRequestFinished)
@@ -655,7 +688,7 @@ func TestAnUnchangedRequestIsNotMaskedAgain(t *testing.T) {
 
 	in := input()
 	in.Node = "r-1"
-	if _, err := history.Send(context.Background(), in); err != nil {
+	if _, err := sendNow(context.Background(), history, in); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	finished, _ := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
@@ -670,7 +703,7 @@ func TestASkippedRequestNeverGoesOut(t *testing.T) {
 
 	in := input()
 	in.Node = "r-1"
-	id, err := history.Send(context.Background(), in)
+	id, err := sendNow(context.Background(), history, in)
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}
@@ -698,7 +731,7 @@ func TestAScriptThatCannotRunFailsTheAttempt(t *testing.T) {
 
 	in := input()
 	in.Node = "r-1"
-	id, err := history.Send(context.Background(), in)
+	id, err := sendNow(context.Background(), history, in)
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}
@@ -716,7 +749,7 @@ func TestSendReportsAStoreFailure(t *testing.T) {
 	history, store, _, notifier := newHistory(t)
 	store.broken()
 
-	if _, err := history.Send(context.Background(), input()); err != nil {
+	if _, err := sendNow(context.Background(), history, input()); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 
@@ -737,7 +770,7 @@ func TestCancelStopsAnAttemptBeforeItReachesTheEngine(t *testing.T) {
 		<-resume
 	}}
 	history, store, executor, notifier, _ := newScriptedHistory(t, screen, nil)
-	id, err := history.Send(t.Context(), input())
+	id, err := sendNow(t.Context(), history, input())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -763,7 +796,7 @@ func TestStoppedAttemptIsNotRecorded(t *testing.T) {
 	history, store, executor, notifier := newHistory(t)
 	executor.stopEarly = true
 
-	id, err := history.Send(context.Background(), input())
+	id, err := sendNow(context.Background(), history, input())
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}
@@ -896,7 +929,7 @@ func TestListGetAndBody(t *testing.T) {
 	history, _, _, notifier := newHistory(t)
 	ctx := context.Background()
 
-	if _, err := history.Send(ctx, input()); err != nil {
+	if _, err := sendNow(ctx, history, input()); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	// Send is asynchronous; the record is readable once the send has finished.
@@ -1071,7 +1104,7 @@ func TestThePreparedBodyIsWhatGoesOut(t *testing.T) {
 		in := input()
 		in.Body, in.BodyKind = want.body, want.kind
 
-		if _, err := history.Send(context.Background(), in); err != nil {
+		if _, err := sendNow(context.Background(), history, in); err != nil {
 			t.Fatalf("Send: %v", err)
 		}
 		notifier.waitFor(t, TopicRequestFinished)
@@ -1095,6 +1128,7 @@ func TestAFormBodyIsNotMaskedAgainWhenNothingChanged(t *testing.T) {
 	mask := &historyMask{}
 	history, _, executor, notifier, _ := newScriptedHistory(t, screen, mask)
 	in := input()
+	in.remask = mask.remask
 	in.BodyKind = domain.BodyForm
 	in.Body = `--BOUNDARY
 Content-Disposition: form-data; name="token"
@@ -1107,7 +1141,7 @@ Content-Disposition: form-data; name="token"
 ••••
 --BOUNDARY--`
 
-	history.Send(context.Background(), in)
+	sendNow(context.Background(), history, in)
 	notifier.waitFor(t, TopicRequestFinished)
 
 	if len(executor.got) != 1 {
@@ -1365,7 +1399,7 @@ func TestASendCarriesTheAgentThatAskedForIt(t *testing.T) {
 
 	in := input()
 	in.Agent = "Claude Desktop"
-	if _, err := history.Send(context.Background(), in); err != nil {
+	if _, err := sendNow(context.Background(), history, in); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	finished := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
@@ -1377,7 +1411,7 @@ func TestASendCarriesTheAgentThatAskedForIt(t *testing.T) {
 	}
 
 	own := input()
-	if _, err := history.Send(context.Background(), own); err != nil {
+	if _, err := sendNow(context.Background(), history, own); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	mine := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)

@@ -215,11 +215,7 @@ func connectRequest(target probeTarget, address string) *http.Request {
 }
 
 func probeSOCKS(ctx context.Context, target probeTarget, address string, start time.Time) domain.ProxyProbe {
-	through, err := socksThrough(target.address, target.user, target.password)
-	if err != nil {
-		return domain.ProxyProbe{Millis: elapsed(start), Error: err.Error()}
-	}
-	conn, err := through(ctx, "tcp", address)
+	conn, err := socksThrough(target.address, target.user, target.password)(ctx, "tcp", address)
 	if err != nil {
 		return domain.ProxyProbe{
 			Millis:    elapsed(start),

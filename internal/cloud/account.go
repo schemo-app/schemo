@@ -2,10 +2,10 @@ package cloud
 
 import (
 	"context"
-	"errors"
 	"log"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -28,8 +28,8 @@ type Account struct {
 	notifier    domain.Notifier
 	now         func() time.Time
 
-	mu sync.Mutex
-	// session serializes credential commits and logout; network calls run outside it.
+	// session guards the fields below and serializes credential commits and logout; network calls
+	// run outside it.
 	session       sync.Mutex
 	flows         sync.WaitGroup
 	closed        bool
@@ -38,10 +38,9 @@ type Account struct {
 	refreshToken  string
 	sessionOnly   bool
 	refresh       singleflight.Group
-	// access is an in-memory short-lived access token.
-	access    string
-	accessKey string
-	expiresAt time.Time
+	// access is read without the lock, so a call never waits behind keyring or store work; it is
+	// written only with the lock held.
+	access atomic.Pointer[accessToken]
 	// waiting indicates an ongoing sign-in request.
 	waiting   bool
 	challenge domain.Challenge
@@ -74,14 +73,10 @@ func (s *Account) Status(ctx context.Context) (AccountStatus, error) {
 }
 
 func (s *Account) readStatus(ctx context.Context) (AccountStatus, error) {
-	stored, err := s.store.Account(ctx)
-	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+	stored, err := s.Me(ctx)
+	if err != nil {
 		return AccountStatus{}, err
 	}
-
-	s.mu.Lock()
-	waiting, challenge := s.waiting, s.challenge
-	s.mu.Unlock()
 
 	signedIn := stored.SignedIn()
 	if signedIn && !s.closed {
@@ -95,8 +90,8 @@ func (s *Account) readStatus(ctx context.Context) (AccountStatus, error) {
 		SessionOnly:  s.sessionOnly,
 		Account:      stored,
 		Address:      serverAddressOrDefault(stored.Server),
-		Waiting:      waiting,
-		Challenge:    challenge,
+		Waiting:      s.waiting,
+		Challenge:    s.challenge,
 		Reachability: s.reach.now(),
 	}, nil
 }
@@ -130,8 +125,8 @@ func (s *Account) Check(ctx context.Context) (AccountStatus, error) {
 // SetServer updates the target server address for future sign-in attempts.
 func (s *Account) SetServer(ctx context.Context, address string) (AccountStatus, error) {
 	s.session.Lock()
-	stored, err := s.store.Account(ctx)
-	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+	stored, err := s.Me(ctx)
+	if err != nil {
 		s.session.Unlock()
 		return AccountStatus{}, err
 	}
@@ -199,9 +194,7 @@ func (s *Account) saveSignedInAccount(ctx context.Context, stored domain.Account
 		return err
 	}
 	s.storeRefreshToken(stored, tokens.Refresh)
-	s.mu.Lock()
-	s.access, s.expiresAt, s.accessKey = tokens.Access, tokens.ExpiresAt, sessionKey(stored)
-	s.mu.Unlock()
+	s.keepAccess(stored, tokens)
 	return nil
 }
 
@@ -243,12 +236,9 @@ func (s *Account) cancelPendingSignIn() {
 
 func (s *Account) cancelPendingSignInLocked() {
 	s.revision++
-	s.mu.Lock()
 	cancel := s.cancel
 	s.cancel = nil
 	s.waiting, s.challenge = false, domain.Challenge{}
-	s.mu.Unlock()
-
 	if cancel != nil {
 		cancel()
 	}

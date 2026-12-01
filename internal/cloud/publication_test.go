@@ -295,7 +295,7 @@ func production() domain.EnvState {
 	}
 }
 
-func newPublications(store *fixture, server PublicationServer, session publicationSession) *Publications {
+func newPublications(store *fixture, server PublicationServer, session domain.Principal) *Publications {
 	publications := NewPublications(store.db, fakeCollections{tree: published()}, fakeEnvironments{state: production()},
 		server, session, nil)
 	publications.now = func() time.Time { return time.UnixMilli(1_700_000_000_000) }
@@ -792,7 +792,7 @@ func TestThePopoverOpensOnWhatAPublishWouldRecord(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Preview: %v", err)
 	}
-	snapshot, _, err := publications.Build(ctx, "space-1", "collection-1", "env-1", "")
+	snapshot, _, err := publications.build(ctx, "space-1", "collection-1", []string{"env-1"}, "", nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -817,7 +817,7 @@ func TestARequestTooLongToNameIsRefused(t *testing.T) {
 	publications := newPublications(newStore(t), &fakePublicationServer{}, publicationCaller{})
 	publications.collections = fakeCollections{tree: tree}
 
-	_, _, err := publications.Build(context.Background(), "space-1", "collection-1", "env-1", "en")
+	_, _, err := publications.build(context.Background(), "space-1", "collection-1", []string{"env-1"}, "en", nil)
 
 	if domain.CodeOf(err) != domain.CodeNameTooLong {
 		t.Fatalf("err = %v, want the name refused", err)
@@ -833,7 +833,7 @@ func TestACollectionNameTooLongForATitleIsRefused(t *testing.T) {
 	publications := newPublications(newStore(t), &fakePublicationServer{}, publicationCaller{})
 	publications.collections = fakeCollections{tree: tree}
 
-	_, _, err := publications.Build(context.Background(), "space-1", "collection-1", "env-1", "en")
+	_, _, err := publications.build(context.Background(), "space-1", "collection-1", []string{"env-1"}, "en", nil)
 
 	if domain.CodeOf(err) != domain.CodeNameTooLong {
 		t.Fatalf("err = %v, want the title refused", err)
@@ -851,7 +851,7 @@ func TestAMaskedNameIsHeldToWhatTheDocumentCarries(t *testing.T) {
 	publications := newPublications(newStore(t), &fakePublicationServer{}, publicationCaller{})
 	publications.collections = fakeCollections{tree: tree}
 
-	_, _, err := publications.Build(context.Background(), "space-1", "collection-1", "env-1", "en")
+	_, _, err := publications.build(context.Background(), "space-1", "collection-1", []string{"env-1"}, "en", nil)
 
 	if domain.CodeOf(err) != domain.CodeNameTooLong {
 		t.Fatalf("err = %v, want the name refused as it would be drawn", err)
@@ -866,7 +866,7 @@ func TestALongDescriptionIsCutAndNoted(t *testing.T) {
 	publications := newPublications(newStore(t), &fakePublicationServer{}, publicationCaller{})
 	publications.collections = fakeCollections{tree: tree}
 
-	snapshot, report, err := publications.Build(context.Background(), "space-1", "collection-1", "env-1", "en")
+	snapshot, report, err := publications.build(context.Background(), "space-1", "collection-1", []string{"env-1"}, "en", nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -911,7 +911,7 @@ func TestRestorationKeepsTheEditorTreeAndUpdatesOnlyThePublishedBaseline(t *test
 	u := newPublications(store, server, publicationCaller{})
 	u.collections = fakeCollections{tree: catalogue()}
 	put(t, u, "collection-1")
-	snapshot, _, err := u.Build(t.Context(), "space-1", "collection-1", "env-1", "en")
+	snapshot, _, err := u.build(t.Context(), "space-1", "collection-1", []string{"env-1"}, "en", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -962,7 +962,7 @@ func TestPublicationOptionsFilterTheDocumentAndPersistAfterRefresh(t *testing.T)
 	if preview.Options != options {
 		t.Fatalf("options = %+v, want %+v", preview.Options, options)
 	}
-	snapshot, _, err := publications.Build(context.Background(), "space-1", "collection-1", "env-1", "en")
+	snapshot, _, err := publications.build(context.Background(), "space-1", "collection-1", []string{"env-1"}, "en", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1093,7 +1093,7 @@ func TestDescriptionsTrackCollectionsAndNestedFolders(t *testing.T) {
 		})
 	}
 
-	snapshot, _, err := publications.Build(context.Background(), "space-1", tree.ID, "env-1", "en")
+	snapshot, _, err := publications.build(context.Background(), "space-1", tree.ID, []string{"env-1"}, "en", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1150,7 +1150,7 @@ func TestImportKeepsAnEquallyNamedChildFolder(t *testing.T) {
 	tree.Children[0].Name = tree.Name
 	tree.Children[0].Description = "Child folder documentation."
 	publications.collections = fakeCollections{tree: tree}
-	snapshot, _, err := publications.Build(context.Background(), "space-1", tree.ID, "env-1", "en")
+	snapshot, _, err := publications.build(context.Background(), "space-1", tree.ID, []string{"env-1"}, "en", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

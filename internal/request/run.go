@@ -252,7 +252,6 @@ func (s *Runs) sendOne(ctx context.Context, req runRequest) (domain.Record, erro
 		return domain.Record{}, err
 	}
 	prepared.Node, prepared.Run, prepared.Agent = req.NodeID, req.Run, req.Agent
-	prepared.Levels = levels
 	return s.history.SendAndWait(ctx, req.Workspace, prepared)
 }
 

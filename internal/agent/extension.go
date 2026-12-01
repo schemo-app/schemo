@@ -11,19 +11,19 @@ import (
 	"net"
 	"os"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"schemo/internal/platform"
 )
 
-// maxFrame defines the maximum allowed payload size (32 MB) for incoming and outgoing socket frames.
+// maxFrame bounds one socket frame, so a broken peer cannot make the app allocate without limit.
 const maxFrame = 32 << 20
 
 type client struct {
 	conn net.Conn
 	mu   sync.Mutex
-	// heard tracks whether the peer has sent a valid operational frame (popup probes connect and disconnect without sending messages).
+	// heard: the extension popup probes the socket by connecting and leaving without a frame, and
+	// such a probe is not a connected browser.
 	heard bool
 }
 
@@ -33,19 +33,17 @@ func (c *client) write(payload []byte) error {
 	return writeFrame(c.conn, payload)
 }
 
-// Extension manages Unix domain socket connections for browser extension integration.
+// Extension is the socket the browser extension talks to through the native messaging relay.
 type Extension struct {
-	ingest Ingest
-	dir    platform.DataDir
-	build  platform.BuildInfo
+	capture Capture
+	dir     platform.DataDir
+	build   platform.BuildInfo
 
 	mu       sync.Mutex
 	clients  map[*client]struct{}
 	listener net.Listener
-	// state is the extension's last report, kept for windows that open while it is connected.
-	state CaptureState
-
-	listening atomic.Bool
+	closed   bool
+	state    CaptureState
 }
 
 // ExtensionStatus is whether a browser is connected and its last report; an ended connection reports nothing.
@@ -54,20 +52,11 @@ type ExtensionStatus struct {
 	State     CaptureState `json:"state"`
 }
 
-// NewExtension initializes and returns a new extension Unix socket server instance.
-func NewExtension(ingest Ingest, dir platform.DataDir, build platform.BuildInfo) *Extension {
-	if ingest == nil {
-		ingest = nopIngest{}
-	}
-	return &Extension{ingest: ingest, dir: dir, build: build, clients: make(map[*client]struct{})}
+func NewExtension(capture Capture, dir platform.DataDir, build platform.BuildInfo) *Extension {
+	return &Extension{capture: capture, dir: dir, build: build, clients: make(map[*client]struct{})}
 }
 
-// Listening returns true if the server is currently accepting connections on its socket.
-func (s *Extension) Listening() bool {
-	return s.listening.Load()
-}
-
-// Start binds to the Unix socket path without blocking, clearing stale sockets or returning an error if another instance is active.
+// Start refuses a socket another running copy still answers on, and clears one left by a crash.
 //
 //wails:ignore
 func (s *Extension) Start() error {
@@ -88,16 +77,19 @@ func (s *Extension) Start() error {
 	if err != nil {
 		return fmt.Errorf("listening on %s: %w", path, err)
 	}
-	// Said rather than returned: the folder is 0700, so this is the second lock on a socket that
-	// carries what the browser sent, and a filesystem without a mode must not cost the extension.
 	if err := os.Chmod(path, 0o600); err != nil {
 		log.Printf("[extension] %s could not be made private: %v", path, err)
 	}
 
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		_ = listener.Close()
+		_ = os.Remove(path)
+		return errors.New("the app stopped before the bridge was up")
+	}
 	s.listener = listener
 	s.mu.Unlock()
-	s.listening.Store(true)
 	log.Printf("[extension] listening on %s", path)
 
 	go s.accept(listener)
@@ -117,13 +109,12 @@ func (s *Extension) accept(listener net.Listener) {
 	}
 }
 
-// Shutdown gracefully closes all active client connections, stops the socket listener, and removes the socket file.
+// Shutdown closes the connections and removes the socket file, so the next start finds no stale one.
 //
 //wails:ignore
 func (s *Extension) Shutdown(context.Context) error {
-	s.listening.Store(false)
-
 	s.mu.Lock()
+	s.closed = true
 	listener := s.listener
 	s.listener = nil
 	for c := range s.clients {
@@ -140,7 +131,7 @@ func (s *Extension) Shutdown(context.Context) error {
 	return err
 }
 
-// Broadcast writes a payload to all connected clients concurrently outside the mutex lock to prevent stalled peers from blocking others.
+// Broadcast writes outside the lock, so a stalled peer cannot block the others.
 //
 //wails:ignore
 func (s *Extension) Broadcast(payload []byte) {
@@ -180,14 +171,12 @@ func (s *Extension) serve(conn net.Conn) {
 		}
 		heard := c.heard
 		if heard && remaining == 0 {
-			// The browser that described this is gone, and a window that opens now must not be told
-			// about the tabs it used to have.
 			s.state = CaptureState{}
 		}
 		s.mu.Unlock()
 
 		if heard && remaining == 0 {
-			s.ingest.ClientGone()
+			s.capture.ClientGone()
 		}
 	}()
 
@@ -224,7 +213,7 @@ func (s *Extension) Status() ExtensionStatus {
 	return ExtensionStatus{}
 }
 
-// dispatch routes incoming frame messages based on their envelope type and notifies the ingest handler.
+// dispatch reports whether the frame was one the extension sends; only those mark a peer as heard.
 func (s *Extension) dispatch(msg []byte) bool {
 	var envelope struct {
 		Type string `json:"type"`
@@ -239,27 +228,26 @@ func (s *Extension) dispatch(msg []byte) bool {
 		if json.Unmarshal(msg, &req) != nil {
 			return false
 		}
-		s.ingest.Captured(req)
+		s.capture.Captured(req)
 	case "state":
 		var st CaptureState
 		if json.Unmarshal(msg, &st) != nil {
 			return false
 		}
 		s.remember(st)
-		s.ingest.StateChanged(st)
+		s.capture.StateChanged(st)
 	case "focus":
 		var fr FocusRequest
 		if json.Unmarshal(msg, &fr) != nil {
 			return false
 		}
-		s.ingest.FocusRequested(fr)
+		s.capture.FocusRequested(fr)
 	case "filters":
 		var ff FiltersFrame
 		if json.Unmarshal(msg, &ff) != nil {
 			return false
 		}
-		s.ingest.FiltersChanged(ff.Filters)
-		// Other connected browsers apply the same rules.
+		s.capture.FiltersChanged(ff.Filters)
 		s.Broadcast(msg)
 	default:
 		return false
@@ -267,7 +255,7 @@ func (s *Extension) dispatch(msg []byte) bool {
 	return true
 }
 
-// readFrame reads a native messaging format frame consisting of a 4-byte little-endian length header followed by the JSON payload.
+// readFrame reads the native messaging format: a 4-byte little-endian length, then the JSON.
 func readFrame(r io.Reader) ([]byte, error) {
 	var size uint32
 	if err := binary.Read(r, binary.LittleEndian, &size); err != nil {

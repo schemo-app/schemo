@@ -849,7 +849,7 @@ func TestImportTakesAWholeCollection(t *testing.T) {
 	collections, store := newCollections(t)
 	ctx := context.Background()
 
-	tree, err := collections.Import(ctx, []domain.Collection{{
+	tree, err := importedTree(collections.ImportCollections(ctx, []domain.Collection{{
 		Name: "  Imported  ",
 		Items: []domain.CollectionNode{
 			{Name: "Outside", Position: 1, Method: "GET", URL: "https://api.example.com/out?page=2",
@@ -864,7 +864,7 @@ func TestImportTakesAWholeCollection(t *testing.T) {
 				},
 			},
 		},
-	}}, "")
+	}}, ""))
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -926,7 +926,7 @@ func TestImportLandsInTheNamedCollection(t *testing.T) {
 	}
 	parent := only(t, tree).ID
 
-	if _, err = collections.Import(ctx, []domain.Collection{{Name: "From file"}}, parent); err != nil {
+	if _, err = importedTree(collections.ImportCollections(ctx, []domain.Collection{{Name: "From file"}}, parent)); err != nil {
 		t.Fatalf("Import: %v", err)
 	}
 
@@ -944,7 +944,7 @@ func TestImportLandsInTheNamedCollection(t *testing.T) {
 
 	// An import aimed at a collection that is not there is refused; no level is made up for it.
 	nowhere := []domain.Collection{{Name: "From file"}}
-	if _, err = collections.Import(ctx, nowhere, "not-found"); !errors.Is(err, domain.ErrNotFound) {
+	if _, err = importedTree(collections.ImportCollections(ctx, nowhere, "not-found")); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("import into nothing = %v, want ErrNotFound", err)
 	}
 }
@@ -955,7 +955,7 @@ func TestImportKeepsTheVariablesOfEveryLevel(t *testing.T) {
 	collections, _ := newCollections(t)
 	ctx := context.Background()
 
-	tree, err := collections.Import(ctx, []domain.Collection{{
+	tree, err := importedTree(collections.ImportCollections(ctx, []domain.Collection{{
 		Name: "Imported",
 		Variables: []domain.Variable{
 			{Name: "baseUrl", Value: "https://api.example.com", Kind: domain.VariableText, Enabled: true},
@@ -966,7 +966,7 @@ func TestImportKeepsTheVariablesOfEveryLevel(t *testing.T) {
 				{Name: "version", Value: "v2", Kind: domain.VariableText, Enabled: true},
 			},
 		}},
-	}}, "")
+	}}, ""))
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -999,7 +999,7 @@ func TestFullReadsTheVariablesWhole(t *testing.T) {
 	saveVariables(t, collections, collectionID, variable("baseUrl", "https://api.example.com"))
 	saveVariables(t, collections, nestedID, variable("version", "v2"))
 
-	full, err := collections.Full(ctx, collectionID)
+	full, _, err := collections.Full(ctx, collectionID)
 	if err != nil {
 		t.Fatalf("Full: %v", err)
 	}
@@ -1035,7 +1035,7 @@ func TestFullReadsTheRequestsWhole(t *testing.T) {
 	}
 	requestID := only(t, tree).Items[0].ID
 
-	full, err := collections.Full(ctx, collectionID)
+	full, _, err := collections.Full(ctx, collectionID)
 	if err != nil {
 		t.Fatalf("Full: %v", err)
 	}
@@ -1046,13 +1046,16 @@ func TestFullReadsTheRequestsWhole(t *testing.T) {
 		t.Errorf("request = %+v, want it read whole", full.Items[0])
 	}
 
-	single, err := collections.Full(ctx, requestID)
+	single, root, err := collections.Full(ctx, requestID)
 	if err != nil {
 		t.Fatalf("Full: %v", err)
 	}
 	if single.Name != "Request" || len(single.Items) != 1 ||
 		single.Items[0].URL != "https://api.example.com/users" {
 		t.Errorf("single = %+v, want a collection of the one request", single)
+	}
+	if root != collectionID {
+		t.Errorf("root = %q, want the collection the request sits in", root)
 	}
 }
 
@@ -1072,7 +1075,7 @@ func TestFullReadsNestedCollectionsWhole(t *testing.T) {
 		t.Fatalf("CreateNode: %v", err)
 	}
 
-	full, err := collections.Full(ctx, collectionID)
+	full, _, err := collections.Full(ctx, collectionID)
 	if err != nil {
 		t.Fatalf("Full: %v", err)
 	}

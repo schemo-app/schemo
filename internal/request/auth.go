@@ -19,11 +19,9 @@ type Authorizer struct {
 	// client is what the app sends every request with, so the token endpoint gets the same proxy and
 	// the same timeout as anything else.
 	client *http.Client
-	// browser is where the two grants that need a person are sent. Nil where there is nothing to open.
+	// browser is where the two grants that need a person are sent. Nil where there is nothing to
+	// open: those grants then refuse instead of hanging.
 	browser Browser
-	// exchange is browser as the scheme table asks for it, and nil where browser is nil: the two
-	// grants that need one then refuse instead of hanging.
-	exchange codeExchange
 
 	mu     sync.Mutex
 	tokens map[string]issued
@@ -46,11 +44,7 @@ const expiryDelta = 10 * time.Second
 // NewAuthorizer builds the materializer. A nil browser leaves the two grants that need one unable to run —
 // the honest answer where there is nothing to open.
 func NewAuthorizer(client *http.Client, browser Browser) *Authorizer {
-	m := &Authorizer{client: client, browser: browser, tokens: map[string]issued{}}
-	if browser != nil {
-		m.exchange = m.signIn
-	}
-	return m
+	return &Authorizer{client: client, browser: browser, tokens: map[string]issued{}}
 }
 
 // SetPages is the window handing over the words a sign-in puts in the browser: the catalogue is the
@@ -64,15 +58,6 @@ func (m *Authorizer) SetPages(pages domain.SignInPages) {
 	m.pages = pages
 }
 
-// signIn is the exchange the two browser grants go through. It is a method because the words arrive
-// later, as the window mounts, so a sign-in uses the language in force when it starts.
-func (m *Authorizer) signIn(ctx context.Context, auth domain.Auth) (string, time.Time, error) {
-	m.mu.Lock()
-	pages := m.pages
-	m.mu.Unlock()
-	return signIn(ctx, m.browser, auth, pages)
-}
-
 // Materialize answers with what the scheme puts on the request. A scheme that is not in the table —
 // "None", "Inherit" — puts nothing there, the same answer an unfilled field gets.
 func (m *Authorizer) Materialize(
@@ -80,21 +65,20 @@ func (m *Authorizer) Materialize(
 	auth domain.Auth,
 	req domain.AuthRequest,
 ) (domain.AuthOutput, error) {
-	entry, ok := schemes[auth.Type]
-	if !ok {
-		return domain.AuthOutput{}, nil
+	if auth.Type == domain.AuthOAuth2 {
+		token, err := m.obtain(ctx, auth)
+		if err != nil {
+			return domain.AuthOutput{}, err
+		}
+		if token == "" {
+			return domain.AuthOutput{}, nil
+		}
+		return carry(auth, token), nil
 	}
-	if entry.fetch == nil {
-		return entry.put(auth, req)
+	if put, ok := schemes[auth.Type]; ok {
+		return put(auth, req)
 	}
-	token, err := m.obtain(ctx, auth, entry)
-	if err != nil {
-		return domain.AuthOutput{}, err
-	}
-	if token == "" {
-		return domain.AuthOutput{}, nil
-	}
-	return carry(auth, token), nil
+	return domain.AuthOutput{}, nil
 }
 
 // Project answers without asking anybody for anything: a window drawing rows while a person types
@@ -103,15 +87,14 @@ func (m *Authorizer) Project(
 	auth domain.Auth,
 	req domain.AuthRequest,
 ) (domain.AuthOutput, error) {
-	entry, ok := schemes[auth.Type]
-	if !ok {
+	if auth.Type == domain.AuthOAuth2 {
+		if token, held := m.held(auth); held {
+			return carry(auth, token), nil
+		}
 		return domain.AuthOutput{}, nil
 	}
-	if entry.fetch == nil {
-		return entry.put(auth, req)
-	}
-	if token, held := m.held(auth); held {
-		return carry(auth, token), nil
+	if put, ok := schemes[auth.Type]; ok {
+		return put(auth, req)
 	}
 	return domain.AuthOutput{}, nil
 }
@@ -119,12 +102,11 @@ func (m *Authorizer) Project(
 // Obtain asks for the token a scheme carries. The window asked for this in so many words, so what
 // went wrong is reported rather than swallowed: it is the answer the user is waiting for.
 func (m *Authorizer) Obtain(ctx context.Context, auth domain.Auth) error {
-	entry, ok := schemes[auth.Type]
-	if !ok || entry.fetch == nil {
+	if auth.Type != domain.AuthOAuth2 {
 		return nil
 	}
 	m.Forget(auth)
-	_, err := m.obtain(ctx, auth, entry)
+	_, err := m.obtain(ctx, auth)
 	return err
 }
 
@@ -152,14 +134,13 @@ func (m *Authorizer) Held(auth domain.Auth) domain.AuthToken {
 	return token
 }
 
-func (m *Authorizer) obtain(ctx context.Context, auth domain.Auth, entry scheme) (string, error) {
+func (m *Authorizer) obtain(ctx context.Context, auth domain.Auth) (string, error) {
 	if token, held := m.held(auth); held {
 		return token, nil
 	}
 	// The library reads its HTTP client out of the context, so no call site has to thread one through
 	// everything that touches a token.
-	value, expires, err := entry.fetch(context.WithValue(ctx, oauth2.HTTPClient, m.client), auth,
-		m.exchange)
+	value, expires, err := m.oauthToken(context.WithValue(ctx, oauth2.HTTPClient, m.client), auth)
 	if err != nil {
 		return "", err
 	}
@@ -205,27 +186,19 @@ func tokenKey(auth domain.Auth) string {
 	return string(encoded)
 }
 
-// scheme is what a scheme does to a request: it puts a credential on it, or fetches one.
-type scheme struct {
-	put putter
-	// fetch is a scheme whose credential is asked for, and the only kind that remembers anything
-	// between calls.
-	fetch fetcher
-}
-
 // putter is what a scheme writes onto a request.
 type putter func(auth domain.Auth, req domain.AuthRequest) (domain.AuthOutput, error)
 
 // schemes is the other half of the registry in domain.AuthSchemes: a scheme is offered to the
-// window if it is in that table, and it does something if it is in this one.
-var schemes = map[domain.AuthType]scheme{
-	domain.AuthBearer: {put: bearer},
-	domain.AuthBasic:  {put: basic},
-	domain.AuthAPIKey: {put: apiKey},
-	domain.AuthJWT:    {put: jwtBearer},
-	domain.AuthOAuth2: {fetch: oauthToken},
-	domain.AuthDigest: {put: digestAuth},
-	domain.AuthAWS:    {put: awsSignature},
+// window if it is in that table, and it does something if it is in this one. OAuth 2.0 is the one
+// scheme that asks for its credential and remembers it, so the Authorizer handles it by name.
+var schemes = map[domain.AuthType]putter{
+	domain.AuthBearer: bearer,
+	domain.AuthBasic:  basic,
+	domain.AuthAPIKey: apiKey,
+	domain.AuthJWT:    jwtBearer,
+	domain.AuthDigest: digestAuth,
+	domain.AuthAWS:    awsSignature,
 }
 
 // encodingBase64 is the answer to a field that says the secret is not written out as it stands.

@@ -13,24 +13,6 @@ import (
 	"schemo/internal/domain"
 )
 
-type pageProtocol struct {
-	schemes       []string
-	defaultScheme string
-	expandBase    func(string) string
-}
-
-var pageProtocols = map[domain.Protocol]pageProtocol{
-	domain.ProtocolGRPC: {
-		schemes:       []string{"http", "https", "grpc", "grpcs"},
-		defaultScheme: "grpc",
-		expandBase:    func(base string) string { return base },
-	},
-	domain.ProtocolWebSocket: {
-		schemes:    []string{"ws", "wss"},
-		expandBase: webSocketBase,
-	},
-}
-
 func (p *page) writeEndpointProtocol(endpoint *snapshotv1.Endpoint, node domain.CollectionNode) {
 	if node.Protocol != "" {
 		endpoint.Protocol = new(snapshotv1.Protocol(node.Protocol))
@@ -117,34 +99,39 @@ func (p *page) path(address string, protocol domain.Protocol) (string, error) {
 			return "", domain.Refuse(domain.CodeURLControlChar, domain.ErrNotAllowed, nil)
 		}
 	}
-	config := pageProtocols[protocol]
-	if config.defaultScheme != "" && raw != "" && !strings.Contains(raw, "://") && !strings.HasPrefix(raw, "{{") {
-		raw = config.defaultScheme + "://" + raw
+	// gRPC and WebSocket addresses keep their base address written out, since a page reader cannot
+	// reach them through the page's HTTP base.
+	schemes, bare, keepBase := []string{"http", "https"}, "", false
+	switch protocol {
+	case domain.ProtocolGRPC:
+		schemes, bare, keepBase = []string{"http", "https", "grpc", "grpcs"}, "grpc", true
+	case domain.ProtocolWebSocket:
+		schemes, keepBase = []string{"ws", "wss"}, true
 	}
-	if scheme := schemeOf(raw); scheme != "" && !config.allows(scheme) {
+	if bare != "" && raw != "" && !strings.Contains(raw, "://") && !strings.HasPrefix(raw, "{{") {
+		raw = bare + "://" + raw
+	}
+	if scheme := schemeOf(raw); scheme != "" && !slices.Contains(schemes, scheme) {
 		return "", domain.Refuse(domain.CodeProtocolUnsupported, domain.ErrNotAllowed,
 			domain.Args{"scheme": scheme})
 	}
 
 	baseVariable := "{{" + domain.BaseURLVariable + "}}"
 	path := raw
-	if config.expandBase == nil {
+	if !keepBase {
 		path = strings.TrimPrefix(strings.TrimPrefix(path, baseVariable), p.base)
 	} else if suffix, usesBase := strings.CutPrefix(path, baseVariable); usesBase && p.base != "" && p.hidden[domain.BaseURLVariable] == "" {
-		path = config.expandBase(p.base) + suffix
+		base := p.base
+		if protocol == domain.ProtocolWebSocket {
+			base = webSocketBase(base)
+		}
+		path = base + suffix
 	}
 	if utf8.RuneCountInString(path) > maxTextRunes {
 		return "", domain.Refuse(domain.CodeURLTooLong, domain.ErrNotAllowed,
 			domain.Args{"max": strconv.Itoa(maxTextRunes)})
 	}
 	return maskText(path, p.hidden), nil
-}
-
-func (p pageProtocol) allows(scheme string) bool {
-	if len(p.schemes) == 0 {
-		return scheme == "http" || scheme == "https"
-	}
-	return slices.Contains(p.schemes, scheme)
 }
 
 func webSocketBase(base string) string {

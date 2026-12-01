@@ -57,8 +57,8 @@ func readCollection(data []byte, doc *domain.Document) (domain.Collection, error
 		Name:    file.Info.Name,
 		Scripts: scriptOf(file.Event),
 	}
-	vars := &values{seen: map[string]string{}}
-	vars.add(importedVariables(file.Variable, doc), doc)
+	vars := &domain.VariableSet{}
+	vars.Add(importedVariables(file.Variable, doc), doc)
 	if file.Info.Description != nil {
 		imported.Description = strings.TrimSpace(file.Info.Description.Value)
 	}
@@ -69,7 +69,7 @@ func readCollection(data []byte, doc *domain.Document) (domain.Collection, error
 		imported.Auth = authOf(*file.Auth)
 	}
 	readLevel(file.Item, &imported, vars, doc)
-	imported.Variables = domain.OrEmpty(vars.list)
+	imported.Variables = vars.List()
 	return imported, nil
 }
 
@@ -134,7 +134,7 @@ func scriptOf(events []event) *domain.Scripts {
 	}
 }
 
-func readLevel(items []item, into *domain.Collection, vars *values, doc *domain.Document) {
+func readLevel(items []item, into *domain.Collection, vars *domain.VariableSet, doc *domain.Document) {
 	into.Items = []domain.CollectionNode{}
 	into.Children = []domain.Collection{}
 
@@ -151,7 +151,7 @@ func readLevel(items []item, into *domain.Collection, vars *values, doc *domain.
 			Scripts:  scriptOf(entry.Event),
 		}
 		// Folders hold no variables here; theirs join the collection's.
-		vars.add(importedVariables(entry.Variable, doc), doc)
+		vars.Add(importedVariables(entry.Variable, doc), doc)
 		if entry.Description != nil {
 			nested.Description = strings.TrimSpace(entry.Description.Value)
 		}
@@ -307,24 +307,4 @@ func fieldValue(rows []field, key string) string {
 		}
 	}
 	return ""
-}
-
-// values gathers a collection's variables from its levels; a name keeps its first value.
-type values struct {
-	list []domain.Variable
-	seen map[string]string
-}
-
-func (v *values) add(vars []domain.Variable, doc *domain.Document) {
-	for _, one := range vars {
-		if held, ok := v.seen[one.Name]; ok {
-			if held != one.Value {
-				doc.LeftOut(domain.CodeSkippedVariableClash, 1)
-			}
-			continue
-		}
-		v.seen[one.Name] = one.Value
-		one.Position = len(v.list) + 1
-		v.list = append(v.list, one)
-	}
 }

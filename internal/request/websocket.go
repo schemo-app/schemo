@@ -55,7 +55,7 @@ func (e *Engine) webSocket(ctx context.Context, spec Spec, policy transportPolic
 	if handshake != nil {
 		response.Status, response.StatusText = handshake.StatusCode, handshake.Status
 		response.Headers = headerPairs(handshake.Header)
-		if spec.Jar != nil {
+		if spec.Jar != nil && policy.cfg.Requests.Cookies {
 			hops := hopJar{jar: spec.Jar, workspace: spec.Workspace, ctx: ctx}
 			hops.write(webSocketHTTPURL(raw), response.Headers)
 			response.CookieWrites = hops.writes
@@ -71,15 +71,15 @@ func (e *Engine) webSocket(ctx context.Context, spec Spec, policy transportPolic
 		return stopped(response, err)
 	}
 	defer conn.CloseNow()
-	conn.SetReadLimit(e.cfg.MaxBodyBytes)
+	conn.SetReadLimit(policy.cfg.MaxBodyBytes)
 
-	stream := e.liveStream(spec)
+	stream := e.liveStream(spec, policy.cfg.MaxBodyBytes)
 	stream.connect(response, func(call context.Context, message domain.SavedMessage, masked string) error {
 		kind, payload, err := webSocketPayload(message)
 		if err != nil {
 			return err
 		}
-		if int64(len(payload)) > e.cfg.MaxBodyBytes {
+		if int64(len(payload)) > policy.cfg.MaxBodyBytes {
 			return fmt.Errorf("WebSocket message exceeds the size limit")
 		}
 		writeCtx, cancel := context.WithTimeout(call, dialTimeout)

@@ -210,12 +210,6 @@ func (f *fakeMemberServer) Members(
 	}, nil
 }
 
-func (f *fakeMemberServer) SetMember(
-	context.Context, domain.Caller, string, string, string,
-) (domain.Member, error) {
-	return domain.Member{}, nil
-}
-
 func (f *fakeMemberServer) ChangeRole(
 	context.Context, domain.Caller, string, string, string,
 ) (domain.Member, error) {

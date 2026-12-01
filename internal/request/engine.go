@@ -19,11 +19,11 @@ import (
 	"schemo/internal/platform"
 )
 
+// netTransport holds the policy every request starts from. Apply swaps in a whole new one, so a
+// request in flight keeps the settings, the transports and the size limit it started with.
 type netTransport struct {
-	mu    sync.RWMutex
-	cfg   EngineConfig
-	plain *http.Transport
-	local *http.Transport
+	mu     sync.RWMutex
+	policy transportPolicy
 }
 
 type transportPolicy struct {
@@ -33,9 +33,21 @@ type transportPolicy struct {
 }
 
 func newNetTransport(cfg EngineConfig) *netTransport {
-	held := &netTransport{cfg: cfg}
-	held.rebuild()
-	return held
+	return &netTransport{policy: newPolicy(cfg)}
+}
+
+func newPolicy(cfg EngineConfig) transportPolicy {
+	policy := transportPolicy{cfg: cfg, plain: newTransport(cfg)}
+	if cfg.TrustLocalhost && !cfg.SkipTLSVerify {
+		relaxed := cfg
+		relaxed.SkipTLSVerify = true
+		policy.local = newTransport(relaxed)
+		// A waived certificate is for this machine only, so the dial is checked to land here; proxies
+		// are off for it.
+		policy.local.Proxy = nil
+		policy.local.DialContext = loopbackDial
+	}
+	return policy
 }
 
 func (t *netTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -58,47 +70,43 @@ func (p transportPolicy) forHost(host string) *http.Transport {
 	return p.plain
 }
 
+func (p transportPolicy) closeIdle() {
+	p.plain.CloseIdleConnections()
+	if p.local != nil {
+		p.local.CloseIdleConnections()
+	}
+}
+
 func (t *netTransport) snapshot() transportPolicy {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	return transportPolicy{cfg: t.cfg, plain: t.plain, local: t.local}
+	return t.policy
 }
 
 func (t *netTransport) settings() EngineConfig {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	return t.cfg
+	return t.snapshot().cfg
 }
 
 func (t *netTransport) apply(net domain.Network) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.cfg.Proxy = net.Proxy
-	t.cfg.Requests = net.Requests
-	t.cfg.SkipTLSVerify = !net.Certificates.Verify
-	t.cfg.TrustLocalhost = net.Certificates.TrustLocalhost
-	t.cfg.Roots = net.Certificates.Roots
-	t.rebuild()
+	cfg := t.policy.cfg
+	cfg.Proxy = net.Proxy
+	cfg.Requests = net.Requests
+	cfg.SkipTLSVerify = !net.Certificates.Verify
+	cfg.TrustLocalhost = net.Certificates.TrustLocalhost
+	cfg.Roots = net.Certificates.Roots
+	t.policy.closeIdle()
+	t.policy = newPolicy(cfg)
 }
 
-func (t *netTransport) rebuild() {
-	if t.plain != nil {
-		t.plain.CloseIdleConnections()
+// release closes what a request held once it ends, if Apply replaced its policy meanwhile: the
+// swap closed only the connections that were idle then.
+func (t *netTransport) release(policy transportPolicy) {
+	if current := t.snapshot(); current.plain == policy.plain {
+		return
 	}
-	if t.local != nil {
-		t.local.CloseIdleConnections()
-	}
-	t.plain = newTransport(t.cfg)
-	t.local = nil
-	if t.cfg.TrustLocalhost && !t.cfg.SkipTLSVerify {
-		relaxed := t.cfg
-		relaxed.SkipTLSVerify = true
-		t.local = newTransport(relaxed)
-		// A waived certificate is for this machine only, so the dial is checked to land here; proxies
-		// are off for it.
-		t.local.Proxy = nil
-		t.local.DialContext = loopbackDial
-	}
+	policy.closeIdle()
 }
 
 func (p transportPolicy) client(hops *hopJar) *http.Client {
@@ -129,14 +137,12 @@ type Engine struct {
 	client   *http.Client
 	net      *netTransport
 	inflight map[string]context.CancelFunc
-	cfg      EngineConfig
 	ids      platform.IDGen
 }
 
 func NewEngine(cfg EngineConfig, ids platform.IDGen) *Engine {
 	cfg = cfg.withDefaults()
 	engine := &Engine{
-		cfg:      cfg,
 		net:      newNetTransport(cfg),
 		inflight: map[string]context.CancelFunc{},
 		ids:      ids,
@@ -184,6 +190,11 @@ func (e *Engine) CompleteURL(raw string) string {
 func (e *Engine) WireDefaults() (userAgent string, acceptEncoding bool) {
 	cfg := e.net.settings()
 	return cmp.Or(cfg.Requests.UserAgent, cfg.UserAgent), cfg.Requests.AcceptEncoding
+}
+
+// SendsCookies is the setting that lets the jar onto requests, so a preview agrees with a send.
+func (e *Engine) SendsCookies() bool {
+	return e.net.settings().Requests.Cookies
 }
 
 func (e *Engine) answerChallenge(
@@ -250,36 +261,43 @@ func (e *Engine) Do(ctx context.Context, spec Spec) *domain.Response {
 	case domain.ProtocolSSE:
 		return e.eventStream(reqCtx, spec, policy, start, cancel)
 	default:
-		return e.doHTTP(reqCtx, spec, policy, start, nil)
+		return e.doHTTP(reqCtx, spec, policy, start)
 	}
 }
 
-type readHTTPResponse func(*http.Response, *domain.Response, func()) bool
+func (e *Engine) doHTTP(ctx context.Context, spec Spec, policy transportPolicy, start time.Time) *domain.Response {
+	res, resp, line := e.roundTrip(ctx, spec, policy, start)
+	if resp == nil {
+		return res
+	}
+	defer resp.Body.Close()
+	return readBody(ctx, resp.Body, res, line, policy.cfg.MaxBodyBytes)
+}
 
-func (e *Engine) doHTTP(
-	ctx context.Context, spec Spec, policy transportPolicy, start time.Time, read readHTTPResponse,
-) *domain.Response {
+// roundTrip sends the request, answers a Digest challenge, keeps what the answer set in the jar and
+// reads its head. Without an answer the response is already finished; with one, the caller reads
+// the body and closes it.
+func (e *Engine) roundTrip(
+	ctx context.Context, spec Spec, policy transportPolicy, start time.Time,
+) (*domain.Response, *http.Response, *timeline) {
 	res := &domain.Response{}
 	line := newTimeline(start)
 	ctx = httptrace.WithClientTrace(ctx, line.trace())
 	req, err := e.newRequest(ctx, spec, policy.cfg)
 	if err != nil {
 		res.Error = err.Error()
-		return res
+		return res, nil, line
 	}
 
 	var hops *hopJar
-	if spec.Jar != nil {
+	if spec.Jar != nil && policy.cfg.Requests.Cookies {
 		hops = &hopJar{jar: spec.Jar, workspace: spec.Workspace, ctx: ctx}
 	}
 	client := policy.client(hops)
 
 	resp, err := client.Do(req)
 	if err != nil {
-		if cause := context.Cause(ctx); cause != nil {
-			return stopped(res, cause)
-		}
-		return stopped(res, err)
+		return stopped(res, causeOr(ctx, err)), nil, line
 	}
 
 	if spec.Digest != nil && resp.StatusCode == http.StatusUnauthorized {
@@ -290,7 +308,6 @@ func (e *Engine) doHTTP(
 			res.SentHeaders = sent
 		}
 	}
-	defer resp.Body.Close()
 	if hops != nil {
 		hops.write(resp.Request.URL.String(), headerPairs(resp.Header))
 		res.CookieWrites = hops.writes
@@ -301,23 +318,29 @@ func (e *Engine) doHTTP(
 	res.FinalURL = resp.Request.URL.String()
 	res.ContentType = resp.Header.Get("Content-Type")
 	res.Headers = headerPairs(resp.Header)
+	return res, resp, line
+}
 
-	if read != nil && read(resp, res, func() { line.fill(res, time.Now()) }) {
-		return res
-	}
-	data, truncated, err := readCapped(resp.Body, e.cfg.MaxBodyBytes)
+// readBody finishes a response with its body, cut at the size limit.
+func readBody(
+	ctx context.Context, body io.Reader, res *domain.Response, line *timeline, limit int64,
+) *domain.Response {
+	data, truncated, err := readCapped(body, limit)
 	if err != nil {
-		if cause := context.Cause(ctx); cause != nil {
-			return stopped(res, cause)
-		}
-		return stopped(res, err)
+		return stopped(res, causeOr(ctx, err))
 	}
-	end := time.Now()
-
-	line.fill(res, end)
+	line.fill(res, time.Now())
 	res.Body = string(data)
 	res.BodyTruncated = truncated
 	return res
+}
+
+// causeOr is why the request's context ended, which says more than the error it ended with.
+func causeOr(ctx context.Context, err error) error {
+	if cause := context.Cause(ctx); cause != nil {
+		return cause
+	}
+	return err
 }
 
 func requestDeadline(ctx context.Context, seconds int) (context.Context, context.CancelFunc) {
@@ -325,16 +348,6 @@ func requestDeadline(ctx context.Context, seconds int) (context.Context, context
 		return context.WithCancel(ctx)
 	}
 	return context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
-}
-
-func (t *netTransport) release(policy transportPolicy) {
-	if current := t.snapshot(); current.plain == policy.plain {
-		return
-	}
-	policy.plain.CloseIdleConnections()
-	if policy.local != nil {
-		policy.local.CloseIdleConnections()
-	}
 }
 
 // stopped is the response of a request that ended without an answer: one the user cancelled is

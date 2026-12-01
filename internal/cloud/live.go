@@ -128,12 +128,8 @@ func (s *Sync) isPokeAhead(ctx context.Context, workspaceID string, poke domain.
 		return true
 	}
 
-	for _, workspace := range workspaces {
-		if workspace.ID == workspaceID {
-			return poke.Content > workspace.Cursor || poke.History > workspace.HistoryCursor
-		}
-	}
-	return false
+	workspace := findWorkspace(workspaces, workspaceID)
+	return workspace != nil && (poke.Content > workspace.Cursor || poke.History > workspace.HistoryCursor)
 }
 
 // followedWorkspaces returns exchangeable workspaces that still belong to the account.

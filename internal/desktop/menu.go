@@ -1,6 +1,10 @@
 package desktop
 
-import "github.com/wailsapp/wails/v3/pkg/application"
+import (
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"schemo/internal/platform"
+)
 
 // MenuLabels are the native menu's words, sent by the window so there is only one catalogue.
 type MenuLabels struct {
@@ -187,14 +191,13 @@ func (h *Host) applyMenu(labels *MenuLabels, groups *[]MenuGroup) {
 	if groups != nil {
 		h.groups = *groups
 	}
-	app, title := h.app, h.appName
-	words, rows := h.labels, h.groups
+	app, words, rows := h.app, h.labels, h.groups
 	h.mu.Unlock()
 
 	if app == nil || UseCustomTitlebar() {
 		return
 	}
-	app.Menu.Set(BuildMenu(h, title, words, rows))
+	app.Menu.Set(BuildMenu(h, platform.Name, words, rows))
 }
 
 func (h *Host) FocusMain() {

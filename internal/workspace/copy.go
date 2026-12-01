@@ -44,10 +44,7 @@ func (s *Collections) Duplicate(
 	if err != nil {
 		return err
 	}
-	if err := s.store.SaveNode(ctx, copied); err != nil {
-		return err
-	}
-	return nil
+	return s.store.SaveNode(ctx, copied)
 }
 
 // The tree is read with its request fields left out, so every request is read again on the way in

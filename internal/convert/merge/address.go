@@ -1,7 +1,6 @@
 package merge
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -24,7 +23,7 @@ func composeURL(mine, theirs domain.CollectionNode, base string, params []domain
 	}
 	parts := make([]string, 0, len(rows))
 	for _, pair := range rows {
-		parts = append(parts, encodeQuery(pair.Name)+"="+encodeQuery(pair.Value))
+		parts = append(parts, domain.EncodeQuery(pair.Name)+"="+domain.EncodeQuery(pair.Value))
 	}
 	// What the address carries and no row lists is kept as written.
 	for _, part := range strings.Split(mineQuery, "&") {
@@ -58,21 +57,4 @@ func withQuery(base, query string) string {
 		return base[:hash] + "?" + query + base[hash:]
 	}
 	return base + "?" + query
-}
-
-// encodeQuery mirrors encodeQuery in frontend/src/lib/draftRows.ts.
-func encodeQuery(text string) string {
-	var out strings.Builder
-	for _, b := range []byte(text) {
-		switch {
-		case 'a' <= b && b <= 'z', 'A' <= b && b <= 'Z', '0' <= b && b <= '9',
-			strings.IndexByte("*-._~,[]", b) >= 0:
-			out.WriteByte(b)
-		case b == ' ':
-			out.WriteByte('+')
-		default:
-			fmt.Fprintf(&out, "%%%02X", b)
-		}
-	}
-	return strings.NewReplacer("%7B%7B", "{{", "%7D%7D", "}}").Replace(out.String())
 }

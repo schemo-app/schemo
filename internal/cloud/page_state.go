@@ -155,8 +155,7 @@ func (s *Publications) Changes(
 		return Change{}, nil
 	}
 
-	snapshot, _, err := s.Build(ctx, workspace, owner.Collection,
-		"", "")
+	snapshot, _, err := s.build(ctx, workspace, owner.Collection, nil, "", nil)
 	if err != nil {
 		return Change{}, err
 	}

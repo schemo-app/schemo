@@ -145,18 +145,6 @@ func outlineOf(snapshot snapshotv1.Snapshot) ([]domain.OutlineItem, error) {
 	return out, nil
 }
 
-// pending is what changed since the last publish's outline: the entry a publish would add to history.
-func pending(
-	held domain.Publication, snapshot snapshotv1.Snapshot,
-) ([]domain.PageItem, bool, error) {
-	now, err := outlineOf(snapshot)
-	if err != nil {
-		return nil, false, err
-	}
-	items, cut := moved(held.Outline, now)
-	return items, cut, nil
-}
-
 // moved compares outlines into added, changed and removed items, removed ones last.
 func moved(before, now []domain.OutlineItem) ([]domain.PageItem, bool) {
 	had := make(map[string]domain.OutlineItem, len(before))

@@ -25,7 +25,7 @@ type FileDrop struct {
 	Target string   `json:"target"`
 }
 
-// NewApp builds the application. It takes the storage's InitFunc so the data folder exists, or has
+// NewApp builds the application. Call it after OpenStorage, so the data folder exists, or has
 // failed, before the web view's profile is placed.
 func NewApp(
 	host *Host,
@@ -33,7 +33,6 @@ func NewApp(
 	assets Assets,
 	dir platform.DataDir,
 	status *Status,
-	_ InitFunc,
 ) *application.App {
 	app := application.New(application.Options{
 		Name:         info.Name,
@@ -59,7 +58,6 @@ func NewApp(
 	if err := syncInstalledVersion(info.Version); err != nil {
 		app.Logger.Warn("Could not update the installed application version", "err", err)
 	}
-	host.SetAppName(info.Name)
 	host.Attach(app)
 	return app
 }

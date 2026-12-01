@@ -9,12 +9,8 @@ import (
 )
 
 func TestPreviewPathStagesDroppedFileForImport(t *testing.T) {
-	h := newHarness()
-	h.transfer.files = platform.NewFileReader()
-	path := filepath.Join(t.TempDir(), "ledger.postman.json")
-	if err := os.WriteFile(path, []byte(postmanFile), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	h := newHarness(t)
+	path := h.file("ledger.postman.json", postmanFile)
 
 	preview, err := h.transfer.PreviewPath(t.Context(), "postman", path)
 	if err != nil {
@@ -23,14 +19,14 @@ func TestPreviewPathStagesDroppedFileForImport(t *testing.T) {
 	if preview.File != "ledger.postman.json" || preview.Name != "Ledger" || preview.Requests != 3 {
 		t.Fatalf("PreviewPath = %+v, want ledger.postman.json containing Ledger and 3 requests", preview)
 	}
-	if len(h.collections.imported) != 0 {
+	if len(h.tree()) != 0 {
 		t.Fatal("PreviewPath imported before confirmation")
 	}
 	summary, err := h.transfer.Apply(t.Context(), preview.Token, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.Requests != 3 || len(h.collections.imported) != 1 {
+	if summary.Requests != 3 || len(h.tree()) != 1 {
 		t.Fatalf("Apply = %+v, want 3 requests in one imported collection", summary)
 	}
 }
@@ -52,7 +48,7 @@ func TestPreviewPathRejectsUnreadableOrInvalidFiles(t *testing.T) {
 		{name: "size limit", format: "postman", path: path, limit: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			h := newHarness()
+			h := newHarness(t)
 			h.transfer.files = &platform.FileReader{MaxBytes: test.limit}
 			if _, err := h.transfer.PreviewPath(t.Context(), test.format, test.path); err == nil {
 				t.Fatal("PreviewPath succeeded, want an error")

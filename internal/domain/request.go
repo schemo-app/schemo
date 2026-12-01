@@ -176,7 +176,7 @@ func QueryPairs(query string) []QueryPair {
 	return pairs
 }
 
-// Decoded is the pair as an HTML form reads it: a plus is a workspace and %XX is a byte. A part that
+// Decoded is the pair as an HTML form reads it: a plus is a space and %XX is a byte. A part that
 // does not decode (a lone percent sign) stays as it was written.
 func (p QueryPair) Decoded() QueryPair {
 	return QueryPair{Name: decodedOr(p.Name), Value: decodedOr(p.Value)}
@@ -187,6 +187,27 @@ func decodedOr(text string) string {
 		return decoded
 	}
 	return text
+}
+
+// EncodeQuery writes a query part as the editor does (frontend/src/lib/draftRows.ts). It leaves `,`
+// and brackets as typed (`include=a,b`, `filter[id][in]=1,2`), which url.QueryEscape would escape,
+// and puts `{{name}}` back as written so the resolver still finds it; space is `+`.
+func EncodeQuery(text string) string {
+	var out strings.Builder
+	out.Grow(len(text))
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case 'A' <= c && c <= 'Z', 'a' <= c && c <= 'z', '0' <= c && c <= '9', strings.IndexByte("*-._~,[]", c) >= 0:
+			out.WriteByte(c)
+		case c == ' ':
+			out.WriteByte('+')
+		default:
+			out.WriteByte('%')
+			out.WriteByte("0123456789ABCDEF"[c>>4])
+			out.WriteByte("0123456789ABCDEF"[c&0x0f])
+		}
+	}
+	return strings.NewReplacer("%7B%7B", "{{", "%7D%7D", "}}").Replace(out.String())
 }
 
 // A path parameter is a `:name` segment of an address, the request's own slot. `{{name}}` is looked

@@ -15,8 +15,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// The sync log: edits in, missed changes out. Payloads stay bytes; their fields are the store's business.
-
 // Push sends a batch of edits and answers one verdict per entity.
 func (c *Client) Push(
 	ctx context.Context,
@@ -37,11 +35,7 @@ func (c *Client) Push(
 
 	out := make([]domain.Verdict, 0, len(answer.GetResults()))
 	for _, result := range answer.GetResults() {
-		verdict, err := verdictOf(result)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, verdict)
+		out = append(out, verdictOf(result))
 	}
 	return out, nil
 }
@@ -71,14 +65,9 @@ func (c *Client) Pull(
 		HasMore: answer.GetHasMore(),
 		Resync:  answer.GetResyncRequired(),
 	}
+	// WorkspaceID stays empty: the engine maps the server's workspace id onto the local one.
 	for _, change := range answer.GetChanges() {
-		one, err := changeOf(change)
-		if err != nil {
-			return domain.Page{}, err
-		}
-		// Where the change landed is not filled in here: this side knows the workspace by the id the
-		// server gave it, and the local workspace the page is applied to is the engine's to name.
-		page.Changes = append(page.Changes, one)
+		page.Changes = append(page.Changes, domain.SyncChange{Seq: change.GetSeq(), Entity: entityOf(change.GetEntity())})
 	}
 	return page, nil
 }
@@ -112,7 +101,7 @@ func entityData(operationID string, entity domain.SyncEntity) *syncv1.SyncEntity
 }
 
 // verdictOf is what became of one entity, in the app's own words.
-func verdictOf(result *syncv1.PushResult) (domain.Verdict, error) {
+func verdictOf(result *syncv1.PushResult) domain.Verdict {
 	verdict := domain.Verdict{
 		EntityID: result.GetEntityId(),
 		Version:  int32(result.GetNewVersion()),
@@ -129,10 +118,7 @@ func verdictOf(result *syncv1.PushResult) (domain.Verdict, error) {
 		verdict.Status = domain.PushSuperseded
 		verdict.Version = int32(result.GetNewVersion())
 		if winner := result.GetWinner(); winner != nil {
-			entity, err := entityOf(winner)
-			if err != nil {
-				return domain.Verdict{}, err
-			}
+			entity := entityOf(winner)
 			verdict.Winner = &entity
 			verdict.Version = entity.Version
 		}
@@ -140,11 +126,11 @@ func verdictOf(result *syncv1.PushResult) (domain.Verdict, error) {
 		verdict.Status = domain.PushRefused
 		verdict.Reason = reasonOf(result.GetRejectReason())
 	}
-	return verdict, nil
+	return verdict
 }
 
 // entityOf is a row as the server holds it.
-func entityOf(whole *syncv1.SyncEntity) (domain.SyncEntity, error) {
+func entityOf(whole *syncv1.SyncEntity) domain.SyncEntity {
 	return domain.SyncEntity{
 		Kind:      entityTypeIn(whole.GetKind()),
 		ID:        whole.GetId(),
@@ -158,17 +144,7 @@ func entityOf(whole *syncv1.SyncEntity) (domain.SyncEntity, error) {
 		Deleted:   whole.GetDeleted(),
 		CreatedAt: millis(whole.GetCreatedAt()),
 		UpdatedAt: millis(whole.GetUpdatedAt()),
-	}, nil
-}
-
-// changeOf is one row of the log: where it landed and the row whole. A tombstone is a row with
-// is_deleted set, and the row carries its own kind and id even when it has no payload.
-func changeOf(change *syncv1.SyncChange) (domain.SyncChange, error) {
-	entity, err := entityOf(change.GetEntity())
-	if err != nil {
-		return domain.SyncChange{}, err
 	}
-	return domain.SyncChange{Seq: change.GetSeq(), Entity: entity}, nil
 }
 
 func entityTypeOut(kind domain.EntityType) syncv1.EntityType {
@@ -232,8 +208,7 @@ func reasonOf(reason syncv1.PushRejectReason) domain.PushReason {
 	}
 }
 
-// toTimestamp is a toTimestamp this app keeps in Unix milliseconds, as the contract carries it. A zero is
-// left out rather than sent as 1970.
+// toTimestamp leaves a zero out rather than sending 1970.
 func toTimestamp(millis int64) *timestamppb.Timestamp {
 	if millis == 0 {
 		return nil
@@ -305,12 +280,7 @@ func (c *Client) ListRecords(
 ) (domain.RecordList, error) {
 	request := historyv1.ListRequest_builder{
 		WorkspaceId: workspaceID, PageToken: token, PageSize: int32(limit),
-	}
-	if from > 0 {
-		request.From = timestamppb.New(time.UnixMilli(from))
-	}
-	if to > 0 {
-		request.To = timestamppb.New(time.UnixMilli(to))
+		From: toTimestamp(from), To: toTimestamp(to),
 	}
 	answer, err := callServer(c, ctx, caller,
 		func(ctx context.Context, conn *grpc.ClientConn) (*historyv1.ListResponse, error) {
@@ -427,9 +397,7 @@ func recordIn(workspaceID string, one *historyv1.Record) domain.Record {
 	record.Source = domain.RecordSource(db.RecordSourceIn(one.GetSource()))
 	record.NodeID = one.GetNodeId()
 	record.RunID = one.GetRunId()
-	if at := one.GetStartedAt(); at != nil {
-		record.StartedAt = at.AsTime().UnixMilli()
-	}
+	record.StartedAt = millis(one.GetStartedAt())
 	record.IsRemote = true
 	return record
 }
@@ -440,9 +408,7 @@ func runIn(run *historyv1.Run) domain.CollectionRun {
 	_ = json.Unmarshal(run.GetData(), &out)
 	out.ID = run.GetId()
 	out.CollectionID = run.GetCollectionId()
-	if at := run.GetStartedAt(); at != nil {
-		out.StartedAt = at.AsTime().UnixMilli()
-	}
+	out.StartedAt = millis(run.GetStartedAt())
 	if out.Results == nil {
 		out.Results = []domain.CollectionRunResult{}
 	}

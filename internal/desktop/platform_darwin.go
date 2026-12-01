@@ -62,17 +62,6 @@ func systemIsDark() bool {
 	return app.Env.IsDarkMode()
 }
 
-// appearanceFor resolves "system" here, since the material must be picked as light or dark.
-func appearanceFor(theme domain.Theme) domain.Theme {
-	if theme != domain.ThemeSystem {
-		return theme
-	}
-	if systemIsDark() {
-		return domain.ThemeDark
-	}
-	return domain.ThemeLight
-}
-
 // prepareGlassWindow clears the window's opaque flag, which Wails leaves set and which flattens the
 // material. Runs on the main thread.
 func prepareGlassWindow(window *application.WebviewWindow, theme domain.Theme) {
@@ -80,7 +69,7 @@ func prepareGlassWindow(window *application.WebviewWindow, theme domain.Theme) {
 		return
 	}
 	// The stored choice is resolved here as the re-tint resolves it, so a window and a switch agree.
-	appearance := appearanceFor(theme)
+	appearance := resolvedTheme(theme)
 	application.InvokeAsync(func() {
 		if nsWindow := window.NativeWindow(); nsWindow != nil {
 			clearWindowOpaque(nsWindow)

@@ -139,7 +139,7 @@ type RecordSummary struct {
 	IsRemote    bool         `json:"isRemote,omitempty"`
 }
 
-// Record represents full execution history, including timing phases, headers, and bodies.
+// Record is one sent request with its response, timing and headers.
 type Record struct {
 	RecordSummary
 

@@ -18,7 +18,7 @@ func TestABinaryAnswerTravelsAsAFlagAndIsKeptWhole(t *testing.T) {
 	video := "\x00\x00\x00\x20ftypisom\x00\x00\x02\x00\xff\xfe"
 	executor.response = domain.Response{Status: 200, ContentType: "video/mp4", Body: video}
 
-	if _, err := history.Send(context.Background(), input()); err != nil {
+	if _, err := sendNow(context.Background(), history, input()); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	finished := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
@@ -61,7 +61,7 @@ func TestResponsePreviewUsesStoredBytes(t *testing.T) {
 			ctx := context.Background()
 			history, _, executor, notifier := newHistory(t)
 			executor.response = domain.Response{Status: 200, ContentType: tt.declared, Body: tt.content}
-			if _, err := history.Send(ctx, input()); err != nil {
+			if _, err := sendNow(ctx, history, input()); err != nil {
 				t.Fatalf("Send: %v", err)
 			}
 			finished := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)

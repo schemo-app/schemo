@@ -40,11 +40,11 @@ var errDisconnected = errors.New("WebSocket is disconnected")
 
 // liveStream is the transcript the history service shares, or a private one when the engine runs
 // without it.
-func (e *Engine) liveStream(spec Spec) *Stream {
+func (e *Engine) liveStream(spec Spec, limit int64) *Stream {
 	if spec.Stream != nil {
 		return spec.Stream
 	}
-	return &Stream{limit: e.cfg.MaxBodyBytes}
+	return &Stream{limit: limit}
 }
 
 func (s *Stream) connect(response *domain.Response, writer func(context.Context, domain.SavedMessage, string) error) {
