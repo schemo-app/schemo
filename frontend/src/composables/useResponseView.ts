@@ -1,6 +1,6 @@
 import { computed, ref, watch, nextTick, useTemplateRef } from 'vue'
 import type { RecordView } from '../lib/requestRecord'
-import { tryParseJson } from '../lib/json'
+import { tryParseJson, unescapeJsonUnicode } from '../lib/json'
 import { buildJsonTree, isContainer, type JsonNode } from '../lib/jsonTree'
 import { isJsonApi } from '../lib/jsonapi'
 import { viewerLanguage, type ViewerLanguage } from '../lib/viewerLanguage'
@@ -187,9 +187,10 @@ export function useBodyFormatting(opts: {
   const formatting = ref(false)
   // Answers to an older toggle are dropped once the body or the toggle has moved on.
   let request = 0
-  const displayedBody = computed(() =>
-    opts.raw() ? formattedBody.value ?? opts.record().responseBody : opts.record().responseBody
-  )
+  const displayedBody = computed(() => {
+    const body = opts.raw() ? formattedBody.value ?? opts.record().responseBody : opts.record().responseBody
+    return opts.language() === 'json' ? unescapeJsonUnicode(body) : body
+  })
 
   async function toggle() {
     const selectedParser = parser.value

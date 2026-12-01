@@ -57,6 +57,18 @@ export function prettyJsonText(text: string, unit: string | number = 2): string 
   }
 }
 
+// `\\.` swallows other escapes whole, so the `u` of an escaped backslash is never read as one.
+const escape = /\\(?:u([0-9a-f]{4})|.)/gi
+
+/** Shows non-ASCII `\uXXXX` escapes as the characters they stand for; the text stays the same JSON.
+ *  Line separators stay escaped: the viewer would break the line at them. */
+export function unescapeJsonUnicode(text: string): string {
+  return text.replace(escape, (match, hex?: string) => {
+    const code = hex ? parseInt(hex, 16) : 0
+    return code >= 0xa0 && code !== 0x2028 && code !== 0x2029 ? String.fromCharCode(code) : match
+  })
+}
+
 /** A stretch of a text and the class of the token it is, empty for a stretch that is none. */
 export interface JsonPart {
   text: string
