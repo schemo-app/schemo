@@ -1769,6 +1769,7 @@
     "current": "Сейчас",
     "incoming": "Из файла",
     "conflicts": "Конфликты",
+    "allConflicts": "Все конфликты",
     "mine": "Моё",
     "section": {
       "param": "Параметры",

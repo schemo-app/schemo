@@ -27,10 +27,10 @@ const choosing = ref(false)
 const via = ref<'file' | 'url'>('file')
 const url = ref('')
 const checked = ref(new Set<string>())
-// The items whose conflicts go the file's way.
 const takeFile = ref(new Set<string>())
 const expanded = ref(new Set<string>())
 const applying = ref(false)
+
 // An answer to an earlier question must not land in a dialog that has moved on.
 let latest = 0
 
@@ -91,6 +91,16 @@ function rowsOf(answer: SpecReview): Item[] {
 }
 
 const rows = computed(() => (review.value ? rowsOf(review.value) : []))
+const conflicted = computed(() => rows.value.filter(disputed).map((item) => item.id))
+const allSides = computed(() => {
+  const taken = conflicted.value.filter((id) => takeFile.value.has(id)).length
+  if (taken === 0) return 'mine'
+  return taken === conflicted.value.length ? 'file' : ''
+})
+
+function resolveAll(side: string) {
+  takeFile.value = side === 'file' ? new Set(conflicted.value) : new Set()
+}
 
 const inside = computed(() => {
   const level = findCollection(collections.tree, transfer.specCollection)
@@ -232,6 +242,19 @@ async function commit() {
         <div class="list-head">
           <span class="list-title">{{ t('spec.changes') }}</span>
           <span>{{ rows.length }}</span>
+          <span v-if="conflicted.length" class="resolve-all">
+            {{ t('spec.allConflicts') }}
+            <Segment
+              size="xs"
+              :grow="false"
+              :options="[
+                { value: 'mine', label: t('spec.mine') },
+                { value: 'file', label: t('spec.incoming') },
+              ]"
+              :value="allSides"
+              @pick="resolveAll"
+            />
+          </span>
         </div>
         <div class="-mx-2.5">
           <SpecItem
@@ -393,5 +416,10 @@ async function commit() {
 
 .list-title {
   @apply font-semibold;
+}
+
+.resolve-all {
+  @apply flex items-center ml-auto;
+  gap: 0.5rem;
 }
 </style>

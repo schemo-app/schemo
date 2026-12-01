@@ -1769,6 +1769,7 @@
     "current": "Current",
     "incoming": "From the file",
     "conflicts": "Conflicts",
+    "allConflicts": "All conflicts",
     "mine": "Mine",
     "section": {
       "param": "Parameters",
