@@ -1,5 +1,5 @@
 import { getCurrentScope } from 'vue'
-import { tryOnScopeDispose } from '@vueuse/core'
+import { tryOnScopeDispose, useDebounceFn } from '@vueuse/core'
 import { Events } from '@wailsio/runtime'
 
 export function useWailsEvent<E extends Events.WailsEventName>(
@@ -13,9 +13,11 @@ export function useWailsEvent<E extends Events.WailsEventName>(
   return off
 }
 
-/** Calls `reread` when Go announces a change to any of `kinds`. */
-export function useChangedEvent(kinds: readonly string[], reread: () => void): void {
+/** Calls `reread` when Go announces a change to any of `kinds`. A sync commits page after page, so
+ *  the news is read at most twice a second. */
+export function useChangedEvent(kinds: readonly string[], reread: () => unknown): void {
+  const changed = useDebounceFn(reread, 30, { maxWait: 500 })
   useWailsEvent('changed', (event) => {
-    if (kinds.includes(event.data?.kind ?? '')) reread()
+    if (kinds.includes(event.data?.kind ?? '')) void changed()
   })
 }

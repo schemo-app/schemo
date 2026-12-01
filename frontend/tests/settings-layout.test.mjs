@@ -62,6 +62,8 @@ test('saved code font settings update the window size and family without resetti
 })
 
 test('a changed event for the settings reloads them in every window', async () => {
+  mock.timers.reset()
+  mock.timers.enable({ apis: ['setTimeout'] })
   const { settings } = useSettings()
   settings.value = { theme: 'light' }
   globalThis.settingsService.Get = async () => ({ theme: 'dark' })
@@ -73,6 +75,7 @@ test('a changed event for the settings reloads them in every window', async () =
   for (const { name, handler } of globalThis.changedHandlers) {
     if (name === 'changed') handler({ data: { kind: 'settings' } })
   }
+  mock.timers.tick(30)
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(settings.value.theme, 'dark')
 })
