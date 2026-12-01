@@ -42,10 +42,78 @@
             }
         })()
     </script>
+    <style>
+        #app {
+            background: var(--winbg);
+            backdrop-filter: var(--winblur);
+            -webkit-backdrop-filter: var(--winblur);
+        }
+
+        #splash {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+            transition: opacity 0.2s ease-out;
+        }
+
+        #splash svg {
+            width: 56px;
+            height: 56px;
+            filter: saturate(0.2) drop-shadow(0 4px 12px rgb(0 0 0 / 20%));
+            animation: splash-breathe 1.6s ease-in-out infinite;
+        }
+
+        html.dark #splash svg {
+            filter: saturate(0.2) brightness(0.85) drop-shadow(0 4px 12px rgb(0 0 0 / 30%));
+        }
+
+        @keyframes splash-breathe {
+            50% {
+                transform: scale(0.93);
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #splash svg {
+                animation: none;
+            }
+        }
+
+        #app > .app {
+            transition: opacity 0.2s ease-out;
+        }
+
+        html:not(.app-ready) #app > *,
+        html.app-ready #splash {
+            opacity: 0;
+        }
+    </style>
 </head>
 
 <body class="bg-background text-foreground selection:bg-primary/20">
-    <div id="app"></div>
-    <script type="module" src="./src/main.ts"></script>
+<div id="splash">
+    <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">
+        <defs>
+            <linearGradient id="splash-fill" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#6a6cff" />
+                <stop offset="1" stop-color="#3a2bd1" />
+            </linearGradient>
+            <clipPath id="splash-clip">
+                <rect x="100" y="100" width="824" height="824" rx="185" />
+            </clipPath>
+        </defs>
+        <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#splash-fill)" />
+        <g clip-path="url(#splash-clip)">
+            <path d="M512 -78A300 300 0 0 0 512 522Z" fill="#ffffff" />
+            <path d="M512 522A300 300 0 0 1 512 1122Z" fill="#ffb08a" />
+        </g>
+    </svg>
+</div>
+<div id="app"></div>
+<script type="module" src="./src/main.ts"></script>
 </body>
 </html>

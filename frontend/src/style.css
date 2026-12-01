@@ -278,9 +278,6 @@ html.window-translucent.dark body {
 
 .app {
   @apply flex flex-col h-full;
-  background: var(--winbg);
-  backdrop-filter: var(--winblur);
-  -webkit-backdrop-filter: var(--winblur);
 }
 
 .env-wrap {
@@ -1171,23 +1168,7 @@ mark.search-match.current {
 }
 
 .ja-body {
-  overflow: hidden;
-}
-
-.ja-body-inner {
   @apply pt-1 px-3 pb-2.5 pl-7.5 border-t border-border;
-}
-
-.ja-body-enter-active,
-.ja-body-leave-active {
-  display: grid;
-  grid-template-rows: 1fr;
-  transition: grid-template-rows 0.18s ease;
-}
-
-.ja-body-enter-from,
-.ja-body-leave-to {
-  grid-template-rows: 0fr;
 }
 
 .ja-attr {

@@ -13,6 +13,7 @@ import { useAppEvents } from './composables/useAppEvents'
 import { useSessionPersistence } from './composables/useSessionPersistence'
 import { useUpdateCheck } from './composables/useUpdateCheck'
 import { focusUrlField, saveRequest } from './lib/intents'
+import { hideSplash } from './lib/splash'
 import { System } from '../bindings/schemo/internal/app'
 import type { StartupStatus, MenuGroup as NativeMenu } from '../bindings/schemo/internal/desktop'
 import { t, te } from './i18n'
@@ -111,17 +112,21 @@ const SYSTEM_ROWS = new Set([
 ])
 
 async function initializeSession() {
+  void checkServer()
   await Promise.all([
     callOrToast(loadSession(), 'startup.readFailed'),
     loadPlan(),
-    checkServer(),
     collections.load(),
   ])
 }
 
 onMounted(async () => {
-  await loadStartup()
-  if (startup.value?.ready) await initializeSession()
+  try {
+    await loadStartup()
+    if (startup.value?.ready) await initializeSession()
+  } finally {
+    hideSplash()
+  }
 })
 
 // A plan is bought in the browser, so coming back to the app is when it may have changed.

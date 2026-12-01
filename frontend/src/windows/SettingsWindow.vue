@@ -37,7 +37,7 @@ const query = ref('')
 
 // The search is the window's own reading of what it draws: the index is a list of rows and their
 // search words, and where a word stands in a title is a fact about the two texts, nothing more.
-const hits = computed(() => settingsHits(t, query.value))
+const hits = computed(() => settingsHits(query.value))
 const counts = computed(() => {
   const out: Partial<Record<CategoryId, number>> = {}
   for (const hit of hits.value) out[hit.tab] = (out[hit.tab] ?? 0) + 1
