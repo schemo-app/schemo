@@ -93,13 +93,14 @@ func TestAuthIsInheritedDownTheTree(t *testing.T) {
 		t.Errorf("beside inherited = %+v, want the collection's", got)
 	}
 
-	// A request that answers for itself is not the nested collection's any more.
+	// A request's own answer is not what it inherits: a tab switched to "Inherit" before saving must
+	// find the nested collection's, not the one it is switching away from.
 	if err := a.collections.Update(ctx, a.insideID, patchAuth(bearer("self"))); err != nil {
 		t.Fatalf("SaveAuth request: %v", err)
 	}
 	if got, _ := inherited(ctx, a.collections,
-		domain.DraftID(a.insideID)); got == nil || got.Answer("token") != "self" {
-		t.Errorf("own = %+v, want the request's own", got)
+		domain.DraftID(a.insideID)); got == nil || got.Answer("token") != "Nested" {
+		t.Errorf("inherited with an own answer = %+v, want the nested collection's", got)
 	}
 
 	// "None" is not an answer that stops the walk: a level with nothing of its own lets the one below
@@ -249,3 +250,45 @@ func TestInheritIsKeptOnAFolder(t *testing.T) {
 	}
 }
 
+// A run sends each request under the same auth a tab would: its own answer, its own "None", or what
+// the levels above say when it inherits.
+func TestARunSendsEachRequestUnderItsOwnChoice(t *testing.T) {
+	ctx := context.Background()
+	a := setupAuthTree(t)
+
+	if err := a.collections.Update(ctx, a.collectionID, patchAuth(bearer("Collection"))); err != nil {
+		t.Fatalf("SaveAuth collection: %v", err)
+	}
+	if err := a.collections.Update(ctx, a.insideID, patchAuth(domain.Auth{Type: domain.AuthNone})); err != nil {
+		t.Fatalf("SaveAuth inside none: %v", err)
+	}
+	if err := a.collections.Update(ctx, a.besideID, patchAuth(domain.Auth{Type: domain.AuthInherit})); err != nil {
+		t.Fatalf("SaveAuth beside inherit: %v", err)
+	}
+
+	for _, nodeID := range []string{"", a.insideID} {
+		requests, err := a.collections.Requests(ctx, a.collectionID, nodeID)
+		if err != nil {
+			t.Fatalf("Requests(%q): %v", nodeID, err)
+		}
+		for _, request := range requests {
+			switch request.Node.ID {
+			case a.insideID:
+				if request.Auth == nil || request.Auth.Type != domain.AuthNone {
+					t.Errorf("run from %q: inside auth = %+v, want its own None", nodeID, request.Auth)
+				}
+			case a.besideID:
+				if request.Auth == nil || request.Auth.Answer("token") != "Collection" {
+					t.Errorf("run from %q: beside auth = %+v, want the collection's", nodeID, request.Auth)
+				}
+			}
+		}
+	}
+
+	// The tab asks the same walk; what it inherits stays the collection's, and its own "None" is what
+	// it sends.
+	if got, _ := inherited(ctx, a.collections,
+		domain.DraftID(a.insideID)); got == nil || got.Answer("token") != "Collection" {
+		t.Errorf("inside inherits %+v, want the collection's", got)
+	}
+}

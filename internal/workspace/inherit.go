@@ -32,12 +32,22 @@ func (s *Collections) Above(ctx context.Context, id domain.DraftID) (Above, erro
 	return Above{}, nil
 }
 
-// Both walks over the tree go through here, so "None" means the same thing in a run as in a card.
+// effectiveAuth is what a collection level passes down: its "None" with nothing filled in is stored as
+// nothing, so it lets the level above answer.
 func effectiveAuth(level *domain.Auth, inherited *domain.Auth) *domain.Auth {
 	if level.Answered() {
 		return level
 	}
 	return inherited
+}
+
+// requestAuth is what a request goes out under, in a run as from a tab. Unlike a collection's, a
+// request's own "None" is an answer: it is how the request says it sends no credentials.
+func requestAuth(own, above *domain.Auth) *domain.Auth {
+	if own != nil && own.Type == domain.AuthNone {
+		return own
+	}
+	return effectiveAuth(own, above)
 }
 
 // A nil auth stays nil — a level nobody touched; "None" with no answers behind it is stored as
@@ -92,7 +102,7 @@ func runnablesUnder(tree []domain.Collection, collectionID, nodeID string) ([]ru
 	if !ok {
 		return nil, fmt.Errorf("node %s: %w", nodeID, domain.ErrNotFound)
 	}
-	return []runnable{{node: node, auth: auth, variables: nAbove}}, nil
+	return []runnable{{node: node, auth: requestAuth(node.Auth, auth), variables: nAbove}}, nil
 }
 
 // findCollectionInherited is a collection and what the levels above it answer — the pair requestsIn
@@ -116,8 +126,9 @@ func findCollectionInherited(
 	return domain.Collection{}, nil, nil, false
 }
 
-// findNodeInherited is the same walk for a request inside a collection: it answers with the level
-// the request itself goes out under, which is what a runnable carries.
+// findNodeInherited is the same walk for a request inside a collection. It answers with what the
+// levels above the request say, not the request's own auth: a tab switched to "Inherit" must find
+// the collection's answer, not the one it is switching away from.
 func findNodeInherited(
 	collection domain.Collection,
 	id string,
@@ -126,7 +137,7 @@ func findNodeInherited(
 ) (domain.CollectionNode, *domain.Auth, []domain.Variable, bool) {
 	for _, node := range collection.Items {
 		if node.ID == id {
-			return node, effectiveAuth(node.Auth, inherited), above, true
+			return node, inherited, above, true
 		}
 	}
 	for _, nested := range collection.Children {
@@ -167,7 +178,7 @@ func runnablesIn(
 		}
 		out = append(out, runnable{
 			node:      *entry.Node,
-			auth:      effectiveAuth(entry.Node.Auth, at),
+			auth:      requestAuth(entry.Node.Auth, at),
 			variables: variables,
 		})
 	}
