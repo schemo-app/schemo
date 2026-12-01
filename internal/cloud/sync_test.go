@@ -1674,6 +1674,27 @@ func TestARoundIsCountedWhileItIsGoing(t *testing.T) {
 	}
 }
 
+// A round that cannot read its own workspaces still ends: the row must not keep saying a round is on
+// until the next one happens to finish. The store is closed, so the engine's own word is read.
+func TestARoundThatCannotReadItsWorkspacesStillEnds(t *testing.T) {
+	engine, store, _, _ := newEngine(t)
+	must(t, store.Close())
+
+	if err := engine.round(t.Context(), nil); err == nil {
+		t.Fatal("round over a closed store = nil, want the failure")
+	}
+
+	engine.mu.Lock()
+	inRound, failure := engine.inRound, engine.failure
+	engine.mu.Unlock()
+	if inRound {
+		t.Error("the engine still says a round is on")
+	}
+	if failure == nil {
+		t.Error("the failed round left no failure to show")
+	}
+}
+
 // Content a round brings is told by the round's own end, whatever else it did.
 func TestContentThatArrivedInARoundIsToldWhenTheRoundEnds(t *testing.T) {
 	engine, _, server, notifier := newEngine(t)

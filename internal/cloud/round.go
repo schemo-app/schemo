@@ -3,6 +3,7 @@ package cloud
 import (
 	"cmp"
 	"context"
+	"errors"
 	"schemo/internal/domain"
 	"slices"
 	"strings"
@@ -12,28 +13,38 @@ func (s *Sync) round(ctx context.Context, only []string) error {
 	return s.exclusive(ctx, func() error { return s.exchangeRound(ctx, only) })
 }
 
+// exchangeRound ends every round it begins, so the windows never keep showing a round that has stopped.
 func (s *Sync) exchangeRound(ctx context.Context, only []string) error {
 	s.beginRound()
+	err := s.exchange(ctx, only)
+	s.finishRound(err)
+	// A refusal to say who is signed in ends the round quietly; an unreachable server, and every
+	// other failure, goes to the loop to be retried with backoff.
+	var quiet signedOut
+	if errors.As(err, &quiet) {
+		return nil
+	}
+	return err
+}
+
+// signedOut is a refusal of the session itself, which no retry would change.
+type signedOut struct{ error }
+
+func (e signedOut) Unwrap() error { return e.error }
+
+func (s *Sync) exchange(ctx context.Context, only []string) error {
 	caller, err := s.session.Caller(ctx)
 	if err != nil {
 		s.setSignedIn(false)
-		if !isRefusal(err) {
-			return err
+		if isRefusal(err) && domain.CodeOf(err) != domain.CodeServerUnreachable {
+			return signedOut{err}
 		}
-		s.finishRound(err)
-		// A refusal ends the round quietly; an unreachable server is retried with backoff by the loop.
-		if domain.CodeOf(err) == domain.CodeServerUnreachable {
-			return err
-		}
-		return nil
+		return err
 	}
 	s.setSignedIn(true)
 
 	limits, err := s.serverLimits(ctx, caller)
 	if err != nil {
-		// The round could not even learn what the server allows, so it goes to the loop as the
-		// failure it is: that is what the backoff is for, and the row counts the seconds by it.
-		s.finishRound(err)
 		return err
 	}
 
@@ -74,12 +85,7 @@ func (s *Sync) exchangeRound(ctx context.Context, only []string) error {
 		s.watch(ctx, alive)
 	}
 
-	if first == nil {
-		first = discoveryErr
-	}
-
-	s.finishRound(first)
-	return first
+	return cmp.Or(first, discoveryErr)
 }
 
 // exchangeWorkspace pushes and pulls one workspace; a read-only member only pulls, since pushes
