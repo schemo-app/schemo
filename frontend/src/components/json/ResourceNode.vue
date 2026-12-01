@@ -25,13 +25,8 @@ const emit = defineEmits<{
 
 const open = ref(false)
 
-// The Transition mounts only after the first open: hundreds of collapsed nodes mount twice as fast
-// without one each.
-const everOpened = ref(false)
-
 function toggleOpen() {
   open.value = !open.value
-  if (open.value) everOpened.value = true
   emit('inspect', path)
 }
 
@@ -47,10 +42,7 @@ function attributePath(key: string): string {
 watch(
   () => highlighted,
   (isHighlighted) => {
-    if (isHighlighted) {
-      open.value = true
-      everOpened.value = true
-    }
+    if (isHighlighted) open.value = true
   }
 )
 
@@ -110,41 +102,37 @@ async function copyVal(k: string, v: unknown) {
       <span class="ja-label">{{ label }}</span>
     </button>
 
-    <Transition v-if="everOpened" name="ja-body">
-      <div v-if="open" class="ja-body">
-        <div class="ja-body-inner">
-          <div v-if="attributes.length" class="ja-section-title" style="padding-left: 0">attributes</div>
-          <div
-            v-for="[k, v] in attributes"
-            :key="k"
-            class="ja-attr"
-            @contextmenu.prevent="emit('inspect', attributePath(k), $event)"
-          >
-            <span class="ja-attr-key" :title="t('json.copyKey')" :class="{ copied: copiedKey === k }" @click.stop="copyKey(k)">{{ k }}</span>
-            <span
-              class="ja-attr-val"
-              :title="t('json.copyValue')"
-              :class="[valueClass(v), { copied: copiedVal === k }]"
-              @click.stop="copyVal(k, v)"
-              >{{ formatValue(v) }}</span
-            >
-            <JsonValueNote v-if="readings?.[attributePath(k)]" :reading="readings[attributePath(k)]" />
-          </div>
-
-          <template v-if="relationships.length">
-            <div class="ja-section-title" style="padding-left: 0">relationships</div>
-            <div
-              v-for="[name, rel] in relationships"
-              :key="name"
-              class="ja-rel"
-              @contextmenu.prevent="emit('inspect', relPath(name), $event)"
-            >
-              <span class="ja-rel-name">{{ name }}</span>
-              <RelationshipLink :rel :resource-index @jump="(key) => emit('jump', key)" @fetch="(url) => emit('fetch', url)" @inspect="emit('inspect', relPath(name))" />
-            </div>
-          </template>
-        </div>
+    <div v-if="open" class="ja-body">
+      <div v-if="attributes.length" class="ja-section-title" style="padding-left: 0">attributes</div>
+      <div
+        v-for="[k, v] in attributes"
+        :key="k"
+        class="ja-attr"
+        @contextmenu.prevent="emit('inspect', attributePath(k), $event)"
+      >
+        <span class="ja-attr-key" :title="t('json.copyKey')" :class="{ copied: copiedKey === k }" @click.stop="copyKey(k)">{{ k }}</span>
+        <span
+          class="ja-attr-val"
+          :title="t('json.copyValue')"
+          :class="[valueClass(v), { copied: copiedVal === k }]"
+          @click.stop="copyVal(k, v)"
+          >{{ formatValue(v) }}</span
+        >
+        <JsonValueNote v-if="readings?.[attributePath(k)]" :reading="readings[attributePath(k)]" />
       </div>
-    </Transition>
+
+      <template v-if="relationships.length">
+        <div class="ja-section-title" style="padding-left: 0">relationships</div>
+        <div
+          v-for="[name, rel] in relationships"
+          :key="name"
+          class="ja-rel"
+          @contextmenu.prevent="emit('inspect', relPath(name), $event)"
+        >
+          <span class="ja-rel-name">{{ name }}</span>
+          <RelationshipLink :rel :resource-index @jump="(key) => emit('jump', key)" @fetch="(url) => emit('fetch', url)" @inspect="emit('inspect', relPath(name))" />
+        </div>
+      </template>
+    </div>
   </div>
 </template>
