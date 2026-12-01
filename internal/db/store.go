@@ -32,12 +32,6 @@ const vacuumPages = 256
 // literal rather than a bound parameter, and PRAGMA takes no parameters at all.
 var vacuum = fmt.Sprintf("PRAGMA incremental_vacuum(%d)", vacuumPages)
 
-// querier represents an interface for running queries against either *sql.DB or *writeTx.
-type querier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
 // Store provides access to the SQLite database.
 type Store struct {
 	db   *sql.DB
@@ -95,10 +89,10 @@ func (s *Store) Open(ctx context.Context) error {
 //go:embed schema.sql
 var schema string
 
-const schemaVersion = 4
+const schemaVersion = 5
 
-// Migrate creates the schema in a fresh database. It reports the path an incompatible database was
-// moved to, if it had to move one.
+// Migrate creates the schema in a fresh database and brings one of a recent version up to date. It
+// reports the path an incompatible database was moved to, if it had to move one.
 func (s *Store) Migrate(ctx context.Context) (string, error) {
 	var version, tables int
 	if err := s.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
@@ -107,11 +101,11 @@ func (s *Store) Migrate(ctx context.Context) (string, error) {
 	if version == schemaVersion {
 		return "", nil
 	}
-	if version == 2 || version == 3 {
-		return "", s.upgradeRecordMetadata(ctx, version)
+	if version >= 2 && version < schemaVersion {
+		return "", s.upgrade(ctx, version)
 	}
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT count(*) FROM sqlite_schema WHERE type = 'table'`).Scan(&tables); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type = 'table'`).
+		Scan(&tables); err != nil {
 		return "", fmt.Errorf("reading the schema: %w", err)
 	}
 	moved := ""
@@ -121,38 +115,112 @@ func (s *Store) Migrate(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	err := s.toCurrent(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, schema)
+		return err
+	})
 	if err != nil {
 		return moved, fmt.Errorf("creating the schema: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, schema); err != nil {
-		return moved, fmt.Errorf("creating the schema: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
-		return moved, fmt.Errorf("creating the schema: %w", err)
-	}
-	return moved, tx.Commit()
+	return moved, nil
 }
 
-func (s *Store) upgradeRecordMetadata(ctx context.Context, version int) error {
+// upgrades[v] brings a database of version v to the next one.
+var upgrades = map[int]func(context.Context, *sql.Tx) error{
+	2: execUpgrade(`ALTER TABLE records ADD COLUMN protocol_json TEXT NOT NULL DEFAULT '{}'`),
+	3: execUpgrade(`ALTER TABLE records ADD COLUMN sender_id TEXT NOT NULL DEFAULT ''`),
+	4: func(ctx context.Context, tx *sql.Tx) error {
+		if err := rebuild(ctx, tx, "record_bodies"); err != nil {
+			return err
+		}
+		return markBinaryBodies(ctx, tx)
+	},
+}
+
+func (s *Store) upgrade(ctx context.Context, version int) error {
+	err := s.toCurrent(ctx, func(tx *sql.Tx) error {
+		for ; version < schemaVersion; version++ {
+			if err := upgrades[version](ctx, tx); err != nil {
+				return fmt.Errorf("from version %d: %w", version, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("upgrading the schema: %w", err)
+	}
+	return nil
+}
+
+// toCurrent runs a change of the schema and stamps the current version in the same transaction.
+func (s *Store) toCurrent(ctx context.Context, change func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("upgrading record metadata: %w", err)
+		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if version == 2 {
-		if _, err := tx.ExecContext(ctx, `ALTER TABLE records ADD COLUMN protocol_json TEXT NOT NULL DEFAULT '{}'`); err != nil {
-			return fmt.Errorf("upgrading record metadata: %w", err)
-		}
-	}
-	if _, err := tx.ExecContext(ctx, `ALTER TABLE records ADD COLUMN sender_id TEXT NOT NULL DEFAULT ''`); err != nil {
-		return fmt.Errorf("upgrading record sender: %w", err)
+	if err := change(tx); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
-		return fmt.Errorf("upgrading record metadata: %w", err)
+		return err
 	}
 	return tx.Commit()
+}
+
+func execUpgrade(statement string) func(context.Context, *sql.Tx) error {
+	return func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, statement)
+		return err
+	}
+}
+
+// rebuild recreates a table as schema.sql defines it, keeping the columns both versions have.
+func rebuild(ctx context.Context, tx *sql.Tx, table string) error {
+	at := strings.Index(schema, "CREATE TABLE "+table+" (")
+	if at < 0 {
+		return fmt.Errorf("schema.sql has no table %s", table)
+	}
+	create := schema[at : at+strings.Index(schema[at:], ";")]
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE `+table+` RENAME TO old_`+table+`; `+create); err != nil {
+		return err
+	}
+	columns, err := queryAll(ctx, tx, scanString, `
+	SELECT name
+	FROM pragma_table_info(?)
+	WHERE name IN (SELECT name FROM pragma_table_info(?))`, table, "old_"+table)
+	if err != nil {
+		return err
+	}
+	kept := strings.Join(columns, ", ")
+	_, err = tx.ExecContext(ctx, `
+	INSERT INTO `+table+` (`+kept+`)
+	SELECT `+kept+` FROM old_`+table+`;
+	DROP TABLE old_`+table)
+	return err
+}
+
+func markBinaryBodies(ctx context.Context, tx *sql.Tx) error {
+	type body struct {
+		id, size int64
+		sample   []byte
+	}
+	bodies, err := queryAll(ctx, tx, func(row rowScanner) (body, error) {
+		var b body
+		return b, row.Scan(&b.id, &b.size, &b.sample)
+	}, `SELECT rowid, size, substr(content, 1, ?) FROM record_bodies`, domain.BodySniffBytes)
+	if err != nil {
+		return err
+	}
+	for _, b := range bodies {
+		if !domain.BinarySample(string(b.sample), b.size) {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE record_bodies SET is_binary = 1 WHERE rowid = ?`, b.id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // moveAside renames a database of another schema next to itself and reopens an empty one.

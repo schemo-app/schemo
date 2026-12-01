@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"time"
 
 	"schemo/internal/domain"
 )
@@ -20,7 +19,7 @@ func cookieRow(workspace string, c domain.JarCookie) (entity, error) {
 		c.Path = "/"
 	}
 	if c.WrittenAt == 0 {
-		c.WrittenAt = time.Now().UnixMilli()
+		c.WrittenAt = now()
 	}
 	data, err := encodeData(c)
 	if err != nil {

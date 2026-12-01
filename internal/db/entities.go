@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"schemo/internal/domain"
 	"schemo/internal/platform"
@@ -70,31 +69,24 @@ func putEntity(ctx context.Context, tx *writeTx, e entity) error {
 	}
 	action, err := actionFor(ctx, tx, "entities", e.ID)
 	if err != nil {
-		return fmt.Errorf("saving %s %s: %w", e.Kind, e.ID, err)
+		return err
 	}
 	if e.UpdatedAt == 0 {
-		e.UpdatedAt = time.Now().UnixMilli()
+		e.UpdatedAt = now()
 	}
 	if e.CreatedAt == 0 {
 		e.CreatedAt = e.UpdatedAt
 	}
-	parent := "parent_id = excluded.parent_id,"
-	if keepsParent[e.Kind] {
-		parent = ""
+	e.Version = versionUnagreed
+	changes := []string{"position", "name", "key", "data", "updated_at"}
+	if !keepsParent[e.Kind] {
+		changes = append(changes, "parent_id")
 	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO entities (id, workspace_id, kind, parent_id, position, name, key, data, version,
-		                      created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET `+parent+`
-		  position = excluded.position, name = excluded.name, key = excluded.key,
-		  data = excluded.data, updated_at = excluded.updated_at, deleted_at = NULL`,
-		e.ID, e.Workspace, e.Kind, e.Parent, e.Position, e.Name, e.Key, string(e.Data),
-		versionUnagreed, e.CreatedAt, e.UpdatedAt); err != nil {
+	if err := writeEntity(ctx, tx, e, changes...); err != nil {
 		if isUniqueViolation(err) {
 			return fmt.Errorf("%s %q: %w", e.Kind, e.Name, domain.ErrConflict)
 		}
-		return fmt.Errorf("saving %s %s: %w", e.Kind, e.ID, err)
+		return err
 	}
 	tx.touched(e.Kind, e.Workspace)
 	if !synced(e.Kind) {
@@ -115,41 +107,54 @@ func putRemote(ctx context.Context, tx *writeTx, e entity) error {
 	// A live row of this device with the same natural key but another id is the same thing made
 	// twice; the server's copy wins.
 	if e.Key != "" {
-		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM entities WHERE workspace_id = ? AND kind = ? AND key = ? AND id <> ?`,
-			e.Workspace, e.Kind, e.Key, e.ID); err != nil {
-			return fmt.Errorf("making room for %s %s: %w", e.Kind, e.ID, err)
+		if _, err := tx.ExecContext(ctx, `
+		DELETE FROM entities
+		WHERE workspace_id = ? AND kind = ? AND key = ? AND id <> ?`, e.Workspace, e.Kind, e.Key, e.ID); err != nil {
+			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO entities (id, workspace_id, kind, parent_id, position, name, key, data, version,
-		                      created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET
-		  parent_id = excluded.parent_id, position = excluded.position, name = excluded.name,
-		  key = excluded.key, data = excluded.data, version = excluded.version,
-		  updated_at = excluded.updated_at, deleted_at = NULL`,
-		e.ID, e.Workspace, e.Kind, e.Parent, e.Position, e.Name, e.Key, string(e.Data),
-		e.Version, e.CreatedAt, e.UpdatedAt); err != nil {
-		return fmt.Errorf("writing %s %s: %w", e.Kind, e.ID, err)
+	err := writeEntity(ctx, tx, e, "parent_id", "position", "name", "key", "data", "version", "updated_at")
+	if err != nil {
+		return err
 	}
 	tx.touched(e.Kind, e.Workspace)
 	return nil
 }
 
+// writeEntity inserts a row, or revives the row with its id and overwrites the changed columns.
+func writeEntity(ctx context.Context, tx *writeTx, e entity, changed ...string) error {
+	query, args := insertRow("entities", []column{
+		{"id", e.ID},
+		{"workspace_id", e.Workspace},
+		{"kind", e.Kind},
+		{"parent_id", e.Parent},
+		{"position", e.Position},
+		{"name", e.Name},
+		{"key", e.Key},
+		{"data", string(e.Data)},
+		{"version", e.Version},
+		{"created_at", e.CreatedAt},
+		{"updated_at", e.UpdatedAt},
+	})
+	_, err := tx.ExecContext(ctx, query+`
+	ON CONFLICT(id) DO UPDATE SET `+excluded(changed...)+`, deleted_at = NULL`, args...)
+	return err
+}
+
 // deleteEntities marks live rows gone and owes the server one deletion per row, in the order given.
 func deleteEntities(ctx context.Context, tx *writeTx, workspace string, rows []entity) error {
-	now := time.Now().UnixMilli()
+	at := now()
 	for _, row := range rows {
-		res, err := tx.ExecContext(ctx,
-			`UPDATE entities SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
-			now, now, row.ID)
+		res, err := tx.ExecContext(ctx, `
+		UPDATE entities
+		SET deleted_at = ?, updated_at = ?
+		WHERE id = ? AND deleted_at IS NULL`, at, at, row.ID)
 		if err != nil {
-			return fmt.Errorf("deleting %s %s: %w", row.Kind, row.ID, err)
+			return err
 		}
 		changed, err := res.RowsAffected()
 		if err != nil {
-			return fmt.Errorf("deleting %s %s: %w", row.Kind, row.ID, err)
+			return err
 		}
 		if changed == 0 {
 			continue
@@ -168,7 +173,7 @@ func deleteEntities(ctx context.Context, tx *writeTx, workspace string, rows []e
 const entityColumns = `kind, id, workspace_id, parent_id, position, name, key, data, version,
 	created_at, updated_at, deleted_at IS NOT NULL`
 
-func scanEntity(row interface{ Scan(...any) error }) (entity, error) {
+func scanEntity(row rowScanner) (entity, error) {
 	var (
 		e    entity
 		data string
@@ -181,9 +186,10 @@ func scanEntity(row interface{ Scan(...any) error }) (entity, error) {
 
 // getEntity reads one live row of a kind.
 func getEntity(ctx context.Context, q querier, kind domain.EntityType, id string) (entity, error) {
-	e, err := scanEntity(q.QueryRowContext(ctx,
-		`SELECT `+entityColumns+` FROM entities WHERE id = ? AND kind = ? AND deleted_at IS NULL`,
-		id, kind))
+	e, err := scanEntity(q.QueryRowContext(ctx, `
+	SELECT `+entityColumns+`
+	FROM entities
+	WHERE id = ? AND kind = ? AND deleted_at IS NULL`, id, kind))
 	if errors.Is(err, sql.ErrNoRows) {
 		return entity{}, fmt.Errorf("%s %s: %w", kind, id, domain.ErrNotFound)
 	}
@@ -208,30 +214,37 @@ func listEntities(
 	extra string,
 	args ...any,
 ) ([]entity, error) {
-	query := `SELECT ` + entityColumns + ` FROM entities
-		WHERE workspace_id = ? AND deleted_at IS NULL AND kind IN (` + placeholders(len(kinds)) + `)`
+	return selectEntities(ctx, q, entityColumns, workspace, kinds, extra, args...)
+}
+
+// selectEntities is listEntities with columns of the caller's own, in entityColumns' order.
+func selectEntities(
+	ctx context.Context,
+	q querier,
+	columns string,
+	workspace string,
+	kinds []domain.EntityType,
+	extra string,
+	args ...any,
+) ([]entity, error) {
+	where := `workspace_id = ? AND deleted_at IS NULL AND kind IN (` + placeholders(len(kinds)) + `)`
 	all := []any{workspace}
 	for _, kind := range kinds {
 		all = append(all, kind)
 	}
 	if extra != "" {
-		query += ` AND (` + extra + `)`
+		where += ` AND (` + extra + `)`
 		all = append(all, args...)
 	}
-	rows, err := q.QueryContext(ctx, query+` ORDER BY parent_id, position, created_at, id`, all...)
+	rows, err := queryAll(ctx, q, scanEntity, `
+	SELECT `+columns+`
+	FROM entities
+	WHERE `+where+`
+	ORDER BY parent_id, position, created_at, id`, all...)
 	if err != nil {
 		return nil, fmt.Errorf("listing %v: %w", kinds, err)
 	}
-	defer rows.Close()
-	out := []entity{}
-	for rows.Next() {
-		e, err := scanEntity(rows)
-		if err != nil {
-			return nil, fmt.Errorf("listing %v: %w", kinds, err)
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
+	return rows, nil
 }
 
 func kinds(k ...domain.EntityType) []domain.EntityType { return k }

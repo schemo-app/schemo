@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -86,13 +85,7 @@ func runEntity(
 		return domain.SyncEntity{}, false, nil
 	}
 
-	run := domain.CollectionRun{ID: id}
-	err := q.QueryRowContext(ctx,
-		`SELECT collection_id, ifnull(node_id, ''), environment, started_at, ifnull(finished_at, 0),
-		        passed, failed, duration_us
-		   FROM collection_runs WHERE id = ?`, id).
-		Scan(&run.CollectionID, &run.NodeID, &run.Environment, &run.StartedAt, &run.FinishedAt,
-			&run.Passed, &run.Failed, &run.DurationUs)
+	run, err := scanRun(q.QueryRowContext(ctx, selectRuns+` WHERE id = ?`, id))
 	if err != nil {
 		return absent(err, "run", id)
 	}
@@ -119,66 +112,22 @@ func runEntity(
 // bodiesOf reads the two sides of a record. A body too large to keep whole was never kept whole,
 // and the size beside it says what it really weighed.
 func bodiesOf(ctx context.Context, q querier, recordID string) ([]*historyv1.RecordBody, error) {
-	rows, err := q.QueryContext(ctx,
-		`SELECT side, content, size, truncated FROM record_bodies WHERE record_id = ?`, recordID)
-	if err != nil {
-		return nil, fmt.Errorf("reading the bodies of %s: %w", recordID, err)
-	}
-	defer rows.Close()
-
-	out := []*historyv1.RecordBody{}
-	for rows.Next() {
+	bodies, err := queryAll(ctx, q, func(row rowScanner) (*historyv1.RecordBody, error) {
 		var (
 			side      string
 			content   []byte
 			size      int64
-			truncated int
+			truncated bool
 		)
-		if err := rows.Scan(&side, &content, &size, &truncated); err != nil {
-			return nil, fmt.Errorf("reading the bodies of %s: %w", recordID, err)
-		}
-		out = append(out, historyv1.RecordBody_builder{
-			Side: BodySide(side), Content: content, Size: size, Truncated: truncated != 0,
-		}.Build())
-	}
-	return out, rows.Err()
-}
-
-func resultsOf(ctx context.Context, q querier, runID string) ([]domain.CollectionRunResult, error) {
-	rows, err := q.QueryContext(ctx,
-		`SELECT node_id, position, status, ok, duration_us, error, ifnull(record_id, ''),
-		        assertions_passed, assertions_total, failure, skipped
-		   FROM collection_run_results WHERE run_id = ? ORDER BY position`, runID)
+		err := row.Scan(&side, &content, &size, &truncated)
+		return historyv1.RecordBody_builder{
+			Side: BodySide(side), Content: content, Size: size, Truncated: truncated,
+		}.Build(), err
+	}, `SELECT side, content, size, truncated FROM record_bodies WHERE record_id = ?`, recordID)
 	if err != nil {
-		return nil, fmt.Errorf("reading the rows of run %s: %w", runID, err)
+		return nil, fmt.Errorf("reading the bodies of %s: %w", recordID, err)
 	}
-	defer rows.Close()
-
-	out := []domain.CollectionRunResult{}
-	for rows.Next() {
-		var (
-			row     domain.CollectionRunResult
-			status  sql.NullInt64
-			failure string
-		)
-		if err := rows.Scan(&row.NodeID, &row.Position, &status, &row.OK, &row.DurationUs,
-			&row.Error, &row.RecordID, &row.AssertionsPassed, &row.AssertionsTotal, &failure,
-			&row.Skipped); err != nil {
-			return nil, fmt.Errorf("reading the rows of run %s: %w", runID, err)
-		}
-		if status.Valid {
-			code := int(status.Int64)
-			row.Status = &code
-		}
-		if failure != "" {
-			row.Failure = &domain.Failure{}
-			if err := json.Unmarshal([]byte(failure), row.Failure); err != nil {
-				return nil, fmt.Errorf("reading a failure of run %s: %w", runID, err)
-			}
-		}
-		out = append(out, row)
-	}
-	return out, rows.Err()
+	return bodies, nil
 }
 
 // moment is a moment kept as Unix milliseconds, as the contract carries it. A zero is left out

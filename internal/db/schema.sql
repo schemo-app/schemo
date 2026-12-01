@@ -138,14 +138,17 @@ CREATE INDEX records_url
     ON records(workspace_id, url)
     WHERE deleted_at IS NULL;
 
+-- Bodies weigh megabytes: with a rowid the key stays small, and the content goes last so that reading
+-- the columns before it does not read the body.
 CREATE TABLE record_bodies (
     record_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
     side TEXT NOT NULL CHECK (side IN ('request', 'response')),
-    content BLOB,
     size INTEGER NOT NULL DEFAULT 0,
     truncated INTEGER NOT NULL DEFAULT 0 CHECK (truncated IN (0, 1)),
+    is_binary INTEGER NOT NULL DEFAULT 0 CHECK (is_binary IN (0, 1)),
+    content BLOB,
     PRIMARY KEY (record_id, side)
-) WITHOUT ROWID;
+);
 
 CREATE TABLE script_runs (
     id TEXT PRIMARY KEY,

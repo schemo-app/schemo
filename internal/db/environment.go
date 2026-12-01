@@ -333,10 +333,3 @@ func (s *Store) VariableValue(ctx context.Context, workspaceID, id string) (stri
 	v, _, err := variableFrom(row)
 	return v.Value, err
 }
-
-func nullIfEmpty(s string) any {
-	if s == "" {
-		return nil
-	}
-	return s
-}

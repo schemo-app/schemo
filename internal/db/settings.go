@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"schemo/internal/domain"
 )
@@ -24,7 +23,10 @@ func (s *Store) Setting(ctx context.Context, key string) (string, bool, error) {
 }
 
 func (s *Store) SaveSetting(ctx context.Context, key, value string) error {
-	return saveSettingIn(ctx, s.db, key, value)
+	if err := saveSettingIn(ctx, s.db, key, value); err != nil {
+		return fmt.Errorf("saving setting %s: %w", key, err)
+	}
+	return nil
 }
 
 // Preferences is the stored settings document, secrets included, with defaults for anything
@@ -57,14 +59,11 @@ func (s *Store) SyncScopes(ctx context.Context) (domain.SyncScopes, error) {
 
 // saveSettingIn shares the upsert between standalone writes and larger transactions.
 func saveSettingIn(ctx context.Context, tx execer, key, value string) error {
-	_, err := tx.ExecContext(ctx,
-		`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-		 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-		key, value, time.Now().UnixMilli())
-	if err != nil {
-		return fmt.Errorf("saving setting %s: %w", key, err)
-	}
-	return nil
+	return upsert(ctx, tx, "settings", []column{
+		{"key", key},
+		{"value", value},
+		{"updated_at", now()},
+	}, "key")
 }
 
 // Which environment a request resolves against is not here: it is a column of the workspace row

@@ -122,37 +122,26 @@ func (s *Store) FindEnvironments(ctx context.Context, workspaceID string) ([]dom
 
 // FindHistory reads calls newest first, without bodies: a row is drawn from its address alone.
 func (s *Store) FindHistory(ctx context.Context, workspaceID string) ([]domain.SearchHit, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, method, url, started_at, ifnull(tab_title, '')
-		   FROM records WHERE workspace_id = ? AND deleted_at IS NULL
-		  ORDER BY started_at DESC, seq DESC`, workspaceID)
+	out, err := queryAll(ctx, s.db, scanHistoryHit, `
+	SELECT id, method, url, started_at, ifnull(tab_title, '')
+	FROM records
+	WHERE workspace_id = ? AND deleted_at IS NULL
+	ORDER BY started_at DESC, seq DESC`, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("searching records: %w", err)
 	}
-	defer rows.Close()
+	return out, nil
+}
 
-	out := []domain.SearchHit{}
-	for rows.Next() {
-		var id, method, url, tabTitle string
-		var startedAt int64
-		if err := rows.Scan(&id, &method, &url, &startedAt, &tabTitle); err != nil {
-			return nil, fmt.Errorf("searching records: %w", err)
-		}
-		var path []string
-		if tabTitle != "" {
-			path = []string{tabTitle}
-		}
-		out = append(out, domain.SearchHit{
-			Kind:  domain.SearchHistory,
-			ID:    id,
-			Title: url,
-			Path:  path,
-			Badge: method,
-			At:    startedAt,
-			Open:  domain.SearchOpen{Target: domain.TargetHistory, ID: id},
-		})
+func scanHistoryHit(row rowScanner) (domain.SearchHit, error) {
+	hit := domain.SearchHit{Kind: domain.SearchHistory}
+	var tabTitle string
+	err := row.Scan(&hit.ID, &hit.Badge, &hit.Title, &hit.At, &tabTitle)
+	if tabTitle != "" {
+		hit.Path = []string{tabTitle}
 	}
-	return out, rows.Err()
+	hit.Open = domain.SearchOpen{Target: domain.TargetHistory, ID: hit.ID}
+	return hit, err
 }
 
 type treeRow struct {

@@ -305,3 +305,47 @@ func TestSenderUpgradeKeepsExistingHistory(t *testing.T) {
 		t.Fatalf("Record after upgrade = %+v, %v", record, err)
 	}
 }
+
+func TestBodyUpgradeTellsBinaryBodiesFromTheirContent(t *testing.T) {
+	store := newMigratedStore(t)
+	ctx := t.Context()
+	video := "\x00\x00\x00\x20ftypisom" + strings.Repeat("\xff\x00", domain.BodySniffBytes)
+	saved := sampleRecord("old-bodies", domain.SourceManual)
+	body := domain.BodyOf(video, false)
+	saved.ResponseBody = &body
+	if err := store.SaveRecord(ctx, ws, saved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().ExecContext(ctx, `
+		CREATE TABLE version4 (
+		    record_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+		    side TEXT NOT NULL,
+		    content BLOB,
+		    size INTEGER NOT NULL DEFAULT 0,
+		    truncated INTEGER NOT NULL DEFAULT 0,
+		    PRIMARY KEY (record_id, side)
+		) WITHOUT ROWID;
+		INSERT INTO version4 SELECT record_id, side, content, size, truncated FROM record_bodies;
+		DROP TABLE record_bodies;
+		ALTER TABLE version4 RENAME TO record_bodies;
+		PRAGMA user_version = 4`); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := store.Migrate(ctx); moved != "" || err != nil {
+		t.Fatalf("Migrate = %q, %v", moved, err)
+	}
+
+	record, err := store.Record(ctx, "old-bodies")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref := record.ResponseBody; ref == nil || !ref.Binary || ref.Size != int64(len(video)) {
+		t.Errorf("response body after upgrade = %+v, want binary with its size", ref)
+	}
+	if ref := record.RequestBody; ref == nil || ref.Binary {
+		t.Errorf("request body after upgrade = %+v, want text", ref)
+	}
+	if read, err := store.ReadBody(ctx, "old-bodies", domain.SideResponse); err != nil || read != video {
+		t.Errorf("ReadBody after upgrade = %d bytes, %v; want the %d bytes saved", len(read), err, len(video))
+	}
+}

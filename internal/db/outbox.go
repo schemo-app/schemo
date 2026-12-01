@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"time"
 
 	"schemo/internal/domain"
 )
@@ -51,25 +49,23 @@ func enqueue(
 		// refuses it, and the row it was written to goes back with the transaction.
 		return domain.Refuse(domain.CodeWorkspaceReadOnly, domain.ErrNotAllowed, nil)
 	}
-	_, err = tx.ExecContext(ctx,
-		`INSERT INTO sync_queue (id, workspace_id, entity_type, entity_id, action, operation_id,
-                         created_at)
-		 VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, lower(hex(randomblob(16))), ?)
-		 ON CONFLICT(workspace_id, entity_type, entity_id) WHERE status <> 'sending'
-		 DO UPDATE SET
-		   action = CASE
-		     WHEN sync_queue.action = 'delete' OR excluded.action = 'delete' THEN 'delete'
-		     WHEN sync_queue.action = 'create' OR excluded.action = 'create' THEN 'create'
-		     ELSE 'update' END,
-		   operation_id = excluded.operation_id,
-		   status = 'pending',
-		   reason = '',
-		   retry_count = 0,
-		   next_retry_at = NULL,
-		   offered = 0`,
-		workspaceID, entityType, entityID, action, time.Now().UnixMilli())
+	_, err = tx.ExecContext(ctx, `
+	INSERT INTO sync_queue (id, operation_id, workspace_id, entity_type, entity_id, action, created_at)
+	VALUES (lower(hex(randomblob(16))), lower(hex(randomblob(16))), ?, ?, ?, ?, ?)
+	ON CONFLICT(workspace_id, entity_type, entity_id) WHERE status <> 'sending' DO UPDATE SET
+		action = CASE
+			WHEN sync_queue.action = 'delete' OR excluded.action = 'delete' THEN 'delete'
+			WHEN sync_queue.action = 'create' OR excluded.action = 'create' THEN 'create'
+			ELSE 'update'
+		END,
+		operation_id = excluded.operation_id,
+		status = 'pending',
+		reason = '',
+		retry_count = 0,
+		next_retry_at = NULL,
+		offered = 0`, workspaceID, entityType, entityID, action, now())
 	if err != nil {
-		return fmt.Errorf("queueing %s %s: %w", entityType, entityID, err)
+		return err
 	}
 	tx.workspaces[workspaceID] = struct{}{}
 	return nil
@@ -93,14 +89,13 @@ func (r workspaceRights) mayChange(kind domain.EntityType) bool {
 
 func rightsIn(ctx context.Context, tx *writeTx, workspaceID string) (workspaceRights, error) {
 	var remote, access string
-	err := tx.QueryRowContext(ctx,
-		`SELECT remote_workspace_id, access_json FROM workspaces WHERE id = ?`, workspaceID).
-		Scan(&remote, &access)
+	err := tx.QueryRowContext(ctx, `SELECT remote_workspace_id, access_json FROM workspaces WHERE id = ?`,
+		workspaceID).Scan(&remote, &access)
 	if errors.Is(err, sql.ErrNoRows) {
 		return workspaceRights{access: domain.OwnAccess()}, nil
 	}
 	if err != nil {
-		return workspaceRights{}, fmt.Errorf("reading the link of %s: %w", workspaceID, err)
+		return workspaceRights{}, err
 	}
 	return workspaceRights{linked: remote != "", access: accessOf(access)}, nil
 }
@@ -113,7 +108,7 @@ func actionFor(ctx context.Context, tx *writeTx, table, id string) (domain.Actio
 		return actionCreate, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("reading whether %s is already here: %w", id, err)
+		return "", err
 	}
 	return actionUpdate, nil
 }
@@ -133,23 +128,4 @@ func queueAll(
 		}
 	}
 	return nil
-}
-
-// idsOf executes a single-column SQL query and returns the results as a slice of ID strings.
-func idsOf(ctx context.Context, tx *writeTx, query string, args ...any) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
 }

@@ -18,32 +18,31 @@ func (s *Store) ApplyHistoryPage(
 	cursor int64,
 ) (int, error) {
 	skipped := 0
-
-	err := s.inTx(ctx, "applying the history the server sent", func(tx *writeTx) error {
+	err := s.inTx(ctx, "applying the history the server sent to "+workspaceID, func(tx *writeTx) error {
 		for _, change := range changes {
 			if _, err := tx.ExecContext(ctx, `SAVEPOINT row`); err != nil {
-				return fmt.Errorf("applying record %s: %w", change.RecordID, err)
+				return err
 			}
 			if err := applyRecord(ctx, tx, workspaceID, change); err != nil {
 				if _, err := tx.ExecContext(ctx, `ROLLBACK TO row`); err != nil {
-					return fmt.Errorf("applying record %s: %w", change.RecordID, err)
+					return err
 				}
 				skipped++
 				continue
 			}
 			if _, err := tx.ExecContext(ctx, `RELEASE row`); err != nil {
-				return fmt.Errorf("applying record %s: %w", change.RecordID, err)
+				return err
 			}
 		}
 
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO workspace_sync (workspace_id, last_history_seq) VALUES (?, ?)
-			 ON CONFLICT(workspace_id) DO UPDATE
-			   SET last_history_seq = max(workspace_sync.last_history_seq, excluded.last_history_seq)`,
-			workspaceID, cursor); err != nil {
-			return fmt.Errorf("moving the history cursor of %s: %w", workspaceID, err)
-		}
-		return nil
+		query, args := insertRow("workspace_sync", []column{
+			{"workspace_id", workspaceID},
+			{"last_history_seq", cursor},
+		})
+		_, err := tx.ExecContext(ctx, query+`
+		ON CONFLICT(workspace_id) DO UPDATE SET
+			last_history_seq = max(workspace_sync.last_history_seq, excluded.last_history_seq)`, args...)
+		return err
 	})
 	return skipped, err
 }
@@ -69,24 +68,22 @@ func applyRecord(
 // deleteRecord marks a record gone and clears what hangs off it: bodies, report lines and
 // assertions. The run stays; it is a document of its own and its other records are still there.
 func deleteRecord(ctx context.Context, tx *writeTx, id string) (bool, error) {
-	res, err := tx.ExecContext(ctx,
-		`UPDATE records SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, now(), id)
+	res, err := tx.ExecContext(ctx, `
+	UPDATE records
+	SET deleted_at = ?
+	WHERE id = ? AND deleted_at IS NULL`, now(), id)
 	if err != nil {
-		return false, fmt.Errorf("taking back record %s: %w", id, err)
+		return false, err
 	}
-	changed, err := res.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("taking back record %s: %w", id, err)
-	}
-	if changed == 0 {
-		return false, nil
+	if changed, err := res.RowsAffected(); err != nil || changed == 0 {
+		return false, err
 	}
 	for _, orphan := range []string{
 		`DELETE FROM record_bodies WHERE record_id = ?`,
 		`DELETE FROM script_runs WHERE record_id = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, orphan, id); err != nil {
-			return false, fmt.Errorf("clearing what belongs to record %s: %w", id, err)
+			return false, err
 		}
 	}
 	return true, nil
@@ -100,53 +97,35 @@ func writeRecord(
 	seq int64,
 	cachedAt *int64,
 ) error {
-	headers, err := json.Marshal(domain.OrEmpty(record.RequestHeaders))
-	if err != nil {
-		return fmt.Errorf("applying record %s: %w", record.ID, err)
-	}
-	back, err := json.Marshal(domain.OrEmpty(record.ResponseHeaders))
-	if err != nil {
-		return fmt.Errorf("applying record %s: %w", record.ID, err)
-	}
 	writes, err := cookieWritesJSON(ctx, tx, record.ID, record.CookieWrites)
 	if err != nil {
 		return fmt.Errorf("applying record %s: %w", record.ID, err)
 	}
-
-	protocol, err := json.Marshal(record.ProtocolRecord)
+	columns, err := recordRow(workspaceID, record, writes, finishedAt(record), now())
 	if err != nil {
-		return fmt.Errorf("encoding protocol metadata of %s: %w", record.ID, err)
+		return fmt.Errorf("applying record %s: %w", record.ID, err)
 	}
+	query, args := insertRow("records", append(columns,
+		column{"remote_seq", seq}, column{"cached_at", cachedAt}, column{"is_remote", true}))
 
 	// The server holds the record now: clear the cache mark and take its cookie writes, unless a local
 	// undo is still owed.
-	_, err = tx.ExecContext(ctx,
-		`INSERT INTO records (id, workspace_id, source, method, url, status, status_text,
-		                      content_type, error, cancelled, duration_us, dns_us, connect_us,
-		                      tls_us, wait_us, download_us, request_bytes, response_bytes,
-		                      request_headers_json, response_headers_json, cookie_writes_json,
-		                      started_at, finished_at, node_id, run_id, agent, tab_id, tab_title,
-		                      tab_url, favicon_url, updated_at, remote_seq, cached_at, is_remote, protocol_json, sender_id)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-		         ?, ?, ?, ?, ?, ?, 1, ?, ?)
-		 ON CONFLICT(id) DO UPDATE SET
-		     remote_seq = max(records.remote_seq, excluded.remote_seq),
-             sender_id = CASE WHEN records.sender_id = '' THEN excluded.sender_id ELSE records.sender_id END,
-		     cookie_writes_json = CASE
-		         WHEN records.is_remote = 1 AND excluded.remote_seq > records.remote_seq
-		              AND NOT EXISTS (SELECT 1 FROM sync_queue
-		                              WHERE workspace_id = records.workspace_id
-		                                AND entity_type = ? AND entity_id = records.id)
-		         THEN excluded.cookie_writes_json ELSE records.cookie_writes_json END,
-		     cached_at = CASE WHEN excluded.cached_at IS NULL THEN NULL ELSE records.cached_at END`,
-		record.ID, workspaceID, string(record.Source), record.Method, record.URL, record.Status,
-		record.StatusText, record.ContentType, record.Error, record.Cancelled,
-		record.DurationUs, record.DNSUs, record.ConnectUs, record.TLSUs, record.WaitUs,
-		record.DownloadUs, record.RequestBytes, record.ResponseBytes,
-		string(headers), string(back), writes, record.StartedAt, finishedAt(record),
-		record.NodeID, nullIfEmpty(record.RunID), record.Agent, nullIfZero(record.TabID),
-		nullIfEmpty(record.TabTitle), nullIfEmpty(record.TabURL), nullIfEmpty(record.FavIconURL),
-		now(), seq, cachedAt, string(protocol), record.SenderID, string(entityRecord))
+	_, err = tx.ExecContext(ctx, query+`
+	ON CONFLICT(id) DO UPDATE SET
+		remote_seq = max(records.remote_seq, excluded.remote_seq),
+		sender_id = CASE WHEN records.sender_id = '' THEN excluded.sender_id ELSE records.sender_id END,
+		cookie_writes_json = CASE
+			WHEN records.is_remote = 1 AND excluded.remote_seq > records.remote_seq
+				AND NOT EXISTS (
+					SELECT 1
+					FROM sync_queue
+					WHERE workspace_id = records.workspace_id
+						AND entity_type = :entity_type AND entity_id = records.id)
+			THEN excluded.cookie_writes_json
+			ELSE records.cookie_writes_json
+		END,
+		cached_at = CASE WHEN excluded.cached_at IS NULL THEN NULL ELSE records.cached_at END`,
+		append(args, sql.Named("entity_type", string(entityRecord)))...)
 	if err != nil {
 		return fmt.Errorf("applying record %s: %w", record.ID, err)
 	}
@@ -165,10 +144,7 @@ func cookieWritesJSON(
 		return "", err
 	}
 	encoded, err := json.Marshal(domain.OrEmpty(held))
-	if err != nil {
-		return "", fmt.Errorf("encoding the cookie writes: %w", err)
-	}
-	return string(encoded), nil
+	return string(encoded), err
 }
 
 // localWrites answers what the arriving record left out. Nothing is read unless a value arrived
@@ -188,10 +164,9 @@ func localWrites(
 	}
 
 	var stored []byte
-	err := tx.QueryRowContext(ctx, `SELECT cookie_writes_json FROM records WHERE id = ?`,
-		recordID).Scan(&stored)
+	err := tx.QueryRowContext(ctx, `SELECT cookie_writes_json FROM records WHERE id = ?`, recordID).Scan(&stored)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("reading the cookie writes of %s: %w", recordID, err)
+		return nil, err
 	}
 	// A cookie is found by what names it — the name, the domain and the path — and the jar holds no
 	// two alike.
@@ -244,7 +219,7 @@ func (s *Store) ApplyHistorySnapshot(
 	records []domain.Record,
 	from, head int64,
 ) error {
-	return s.inTx(ctx, "applying a snapshot of the history the server holds", func(tx *writeTx) error {
+	return s.inTx(ctx, "applying the history snapshot of "+workspaceID, func(tx *writeTx) error {
 		bound, held := from, make([]any, 0, len(records)+3)
 		for _, record := range records {
 			if err := writeRecord(ctx, tx, workspaceID, record, 0, nil); err != nil {
@@ -256,24 +231,23 @@ func (s *Store) ApplyHistorySnapshot(
 			}
 		}
 
-		query := `UPDATE records SET deleted_at = ?
-		           WHERE workspace_id = ? AND is_remote = 1 AND cached_at IS NULL
-		             AND deleted_at IS NULL AND started_at >= ?`
+		query := `
+		UPDATE records
+		SET deleted_at = ?
+		WHERE workspace_id = ? AND is_remote = 1 AND cached_at IS NULL AND deleted_at IS NULL
+		  AND started_at >= ?`
 		args := []any{now(), workspaceID, bound}
 		if len(held) > 0 {
 			query += ` AND id NOT IN (` + placeholders(len(held)) + `)`
 			args = append(args, held...)
 		}
 		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
-			return fmt.Errorf("dropping what the server no longer holds: %w", err)
+			return err
 		}
 
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO workspace_sync (workspace_id, last_history_seq) VALUES (?, ?)
-			 ON CONFLICT(workspace_id) DO UPDATE SET last_history_seq = excluded.last_history_seq`,
-			workspaceID, head); err != nil {
-			return fmt.Errorf("moving the history cursor of %s: %w", workspaceID, err)
-		}
-		return nil
+		return upsert(ctx, tx, "workspace_sync", []column{
+			{"workspace_id", workspaceID},
+			{"last_history_seq", head},
+		}, "workspace_id")
 	})
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"schemo/internal/domain"
 )
@@ -85,8 +86,14 @@ func (s *Store) CollectionsWithRequestURLs(ctx context.Context, workspaceID stri
 	return s.collections(ctx, workspaceID, true)
 }
 
+// treeColumns read only what the tree shows of a request: its body, headers and scripts can weigh
+// megabytes.
+var treeColumns = strings.Replace(entityColumns, "data", `CASE kind WHEN 'request' THEN json_object(
+	'method', data->>'$.method', 'protocol', data->>'$.protocol', 'url', data->>'$.url',
+	'description', data->>'$.description', 'auth', data->'$.auth') ELSE data END`, 1)
+
 func (s *Store) collections(ctx context.Context, workspaceID string, includeURLs bool) ([]domain.Collection, error) {
-	rows, err := listEntities(ctx, s.db, workspaceID,
+	rows, err := selectEntities(ctx, s.db, treeColumns, workspaceID,
 		kinds(domain.EntityCollection, domain.EntityRequest), "")
 	if err != nil {
 		return nil, err
@@ -242,7 +249,7 @@ func (s *Store) SaveNode(ctx context.Context, node domain.CollectionNode) error 
 	return s.inTx(ctx, "saving node "+node.ID, func(tx *writeTx) error {
 		parent, err := getEntity(ctx, tx, domain.EntityCollection, node.CollectionID)
 		if err != nil {
-			return fmt.Errorf("saving node %s: %w", node.ID, err)
+			return err
 		}
 		row, err := nodeRow(parent.Workspace, node)
 		if err != nil {
@@ -270,9 +277,10 @@ func (s *Store) DeleteCollection(ctx context.Context, workspaceID, id string) er
 				requests = append(requests, row)
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM collection_runs WHERE collection_id IN (`+
-			placeholders(len(ids))+`)`, ids...); err != nil {
-			return fmt.Errorf("deleting the runs of %s: %w", id, err)
+		_, err = tx.ExecContext(ctx, `DELETE FROM collection_runs WHERE collection_id IN (`+placeholders(len(ids))+`)`,
+			ids...)
+		if err != nil {
+			return err
 		}
 		gone := map[string]bool{}
 		for _, folder := range folders {
@@ -301,9 +309,10 @@ func (s *Store) DeleteNode(ctx context.Context, id string) error {
 
 func (s *Store) NextPosition(ctx context.Context, workspaceID, collectionID string) (int64, error) {
 	var next int64
-	err := s.db.QueryRowContext(ctx,
-		`SELECT ifnull(max(position), -1) + 1 FROM entities
-		  WHERE workspace_id = ? AND parent_id = ? AND kind IN (?, ?) AND deleted_at IS NULL`,
+	err := s.db.QueryRowContext(ctx, `
+	SELECT ifnull(max(position), -1) + 1
+	FROM entities
+	WHERE workspace_id = ? AND parent_id = ? AND kind IN (?, ?) AND deleted_at IS NULL`,
 		workspaceID, collectionID, domain.EntityCollection, domain.EntityRequest).Scan(&next)
 	if err != nil {
 		return 0, fmt.Errorf("reading the next position in %s: %w", collectionID, err)
@@ -335,7 +344,7 @@ func (s *Store) move(
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE entities SET parent_id = ?, updated_at = ? WHERE id = ?`,
 			parent, now(), id); err != nil {
-			return fmt.Errorf("moving %s: %w", id, err)
+			return err
 		}
 		if err := enqueue(ctx, tx, workspaceID, kind, id, actionUpdate); err != nil {
 			return err
@@ -370,7 +379,7 @@ func renumber(ctx context.Context, tx *writeTx, workspaceID, parent, moved strin
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE entities SET position = ?, updated_at = ? WHERE id = ?`,
 			i, now(), row.ID); err != nil {
-			return fmt.Errorf("numbering %s: %w", row.ID, err)
+			return err
 		}
 		if err := enqueue(ctx, tx, workspaceID, row.Kind, row.ID, actionUpdate); err != nil {
 			return err

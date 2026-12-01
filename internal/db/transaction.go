@@ -29,7 +29,7 @@ func (s *Store) inTx(ctx context.Context, what string, fn func(tx *writeTx) erro
 
 	write := &writeTx{Tx: tx, workspaces: map[string]struct{}{}, changed: map[domain.Changed]struct{}{}}
 	if err := fn(write); err != nil {
-		return err
+		return fmt.Errorf("%s: %w", what, err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("%s: %w", what, err)

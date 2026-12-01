@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/schemo-app/proto/secret"
 
@@ -21,8 +20,7 @@ func (s *Store) ApplyPage(
 	cursor int64,
 ) (int, error) {
 	skipped := 0
-
-	err := s.inTx(ctx, "applying what the server sent", func(tx *writeTx) error {
+	err := s.inTx(ctx, "applying what the server sent to "+workspaceID, func(tx *writeTx) error {
 		left, err := unsettledRows(ctx, tx, workspaceID)
 		if err != nil {
 			return err
@@ -32,27 +30,27 @@ func (s *Store) ApplyPage(
 				continue
 			}
 			if _, err := tx.ExecContext(ctx, `SAVEPOINT row`); err != nil {
-				return fmt.Errorf("applying %s: %w", change.Entity.ID, err)
+				return err
 			}
 			if err := applyEntity(ctx, tx, workspaceID, change.Entity); err != nil {
 				if _, err := tx.ExecContext(ctx, `ROLLBACK TO row`); err != nil {
-					return fmt.Errorf("applying %s: %w", change.Entity.ID, err)
+					return err
 				}
 				skipped++
 			}
 			if _, err := tx.ExecContext(ctx, `RELEASE row`); err != nil {
-				return fmt.Errorf("applying %s: %w", change.Entity.ID, err)
+				return err
 			}
 		}
 
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO workspace_sync (workspace_id, last_sync_seq) VALUES (?, ?)
-			 ON CONFLICT(workspace_id) DO UPDATE
-			   SET last_sync_seq = max(workspace_sync.last_sync_seq, excluded.last_sync_seq)`,
-			workspaceID, cursor); err != nil {
-			return fmt.Errorf("moving the cursor of %s: %w", workspaceID, err)
-		}
-		return nil
+		query, args := insertRow("workspace_sync", []column{
+			{"workspace_id", workspaceID},
+			{"last_sync_seq", cursor},
+		})
+		_, err = tx.ExecContext(ctx, query+`
+		ON CONFLICT(workspace_id) DO UPDATE SET
+			last_sync_seq = max(workspace_sync.last_sync_seq, excluded.last_sync_seq)`, args...)
+		return err
 	})
 	return skipped, err
 }
@@ -75,32 +73,26 @@ func (u unsettled) holds(workspaceID string, entity domain.SyncEntity) bool {
 // and read-only workspace entries do not count.
 func unsettledRows(ctx context.Context, tx *writeTx, workspaceID string) (unsettled, error) {
 	var access string
-	err := tx.QueryRowContext(ctx,
-		`SELECT access_json FROM workspaces WHERE id = ?`, workspaceID).Scan(&access)
+	err := tx.QueryRowContext(ctx, `SELECT access_json FROM workspaces WHERE id = ?`, workspaceID).Scan(&access)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("reading the access to %s: %w", workspaceID, err)
+		return nil, err
 	}
 	held := unsettled{}
 	if err == nil && !accessOf(access).Write {
 		return held, nil
 	}
-
-	rows, err := tx.QueryContext(ctx,
-		`SELECT entity_type, entity_id FROM sync_queue
-		  WHERE workspace_id = ? AND status <> 'parked' AND offered = 0
-		    AND entity_type NOT IN (?, ?)`, workspaceID, entityRecord, entityRun)
-	if err != nil {
-		return nil, fmt.Errorf("reading what %s still owes: %w", workspaceID, err)
+	rows, err := queryAll(ctx, tx, func(row rowScanner) ([2]string, error) {
+		var key [2]string
+		return key, row.Scan(&key[0], &key[1])
+	}, `
+	SELECT entity_type, entity_id
+	FROM sync_queue
+	WHERE workspace_id = ? AND status <> 'parked' AND offered = 0 AND entity_type NOT IN (?, ?)`,
+		workspaceID, entityRecord, entityRun)
+	for _, key := range rows {
+		held[key] = struct{}{}
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var kind, id string
-		if err := rows.Scan(&kind, &id); err != nil {
-			return nil, fmt.Errorf("reading what %s still owes: %w", workspaceID, err)
-		}
-		held[[2]string{kind, id}] = struct{}{}
-	}
-	return held, rows.Err()
+	return held, err
 }
 
 // applyEntity writes one entity the server sent.
@@ -116,11 +108,12 @@ func applyEntity(ctx context.Context, tx *writeTx, workspaceID string, in domain
 		return fmt.Errorf("applying a %s is not a thing this device does", in.Kind)
 	}
 	if in.Deleted {
-		_, err := tx.ExecContext(ctx,
-			`UPDATE entities SET version = ?, deleted_at = ?, updated_at = ? WHERE id = ?`,
-			in.Version, now(), in.UpdatedAt, in.ID)
+		_, err := tx.ExecContext(ctx, `
+		UPDATE entities
+		SET version = ?, deleted_at = ?, updated_at = ?
+		WHERE id = ?`, in.Version, now(), in.UpdatedAt, in.ID)
 		if err != nil {
-			return fmt.Errorf("deleting %s %s: %w", in.Kind, in.ID, err)
+			return err
 		}
 		tx.touched(in.Kind, workspaceID)
 		return nil
@@ -135,7 +128,7 @@ func applyEntity(ctx context.Context, tx *writeTx, workspaceID string, in domain
 	if len(in.Withheld) > 0 {
 		data, err := secret.Restore(row.Data, in.Withheld, heldData(ctx, tx, row))
 		if err != nil {
-			return fmt.Errorf("reading %s %s: %w", in.Kind, in.ID, err)
+			return err
 		}
 		row.Data = data
 	}
@@ -158,29 +151,21 @@ func applyWorkspace(
 	}
 
 	if entity.Name == "" && len(entity.Data) == 0 {
-		_, err := tx.ExecContext(ctx,
-			`UPDATE workspaces SET version = ?, updated_at = ? WHERE id = ?`,
+		_, err := tx.ExecContext(ctx, `UPDATE workspaces SET version = ?, updated_at = ? WHERE id = ?`,
 			entity.Version, entity.UpdatedAt, workspaceID)
-		if err != nil {
-			return fmt.Errorf("moving the workspace to the server's version: %w", err)
-		}
-		return nil
+		return err
 	}
 	var data struct {
 		Color string `json:"color"`
 	}
 	if len(entity.Data) > 0 {
 		if err := json.Unmarshal(entity.Data, &data); err != nil {
-			return fmt.Errorf("reading the workspace the server sent: %w", err)
+			return err
 		}
 	}
-	_, err := tx.ExecContext(ctx,
-		`UPDATE workspaces SET name = ?, color = ?, version = ?, updated_at = ? WHERE id = ?`,
-		entity.Name, data.Color, entity.Version, entity.UpdatedAt, workspaceID)
-	if err != nil {
-		return fmt.Errorf("writing the workspace the server sent: %w", err)
-	}
-	return nil
+	_, err := tx.ExecContext(ctx, `
+	UPDATE workspaces
+	SET name = ?, color = ?, version = ?, updated_at = ?
+	WHERE id = ?`, entity.Name, data.Color, entity.Version, entity.UpdatedAt, workspaceID)
+	return err
 }
-
-func now() int64 { return time.Now().UnixMilli() }

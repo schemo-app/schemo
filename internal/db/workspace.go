@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"schemo/internal/domain"
 )
@@ -19,26 +18,13 @@ func (s *Store) Workspaces(ctx context.Context) ([]domain.Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, kind, color, created_at, updated_at, remote_workspace_id, access_json
-		   FROM workspaces WHERE `+visible+` ORDER BY position, created_at`, args...)
+	out, err := queryAll(ctx, s.db, scanWorkspace, selectWorkspaces+`
+	WHERE `+visible+`
+	ORDER BY position, created_at`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("reading workspaces: %w", err)
 	}
-	defer rows.Close()
-
-	out := []domain.Workspace{}
-	for rows.Next() {
-		var w domain.Workspace
-		var access string
-		if err := rows.Scan(&w.ID, &w.Name, &w.Kind, &w.Color, &w.CreatedAt, &w.UpdatedAt,
-			&w.RemoteID, &access); err != nil {
-			return nil, fmt.Errorf("reading workspaces: %w", err)
-		}
-		w.Access = accessOf(access)
-		out = append(out, w)
-	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) Workspace(ctx context.Context, id string) (domain.Workspace, error) {
@@ -46,20 +32,29 @@ func (s *Store) Workspace(ctx context.Context, id string) (domain.Workspace, err
 	if err != nil {
 		return domain.Workspace{}, err
 	}
-	var w domain.Workspace
-	var access string
-	err = s.db.QueryRowContext(ctx,
-		`SELECT id, name, kind, color, created_at, updated_at, remote_workspace_id, access_json
-		   FROM workspaces WHERE id = ? AND `+visible, append([]any{id}, args...)...).
-		Scan(&w.ID, &w.Name, &w.Kind, &w.Color, &w.CreatedAt, &w.UpdatedAt, &w.RemoteID, &access)
+	w, err := scanWorkspace(s.db.QueryRowContext(ctx, selectWorkspaces+`
+	WHERE id = ? AND `+visible, append([]any{id}, args...)...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Workspace{}, fmt.Errorf("workspace %s: %w", id, domain.ErrNotFound)
 	}
 	if err != nil {
 		return domain.Workspace{}, fmt.Errorf("reading workspace %s: %w", id, err)
 	}
-	w.Access = accessOf(access)
 	return w, nil
+}
+
+const selectWorkspaces = `
+	SELECT id, name, kind, color, created_at, updated_at, remote_workspace_id, access_json
+	FROM workspaces`
+
+func scanWorkspace(row rowScanner) (domain.Workspace, error) {
+	var (
+		w      domain.Workspace
+		access string
+	)
+	err := row.Scan(&w.ID, &w.Name, &w.Kind, &w.Color, &w.CreatedAt, &w.UpdatedAt, &w.RemoteID, &access)
+	w.Access = accessOf(access)
+	return w, err
 }
 
 // accessOf reads the account's last word on a workspace; empty or unreadable means the person's own.
@@ -86,17 +81,14 @@ func (s *Store) SaveWorkspace(ctx context.Context, w domain.Workspace) error {
 	return s.inTx(ctx, fmt.Sprintf("saving workspace %s", w.ID), func(tx *writeTx) error {
 		action, err := actionFor(ctx, tx, "workspaces", w.ID)
 		if err != nil {
-			return fmt.Errorf("saving workspace %s: %w", w.ID, err)
+			return err
 		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO workspaces (id, name, kind, color, position, created_at, updated_at, version)
-			 VALUES (?, ?, ?, ?, (SELECT coalesce(max(position), -1) + 1 FROM workspaces), ?, ?, ?)
-			 ON CONFLICT(id) DO UPDATE SET
-			   name = excluded.name, kind = excluded.kind, color = excluded.color,
-			   updated_at = excluded.updated_at`,
-			w.ID, w.Name, string(w.Kind), w.Color, w.CreatedAt, w.UpdatedAt,
-			versionUnagreed); err != nil {
-			return fmt.Errorf("saving workspace %s: %w", w.ID, err)
+		if _, err := tx.ExecContext(ctx, `
+		INSERT INTO workspaces (id, name, kind, color, created_at, updated_at, version, position)
+		VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT coalesce(max(position), -1) + 1 FROM workspaces))
+		ON CONFLICT(id) DO UPDATE SET `+excluded("name", "kind", "color", "updated_at"),
+			w.ID, w.Name, string(w.Kind), w.Color, w.CreatedAt, w.UpdatedAt, versionUnagreed); err != nil {
+			return err
 		}
 		return enqueue(ctx, tx, w.ID, entityWorkspace, w.ID, action)
 	})
@@ -121,9 +113,12 @@ func (s *Store) FirstWorkspace(ctx context.Context) (string, error) {
 		return "", err
 	}
 	var id string
-	err = s.db.QueryRowContext(ctx,
-		`SELECT id FROM workspaces WHERE `+visible+` ORDER BY position, created_at LIMIT 1`,
-		args...).Scan(&id)
+	err = s.db.QueryRowContext(ctx, `
+	SELECT id
+	FROM workspaces
+	WHERE `+visible+`
+	ORDER BY position, created_at
+	LIMIT 1`, args...).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", fmt.Errorf("no workspace at all: %w", domain.ErrNotFound)
 	}
@@ -159,47 +154,46 @@ func (s *Store) SetContext(ctx context.Context, key string) error {
 // Counts reports what each workspace holds. Folders count as collections; runs count through their
 // collection, since collection_runs has no workspace column.
 func (s *Store) Counts(ctx context.Context) (map[string]domain.WorkspaceCounts, error) {
+	type count struct {
+		workspace string
+		count     int
+	}
+	scan := func(row rowScanner) (count, error) {
+		var c count
+		return c, row.Scan(&c.workspace, &c.count)
+	}
 	out := map[string]domain.WorkspaceCounts{}
-	// One grouped count per kind of thing, each written into its own field: a workspace with no rows of
-	// a kind has no group at all, and the zero it keeps is the right answer for it.
+	// A workspace with no rows of a kind has no group at all, and the zero it keeps is the right answer.
+	// A deleted collection is not one of its collections: the counts are drawn beside the name.
 	for _, counted := range []struct {
 		query string
 		into  func(*domain.WorkspaceCounts) *int
 	}{
-		// What a workspace holds is what is still there to be looked at: a deleted collection is not one
-		// of its collections, and the counts are drawn beside the name in the switcher.
-		{`SELECT workspace_id, count(*) FROM entities
-		   WHERE kind = 'collection' AND deleted_at IS NULL GROUP BY workspace_id`,
-			func(c *domain.WorkspaceCounts) *int { return &c.Collections }},
-		{`SELECT workspace_id, count(*) FROM entities
-		   WHERE kind = 'environment' AND deleted_at IS NULL GROUP BY workspace_id`,
-			func(c *domain.WorkspaceCounts) *int { return &c.Environments }},
-		{`SELECT c.workspace_id, count(*) FROM collection_runs r
-		   JOIN entities c ON c.id = r.collection_id
-		  WHERE c.deleted_at IS NULL
-		  GROUP BY c.workspace_id`,
-			func(c *domain.WorkspaceCounts) *int { return &c.Runs }},
+		{`
+		SELECT workspace_id, count(*)
+		FROM entities
+		WHERE kind = 'collection' AND deleted_at IS NULL
+		GROUP BY workspace_id`, func(c *domain.WorkspaceCounts) *int { return &c.Collections }},
+		{`
+		SELECT workspace_id, count(*)
+		FROM entities
+		WHERE kind = 'environment' AND deleted_at IS NULL
+		GROUP BY workspace_id`, func(c *domain.WorkspaceCounts) *int { return &c.Environments }},
+		{`
+		SELECT c.workspace_id, count(*)
+		FROM collection_runs r
+		JOIN entities c ON c.id = r.collection_id
+		WHERE c.deleted_at IS NULL
+		GROUP BY c.workspace_id`, func(c *domain.WorkspaceCounts) *int { return &c.Runs }},
 	} {
-		rows, err := s.db.QueryContext(ctx, counted.query)
+		counts, err := queryAll(ctx, s.db, scan, counted.query)
 		if err != nil {
 			return nil, fmt.Errorf("counting what a workspace holds: %w", err)
 		}
-		for rows.Next() {
-			var (
-				id    string
-				count int
-			)
-			if err := rows.Scan(&id, &count); err != nil {
-				rows.Close()
-				return nil, fmt.Errorf("counting what a workspace holds: %w", err)
-			}
-			held := out[id]
-			*counted.into(&held) = count
-			out[id] = held
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("counting what a workspace holds: %w", err)
+		for _, c := range counts {
+			held := out[c.workspace]
+			*counted.into(&held) = c.count
+			out[c.workspace] = held
 		}
 	}
 	return out, nil
@@ -247,8 +241,8 @@ func (s *Store) SetActiveWorkspace(ctx context.Context, id string) error {
 // rather than with the app's preferences: two workspaces are two working environments.
 func (s *Store) activeEnvironment(ctx context.Context, workspaceID string) (string, error) {
 	var id string
-	err := s.db.QueryRowContext(ctx,
-		`SELECT active_environment_id FROM workspaces WHERE id = ?`, workspaceID).Scan(&id)
+	err := s.db.QueryRowContext(ctx, `SELECT active_environment_id FROM workspaces WHERE id = ?`,
+		workspaceID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", fmt.Errorf("workspace %s: %w", workspaceID, domain.ErrNotFound)
 	}
@@ -262,10 +256,11 @@ func (s *Store) activeEnvironment(ctx context.Context, workspaceID string) (stri
 // it is linked and its cursor has never moved.
 func (s *Store) AwaitsFirstPull(ctx context.Context, workspaceID string) (bool, error) {
 	var awaiting bool
-	err := s.db.QueryRowContext(ctx,
-		`SELECT coalesce(w.remote_workspace_id, '') <> '' AND coalesce(s.last_sync_seq, 0) = 0
-		   FROM workspaces w LEFT JOIN workspace_sync s ON s.workspace_id = w.id
-		  WHERE w.id = ?`, workspaceID).Scan(&awaiting)
+	err := s.db.QueryRowContext(ctx, `
+	SELECT coalesce(w.remote_workspace_id, '') <> '' AND coalesce(s.last_sync_seq, 0) = 0
+	FROM workspaces w
+	LEFT JOIN workspace_sync s ON s.workspace_id = w.id
+	WHERE w.id = ?`, workspaceID).Scan(&awaiting)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -276,9 +271,10 @@ func (s *Store) AwaitsFirstPull(ctx context.Context, workspaceID string) (bool, 
 }
 
 func (s *Store) SetActiveEnvironment(ctx context.Context, workspaceID, envID string) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE workspaces SET active_environment_id = ?, updated_at = ? WHERE id = ?`,
-		envID, time.Now().UnixMilli(), workspaceID)
+	_, err := s.db.ExecContext(ctx, `
+	UPDATE workspaces
+	SET active_environment_id = ?, updated_at = ?
+	WHERE id = ?`, envID, now(), workspaceID)
 	if err != nil {
 		return fmt.Errorf("saving the environment of %s: %w", workspaceID, err)
 	}

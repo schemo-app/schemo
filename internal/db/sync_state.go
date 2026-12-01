@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 
 	"schemo/internal/domain"
@@ -17,16 +16,22 @@ func (s *Store) RecordRound(
 	failed domain.Code,
 	attempts int,
 ) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO workspace_sync (workspace_id, state, last_synced_at, error, attempts)
-		 VALUES (?, ?, ?, ?, ?)
-		 ON CONFLICT(workspace_id) DO UPDATE SET
-		   state = excluded.state,
-		   last_synced_at = CASE WHEN excluded.last_synced_at = 0
-		                         THEN workspace_sync.last_synced_at
-		                         ELSE excluded.last_synced_at END,
-		   error = excluded.error, attempts = excluded.attempts`,
-		workspaceID, string(state), at, string(failed), attempts)
+	query, args := insertRow("workspace_sync", []column{
+		{"workspace_id", workspaceID},
+		{"state", string(state)},
+		{"last_synced_at", at},
+		{"error", string(failed)},
+		{"attempts", attempts},
+	})
+	_, err := s.db.ExecContext(ctx, query+`
+	ON CONFLICT(workspace_id) DO UPDATE SET
+		state = excluded.state,
+		last_synced_at = CASE
+			WHEN excluded.last_synced_at = 0 THEN workspace_sync.last_synced_at
+			ELSE excluded.last_synced_at
+		END,
+		error = excluded.error,
+		attempts = excluded.attempts`, args...)
 	if err != nil {
 		return fmt.Errorf("recording where %s stands: %w", workspaceID, err)
 	}
@@ -35,9 +40,10 @@ func (s *Store) RecordRound(
 
 // SetState updates workspace sync state column in workspace_sync.
 func (s *Store) SetState(ctx context.Context, workspaceID string, state domain.SyncState) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO workspace_sync (workspace_id, state) VALUES (?, ?)
-		 ON CONFLICT(workspace_id) DO UPDATE SET state = excluded.state`, workspaceID, string(state))
+	err := upsert(ctx, s.db, "workspace_sync", []column{
+		{"workspace_id", workspaceID},
+		{"state", string(state)},
+	}, "workspace_id")
 	if err != nil {
 		return fmt.Errorf("recording the state of %s: %w", workspaceID, err)
 	}
@@ -46,7 +52,7 @@ func (s *Store) SetState(ctx context.Context, workspaceID string, state domain.S
 
 // Reset clears workspace queue state and triggers full re-synchronization.
 func (s *Store) Reset(ctx context.Context, workspaceID string) error {
-	return s.inTx(ctx, "starting the workspace over", func(tx *writeTx) error {
+	return s.inTx(ctx, "starting "+workspaceID+" over", func(tx *writeTx) error {
 		return offerAnew(ctx, tx, workspaceID)
 	})
 }
@@ -58,10 +64,9 @@ func offerAnew(ctx context.Context, tx *writeTx, workspaceID string) error {
 		return err
 	}
 	var raw string
-	err := tx.QueryRowContext(ctx,
-		`SELECT access_json FROM workspaces WHERE id = ?`, workspaceID).Scan(&raw)
+	err := tx.QueryRowContext(ctx, `SELECT access_json FROM workspaces WHERE id = ?`, workspaceID).Scan(&raw)
 	if err != nil {
-		return fmt.Errorf("reading the access to %s: %w", workspaceID, err)
+		return err
 	}
 	if !accessOf(raw).Write {
 		return nil
@@ -71,12 +76,11 @@ func offerAnew(ctx context.Context, tx *writeTx, workspaceID string) error {
 	}
 	// What was just offered is the whole workspace as it stands, not somebody's unsettled work, so a pull
 	// may still rewrite those rows: the read from the beginning is how a role change reaches them.
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE sync_queue SET offered = 1 WHERE workspace_id = ? AND entity_type NOT IN (?, ?)`,
-		workspaceID, entityRecord, entityRun); err != nil {
-		return fmt.Errorf("marking what was offered anew in %s: %w", workspaceID, err)
-	}
-	return nil
+	_, err = tx.ExecContext(ctx, `
+	UPDATE sync_queue
+	SET offered = 1
+	WHERE workspace_id = ? AND entity_type NOT IN (?, ?)`, workspaceID, entityRecord, entityRun)
+	return err
 }
 
 // offerEverything enqueues creation/deletion actions for workspace entities.
@@ -90,16 +94,19 @@ func offerEverything(ctx context.Context, tx *writeTx, workspaceID string) error
 			action = actionUpdate
 		}
 		for _, fate := range []struct {
-			where  string
-			action domain.Action
+			deleted bool
+			action  domain.Action
 		}{
-			{` AND deleted_at IS NULL`, action},
-			{` AND deleted_at IS NOT NULL`, actionDelete},
+			{false, action},
+			{true, actionDelete},
 		} {
-			ids, err := idsOf(ctx, tx, `SELECT id FROM entities WHERE workspace_id = ? AND kind = ?`+
-				fate.where+` ORDER BY parent_id, position, id`, workspaceID, kind)
+			ids, err := queryAll(ctx, tx, scanString, `
+			SELECT id
+			FROM entities
+			WHERE workspace_id = ? AND kind = ? AND (deleted_at IS NOT NULL) = ?
+			ORDER BY parent_id, position, id`, workspaceID, kind, fate.deleted)
 			if err != nil {
-				return fmt.Errorf("offering the %s rows of %s: %w", kind, workspaceID, err)
+				return err
 			}
 			if err := queueAll(ctx, tx, workspaceID, kind, fate.action, ids); err != nil {
 				return err
@@ -111,26 +118,23 @@ func offerEverything(ctx context.Context, tx *writeTx, workspaceID string) error
 
 // forget removes entry from sync_queue by ID.
 func (s *Store) forget(ctx context.Context, q execer, queueID string) error {
-	if _, err := q.ExecContext(ctx, `DELETE FROM sync_queue WHERE id = ?`, queueID); err != nil {
-		return fmt.Errorf("dropping an entry from the queue: %w", err)
-	}
-	return nil
+	_, err := q.ExecContext(ctx, `DELETE FROM sync_queue WHERE id = ?`, queueID)
+	return err
 }
 
 // startOver clears the workspace's queue and sequence. Records and runs stay: the server will not
 // offer them back.
 func startOver(ctx context.Context, tx *writeTx, workspaceID string) error {
-	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM sync_queue WHERE workspace_id = ? AND entity_type NOT IN (?, ?)`,
-		workspaceID, entityRecord, entityRun); err != nil {
-		return fmt.Errorf("clearing the queue of %s: %w", workspaceID, err)
+	if _, err := tx.ExecContext(ctx, `
+	DELETE FROM sync_queue
+	WHERE workspace_id = ? AND entity_type NOT IN (?, ?)`, workspaceID, entityRecord, entityRun); err != nil {
+		return err
 	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE workspace_sync SET last_sync_seq = 0, attempts = 0 WHERE workspace_id = ?`,
-		workspaceID); err != nil {
-		return fmt.Errorf("resetting the cursor of %s: %w", workspaceID, err)
-	}
-	return nil
+	_, err := tx.ExecContext(ctx, `
+	UPDATE workspace_sync
+	SET last_sync_seq = 0, attempts = 0
+	WHERE workspace_id = ?`, workspaceID)
+	return err
 }
 
 // agreed records updated server version for local entities.
@@ -148,30 +152,9 @@ func agreed(
 		return nil
 	}
 	if kind == domain.EntityWorkspace {
-		_, err := tx.ExecContext(ctx, `UPDATE workspaces SET version = ? WHERE id = ?`,
-			version, workspaceID)
-		if err != nil {
-			return fmt.Errorf("recording the version of %s: %w", workspaceID, err)
-		}
-		return nil
+		_, err := tx.ExecContext(ctx, `UPDATE workspaces SET version = ? WHERE id = ?`, version, workspaceID)
+		return err
 	}
-
 	_, err := tx.ExecContext(ctx, `UPDATE entities SET version = ? WHERE id = ?`, version, entityID)
-	if err != nil {
-		return fmt.Errorf("recording the version of %s: %w", entityID, err)
-	}
-	return nil
-}
-
-// execer defines DB execution interface for *sql.DB and *writeTx.
-type execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}
-
-// nullIfZero64 returns nil if value is zero, else value.
-func nullIfZero64(value int64) any {
-	if value == 0 {
-		return nil
-	}
-	return value
+	return err
 }

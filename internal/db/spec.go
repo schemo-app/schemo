@@ -151,7 +151,7 @@ func (s *Store) SaveTree(ctx context.Context, workspaceID string, update domain.
 		for _, node := range update.Requests {
 			parent, err := getEntity(ctx, tx, domain.EntityCollection, node.CollectionID)
 			if err != nil {
-				return fmt.Errorf("saving node %s: %w", node.ID, err)
+				return err
 			}
 			row, err := nodeRow(parent.Workspace, node)
 			if err != nil {

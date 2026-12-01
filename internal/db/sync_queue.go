@@ -45,7 +45,7 @@ func (s *Store) Owed(
 		}
 		if !found {
 			if err := s.forget(ctx, s.db, entry.QueueID); err != nil {
-				return nil, err
+				return nil, fmt.Errorf("dropping the queued %s: %w", entry.EntityID, err)
 			}
 			continue
 		}
@@ -85,33 +85,31 @@ func (s *Store) parentsFirst(
 	workspaceID string,
 	waiting []queueRow,
 ) ([]queueRow, error) {
-	nested := slices.ContainsFunc(waiting, func(one queueRow) bool {
-		return one.Kind == domain.EntityCollection
-	})
 	depths := map[string]int{}
-	if nested {
-		rows, err := s.db.QueryContext(ctx,
-			`WITH RECURSIVE tree(id, depth) AS (
-			   SELECT id, 0 FROM entities
-			    WHERE workspace_id = ? AND kind = 'collection' AND parent_id = ''
-			   UNION ALL
-			   SELECT c.id, tree.depth + 1 FROM entities c JOIN tree ON c.parent_id = tree.id
-			    WHERE c.kind = 'collection')
-			 SELECT id, depth FROM tree`, workspaceID)
+	if slices.ContainsFunc(waiting, func(one queueRow) bool { return one.Kind == domain.EntityCollection }) {
+		type depth struct {
+			id    string
+			depth int
+		}
+		found, err := queryAll(ctx, s.db, func(row rowScanner) (depth, error) {
+			var at depth
+			return at, row.Scan(&at.id, &at.depth)
+		}, `
+		WITH RECURSIVE tree(id, depth) AS (
+			SELECT id, 0
+			FROM entities
+			WHERE workspace_id = ? AND kind = 'collection' AND parent_id = ''
+			UNION ALL
+			SELECT c.id, tree.depth + 1
+			FROM entities c
+			JOIN tree ON c.parent_id = tree.id
+			WHERE c.kind = 'collection')
+		SELECT id, depth FROM tree`, workspaceID)
 		if err != nil {
 			return nil, fmt.Errorf("reading how deep the collections of %s stand: %w", workspaceID, err)
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var id string
-			var depth int
-			if err := rows.Scan(&id, &depth); err != nil {
-				return nil, fmt.Errorf("reading how deep the collections of %s stand: %w", workspaceID, err)
-			}
-			depths[id] = depth
-		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("reading how deep the collections of %s stand: %w", workspaceID, err)
+		for _, at := range found {
+			depths[at.id] = at.depth
 		}
 	}
 
@@ -127,9 +125,10 @@ func (s *Store) parentsFirst(
 // claim marks an entry in flight if its operation id is unchanged; a newer edit leaves it for the next
 // round. A later edit to an entry in flight adds a second entry.
 func (s *Store) claim(ctx context.Context, entry queueRow) (bool, error) {
-	done, err := s.db.ExecContext(ctx,
-		`UPDATE sync_queue SET status = 'sending'
-		  WHERE id = ? AND operation_id = ? AND status IN ('pending', 'failed')`,
+	done, err := s.db.ExecContext(ctx, `
+	UPDATE sync_queue
+	SET status = 'sending'
+	WHERE id = ? AND operation_id = ? AND status IN ('pending', 'failed')`,
 		entry.QueueID, entry.OperationID)
 	if err != nil {
 		return false, fmt.Errorf("claiming %s: %w", entry.EntityID, err)
@@ -138,48 +137,19 @@ func (s *Store) claim(ctx context.Context, entry queueRow) (bool, error) {
 	return taken > 0, nil
 }
 
-// placeholders is a list of `?` for an IN clause of the given length.
-func placeholders(count int) string {
-	out := make([]byte, 0, count*2)
-	for i := range count {
-		if i > 0 {
-			out = append(out, ',')
-		}
-		out = append(out, '?')
-	}
-	return string(out)
-}
-
 // owed reads the sync_queue entries of a workspace that are due. It does not claim them: the batch a
 // round can carry is bounded by bytes, and only what the round takes is marked as in flight.
 func (s *Store) owed(ctx context.Context, workspaceID string) ([]queueRow, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, entity_type, entity_id, action, operation_id, retry_count
-		   FROM sync_queue
-		  WHERE workspace_id = ?
-		    AND (status = 'pending'
-		         OR (status = 'failed' AND (next_retry_at IS NULL OR next_retry_at <= ?)))
-		  ORDER BY created_at, rowid`, workspaceID, time.Now().UnixMilli())
+	entries, err := queryAll(ctx, s.db, scanQueueRow, `
+	SELECT id, entity_type, entity_id, action, operation_id, retry_count
+	FROM sync_queue
+	WHERE workspace_id = ?
+	  AND (status = 'pending' OR (status = 'failed' AND (next_retry_at IS NULL OR next_retry_at <= ?)))
+	ORDER BY created_at, rowid`, workspaceID, now())
 	if err != nil {
 		return nil, fmt.Errorf("reading what %s owes: %w", workspaceID, err)
 	}
-	defer rows.Close()
-
-	out := []queueRow{}
-	for rows.Next() {
-		var (
-			entry  queueRow
-			kind   string
-			action string
-		)
-		if err := rows.Scan(&entry.QueueID, &kind, &entry.EntityID, &action, &entry.OperationID,
-			&entry.Attempts); err != nil {
-			return nil, fmt.Errorf("reading what %s owes: %w", workspaceID, err)
-		}
-		entry.Kind, entry.Action = domain.EntityType(kind), domain.Action(action)
-		out = append(out, entry)
-	}
-	return out, rows.Err()
+	return entries, nil
 }
 
 // queueRow represents an entry from the sync_queue table.
@@ -192,9 +162,16 @@ type queueRow struct {
 	Attempts    int
 }
 
+func scanQueueRow(row rowScanner) (queueRow, error) {
+	var entry queueRow
+	err := row.Scan(&entry.QueueID, &entry.Kind, &entry.EntityID, &entry.Action, &entry.OperationID,
+		&entry.Attempts)
+	return entry, err
+}
+
 // Accepted updates entity version after successful push and removes queue item.
 func (s *Store) Accepted(ctx context.Context, change domain.PendingChange, version int32) error {
-	return s.inTx(ctx, "settling a change", func(tx *writeTx) error {
+	return s.inTx(ctx, "settling the change of "+change.Entity.ID, func(tx *writeTx) error {
 		err := agreed(ctx, tx, change.WorkspaceID, change.Entity.Kind, change.Entity.ID, version)
 		if err != nil {
 			return err
@@ -209,7 +186,7 @@ func (s *Store) Superseded(
 	change domain.PendingChange,
 	winner domain.SyncEntity,
 ) error {
-	return s.inTx(ctx, "taking the server's row", func(tx *writeTx) error {
+	return s.inTx(ctx, "taking the server's "+change.Entity.ID, func(tx *writeTx) error {
 		if err := applyEntity(ctx, tx, change.WorkspaceID, winner); err != nil {
 			return err
 		}
@@ -225,7 +202,7 @@ func (s *Store) Failed(
 	retryIn time.Duration,
 ) error {
 	wait := backoff(retryIn, change.Attempts)
-	return s.stuck(ctx, change, "failed", reason, time.Now().Add(wait).UnixMilli())
+	return s.stuck(ctx, change, "failed", reason, now()+wait.Milliseconds())
 }
 
 // maxRetryWait caps exponential backoff retry intervals.
@@ -260,49 +237,42 @@ func (s *Store) stuck(
 	reason domain.PushReason,
 	retryAt int64,
 ) error {
-	what := "recording what became of " + change.Entity.ID
-	return s.inTx(ctx, what, func(tx *writeTx) error {
+	return s.inTx(ctx, "recording what became of "+change.Entity.ID, func(tx *writeTx) error {
 		// An edited in-flight entry has a newer waiting one, and only one may wait per row; the old one goes.
-		gone, err := tx.ExecContext(ctx,
-			`DELETE FROM sync_queue WHERE id = ? AND status = 'sending' AND `+waitingBeside,
-			change.QueueID)
+		gone, err := tx.ExecContext(ctx, `
+		DELETE FROM sync_queue
+		WHERE id = ? AND status = 'sending' AND `+waitingBeside, change.QueueID)
 		if err != nil {
-			return fmt.Errorf("%s: %w", what, err)
+			return err
 		}
 		if superseded, _ := gone.RowsAffected(); superseded > 0 {
 			return nil
 		}
-		_, err = tx.ExecContext(ctx,
-			`UPDATE sync_queue SET status = ?, reason = ?, retry_count = retry_count + 1,
-			        next_retry_at = ?
-			  WHERE id = ?`, status, string(reason), nullIfZero64(retryAt), change.QueueID)
-		if err != nil {
-			return fmt.Errorf("%s: %w", what, err)
-		}
-		return nil
+		_, err = tx.ExecContext(ctx, `
+		UPDATE sync_queue
+		SET status = ?, reason = ?, retry_count = retry_count + 1, next_retry_at = ?
+		WHERE id = ?`, status, string(reason), nullIfZero(retryAt), change.QueueID)
+		return err
 	})
 }
 
 // waitingBeside matches an entry with a newer or not-in-flight sibling for the same row.
 const waitingBeside = `EXISTS (
-	SELECT 1 FROM sync_queue o
-	 WHERE o.workspace_id = sync_queue.workspace_id AND o.entity_type = sync_queue.entity_type
-	   AND o.entity_id = sync_queue.entity_id AND o.id <> sync_queue.id
-	   AND (o.status <> 'sending' OR o.rowid > sync_queue.rowid))`
+		SELECT 1
+		FROM sync_queue o
+		WHERE o.workspace_id = sync_queue.workspace_id AND o.entity_type = sync_queue.entity_type
+		  AND o.entity_id = sync_queue.entity_id AND o.id <> sync_queue.id
+		  AND (o.status <> 'sending' OR o.rowid > sync_queue.rowid))`
 
 // ReleaseInFlight requeues entries left in flight; one with a newer sibling is dropped, since two
 // waiting entries would violate the index.
 func (s *Store) ReleaseInFlight(ctx context.Context) error {
 	return s.inTx(ctx, "releasing what was in flight", func(tx *writeTx) error {
-		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM sync_queue WHERE status = 'sending' AND `+waitingBeside); err != nil {
-			return fmt.Errorf("releasing what was in flight: %w", err)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sync_queue WHERE status = 'sending' AND `+waitingBeside); err != nil {
+			return err
 		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE sync_queue SET status = 'pending' WHERE status = 'sending'`); err != nil {
-			return fmt.Errorf("releasing what was in flight: %w", err)
-		}
-		return nil
+		_, err := tx.ExecContext(ctx, `UPDATE sync_queue SET status = 'pending' WHERE status = 'sending'`)
+		return err
 	})
 }
 
@@ -312,35 +282,20 @@ const waitingListed = 100
 
 // Waiting retrieves the oldest queued changes for a workspace, described for the window.
 func (s *Store) Waiting(ctx context.Context, workspaceID string) ([]domain.QueuedChange, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT entity_type, entity_id, action, status, retry_count, reason, ifnull(next_retry_at, 0)
-		   FROM sync_queue
-		  WHERE workspace_id = ?
-		  ORDER BY created_at, rowid
-		  LIMIT ?`, workspaceID, waitingListed)
+	held, err := queryAll(ctx, s.db, func(row rowScanner) (domain.QueuedChange, error) {
+		var entry domain.QueuedChange
+		err := row.Scan(&entry.Kind, &entry.EntityID, &entry.Action, &entry.Status, &entry.Attempts,
+			&entry.Reason, &entry.RetryAt)
+		return entry, err
+	}, `
+	SELECT entity_type, entity_id, action, status, retry_count, reason, ifnull(next_retry_at, 0)
+	FROM sync_queue
+	WHERE workspace_id = ?
+	ORDER BY created_at, rowid
+	LIMIT ?`, workspaceID, waitingListed)
 	if err != nil {
 		return nil, fmt.Errorf("reading the queue of %s: %w", workspaceID, err)
 	}
-	defer rows.Close()
-
-	held := []domain.QueuedChange{}
-	for rows.Next() {
-		var (
-			entry                domain.QueuedChange
-			kind, action, status string
-		)
-		if err := rows.Scan(&kind, &entry.EntityID, &action, &status, &entry.Attempts, &entry.Reason,
-			&entry.RetryAt); err != nil {
-			return nil, fmt.Errorf("reading the queue of %s: %w", workspaceID, err)
-		}
-		entry.Kind, entry.Action = domain.EntityType(kind), domain.Action(action)
-		entry.Status = domain.QueueStatus(status)
-		held = append(held, entry)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading the queue of %s: %w", workspaceID, err)
-	}
-
 	for at := range held {
 		held[at].Name = nameOf(ctx, s.db, held[at].Kind, held[at].EntityID)
 	}
@@ -382,34 +337,35 @@ func nameOf(ctx context.Context, q querier, kind domain.EntityType, id string) s
 
 // QueueCounts aggregates sync queue item counts grouped by status per workspace.
 func (s *Store) QueueCounts(ctx context.Context) (map[string]domain.SyncCounts, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT workspace_id, status, count(*) FROM sync_queue GROUP BY workspace_id, status`)
+	type group struct {
+		workspace string
+		status    domain.QueueStatus
+		count     int
+	}
+	groups, err := queryAll(ctx, s.db, func(row rowScanner) (group, error) {
+		var held group
+		return held, row.Scan(&held.workspace, &held.status, &held.count)
+	}, `
+	SELECT workspace_id, status, count(*)
+	FROM sync_queue
+	GROUP BY workspace_id, status`)
 	if err != nil {
 		return nil, fmt.Errorf("weighing the queues: %w", err)
 	}
-	defer rows.Close()
-
 	out := map[string]domain.SyncCounts{}
-	for rows.Next() {
-		var (
-			workspaceID, status string
-			count               int
-		)
-		if err := rows.Scan(&workspaceID, &status, &count); err != nil {
-			return nil, fmt.Errorf("weighing the queues: %w", err)
-		}
-		counts := out[workspaceID]
-		switch domain.QueueStatus(status) {
+	for _, held := range groups {
+		counts := out[held.workspace]
+		switch held.status {
 		case domain.QueuePending:
-			counts.Pending = count
+			counts.Pending = held.count
 		case domain.QueueSending:
-			counts.Sending = count
+			counts.Sending = held.count
 		case domain.QueueFailed:
-			counts.Failed = count
+			counts.Failed = held.count
 		case domain.QueueParked:
-			counts.Parked = count
+			counts.Parked = held.count
 		}
-		out[workspaceID] = counts
+		out[held.workspace] = counts
 	}
-	return out, rows.Err()
+	return out, nil
 }

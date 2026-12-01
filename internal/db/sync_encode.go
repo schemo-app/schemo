@@ -117,16 +117,11 @@ func recordEntity(
 	id string,
 	scopes domain.SyncScopes,
 ) (domain.SyncEntity, bool, error) {
+	var deletedAt sql.NullInt64
 	record, err := scanRecord(q.QueryRowContext(ctx,
-		`SELECT `+recordColumns+` FROM records WHERE id = ?`, id))
+		`SELECT `+recordColumns+`, deleted_at FROM records WHERE id = ?`, id), &deletedAt)
 	if err != nil {
 		return absent(err, "record", id)
-	}
-
-	var deletedAt sql.NullInt64
-	if err := q.QueryRowContext(ctx, `SELECT deleted_at FROM records WHERE id = ?`, id).
-		Scan(&deletedAt); err != nil {
-		return domain.SyncEntity{}, false, fmt.Errorf("reading record %s: %w", id, err)
 	}
 	if deletedAt.Valid {
 		// A record somebody took back is a `history/v1.Delete`, and what that call needs is the id

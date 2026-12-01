@@ -59,6 +59,35 @@ func TestCollectionsReadsTheTreeNested(t *testing.T) {
 	}
 }
 
+func TestATreeRowCarriesWhatTheTreeDraws(t *testing.T) {
+	store := newMigratedStore(t)
+	ctx := t.Context()
+	seedTree(t, store)
+	bearer := bearerAuth("{{own}}")
+	node := sampleNode("r-5", "col-1", 2, "Live", "GET", "wss://api.example.com/live")
+	node.Protocol, node.Description, node.Auth = domain.ProtocolWebSocket, "streams \"users\"", &bearer
+	node.Body = "a body the tree never reads"
+	if err := store.SaveNode(ctx, node); err != nil {
+		t.Fatal(err)
+	}
+
+	tree, err := store.CollectionsWithRequestURLs(ctx, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := tree[0].Items[len(tree[0].Items)-1]
+	if row.ID != "r-5" || row.Method != "GET" || row.Protocol != domain.ProtocolWebSocket ||
+		row.Description != node.Description || row.URL != node.URL || row.Body != "" {
+		t.Errorf("row = %+v, want the request's method, protocol, description and address", row)
+	}
+	if row.Auth == nil || row.Auth.Answer("token") != "{{own}}" {
+		t.Errorf("row auth = %+v, want the request's own", row.Auth)
+	}
+	if other := tree[0].Items[0]; other.Auth != nil || other.Protocol != "" || other.Description != "" {
+		t.Errorf("row without them = %+v, want them empty", other)
+	}
+}
+
 // The page's read carries the address a tree row leaves out, and it carries every request inside
 // the collection rather than the level's own: the table is what running the collection would send,
 // and a run reaches the folders. The order is the walk's — a folder and the requests beside it are

@@ -6,18 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"schemo/internal/domain"
 )
 
 // This device's own record of what it published, not synced, so a window shows the state offline.
 
-// publicationColumns is the shape every read here answers in, in one place so that a column added
-// in one query is not forgotten in another.
-const publicationColumns = `collection_id, workspace_id, publication_id, slug, public_url,
-	visibility, status, revision, content_hash, environment_name, can_manage, pending_unpublish,
-	updated_at, outline, changes, options`
+const selectPublications = `
+	SELECT collection_id, workspace_id, publication_id, slug, public_url, visibility, status,
+	       revision, content_hash, environment_name, can_manage, pending_unpublish, updated_at,
+	       outline, changes, options
+	FROM publications`
 
 // Publication is what is known about a collection's page, and whether anything is known at all. A
 // collection nobody published answers nothing rather than an error.
@@ -25,10 +24,8 @@ func (s *Store) Publication(
 	ctx context.Context,
 	collectionID string,
 ) (domain.Publication, bool, error) {
-	query := `SELECT ` + publicationColumns + ` FROM publications WHERE collection_id = ?`
-
-	row := s.db.QueryRowContext(ctx, query, collectionID)
-	held, err := scannedPublication(row)
+	held, err := scanPublication(s.db.QueryRowContext(ctx,
+		selectPublications+` WHERE collection_id = ?`, collectionID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Publication{}, false, nil
 	}
@@ -40,55 +37,48 @@ func (s *Store) Publication(
 
 // OfWorkspace is every page this device knows of in a workspace, newest first.
 func (s *Store) OfWorkspace(ctx context.Context, workspace string) ([]domain.Publication, error) {
-	query := `SELECT ` + publicationColumns + ` FROM publications WHERE workspace_id = ?
-		ORDER BY updated_at DESC, collection_id`
-
-	rows, err := s.db.QueryContext(ctx, query, workspace)
+	held, err := queryAll(ctx, s.db, scanPublication, selectPublications+`
+	WHERE workspace_id = ?
+	ORDER BY updated_at DESC, collection_id`, workspace)
 	if err != nil {
 		return nil, fmt.Errorf("listing publications: %w", err)
 	}
-	defer rows.Close()
-	return readPublications(rows)
+	return held, nil
 }
 
 // AwaitingUnpublish is what a takedown never reached the server about, oldest first: a page taken
 // down off the network is one this device owes the server an answer for.
 func (s *Store) AwaitingUnpublish(ctx context.Context) ([]domain.Publication, error) {
-	query := `SELECT ` + publicationColumns + ` FROM publications
-		 WHERE pending_unpublish = 1 AND publication_id <> ''
-		ORDER BY updated_at`
-
-	rows, err := s.db.QueryContext(ctx, query)
+	held, err := queryAll(ctx, s.db, scanPublication, selectPublications+`
+	WHERE pending_unpublish = 1 AND publication_id <> ''
+	ORDER BY updated_at`)
 	if err != nil {
 		return nil, fmt.Errorf("listing the takedowns owed: %w", err)
 	}
-	defer rows.Close()
-	return readPublications(rows)
+	return held, nil
 }
 
 // SavePublication stores the server's answer, keyed by collection, so republishing replaces the old row.
 func (s *Store) SavePublication(ctx context.Context, held domain.Publication) error {
-	const query = `
-		INSERT INTO publications (collection_id, workspace_id, publication_id, slug, public_url,
-			visibility, status, revision, content_hash, environment_name, can_manage,
-			pending_unpublish, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(collection_id) DO UPDATE SET
-			workspace_id = excluded.workspace_id, publication_id = excluded.publication_id,
-			slug = excluded.slug, public_url = excluded.public_url,
-			visibility = excluded.visibility, status = excluded.status,
-			revision = excluded.revision, content_hash = excluded.content_hash,
-			environment_name = excluded.environment_name, can_manage = excluded.can_manage,
-			pending_unpublish = excluded.pending_unpublish,
-			updated_at = excluded.updated_at`
-
 	if held.UpdatedAt == 0 {
-		held.UpdatedAt = time.Now().UnixMilli()
+		held.UpdatedAt = now()
 	}
-	if _, err := s.db.ExecContext(ctx, query,
-		held.CollectionID, held.WorkspaceID, held.ID, held.Slug, held.URL, held.Visibility,
-		held.Status, held.Revision, held.ContentHash, held.EnvironmentName, held.CanManage,
-		held.PendingUnpublish, held.UpdatedAt); err != nil {
+	err := upsert(ctx, s.db, "publications", []column{
+		{"collection_id", held.CollectionID},
+		{"workspace_id", held.WorkspaceID},
+		{"publication_id", held.ID},
+		{"slug", held.Slug},
+		{"public_url", held.URL},
+		{"visibility", held.Visibility},
+		{"status", held.Status},
+		{"revision", held.Revision},
+		{"content_hash", held.ContentHash},
+		{"environment_name", held.EnvironmentName},
+		{"can_manage", held.CanManage},
+		{"pending_unpublish", held.PendingUnpublish},
+		{"updated_at", held.UpdatedAt},
+	}, "collection_id")
+	if err != nil {
 		return fmt.Errorf("saving a publication: %w", err)
 	}
 	return nil
@@ -105,21 +95,26 @@ func (s *Store) SavePublished(
 ) error {
 	encodedOutline, err := json.Marshal(outline)
 	if err != nil {
-		return fmt.Errorf("writing the outline of publication %s: %w", collectionID, err)
+		return fmt.Errorf("saving publication %s: %w", collectionID, err)
 	}
 	encodedChanges, err := json.Marshal(changes)
 	if err != nil {
-		return fmt.Errorf("writing the changes at publication %s: %w", collectionID, err)
+		return fmt.Errorf("saving publication %s: %w", collectionID, err)
 	}
-
 	encodedOptions, err := json.Marshal(publicationSettings{PublicationOptions: options, EnvironmentNames: environmentNames})
 	if err != nil {
-		return fmt.Errorf("writing publication options: %w", err)
+		return fmt.Errorf("saving publication %s: %w", collectionID, err)
 	}
-	const query = `UPDATE publications SET outline = ?, changes = ?, options = ? WHERE collection_id = ?`
-	_, err = s.db.ExecContext(ctx, query, string(encodedOutline), string(encodedChanges), string(encodedOptions), collectionID)
+	_, err = s.db.ExecContext(ctx, `
+	UPDATE publications
+	SET outline = :outline, changes = :changes, options = :options
+	WHERE collection_id = :collection`,
+		sql.Named("outline", string(encodedOutline)),
+		sql.Named("changes", string(encodedChanges)),
+		sql.Named("options", string(encodedOptions)),
+		sql.Named("collection", collectionID))
 	if err != nil {
-		return fmt.Errorf("saving the history of publication %s: %w", collectionID, err)
+		return fmt.Errorf("saving publication %s: %w", collectionID, err)
 	}
 	return nil
 }
@@ -127,9 +122,7 @@ func (s *Store) SavePublished(
 // ForgetPublication drops the local record without taking the page down; not offered to users, as a
 // forgotten page would be republished at a new address.
 func (s *Store) ForgetPublication(ctx context.Context, collectionID string) error {
-	const query = `DELETE FROM publications WHERE collection_id = ?`
-
-	if _, err := s.db.ExecContext(ctx, query, collectionID); err != nil {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM publications WHERE collection_id = ?`, collectionID); err != nil {
 		return fmt.Errorf("forgetting a publication: %w", err)
 	}
 	return nil
@@ -140,9 +133,9 @@ type publicationSettings struct {
 	EnvironmentNames []string `json:"environmentNames"`
 }
 
-// scannedPublication reads one row of publicationColumns. The workspace is read back with the rest
+// scanPublication reads one row of selectPublications. The workspace is read back with the rest
 // because a row read here is written again: a takedown is the same row with two fields changed.
-func scannedPublication(row rowScanner) (domain.Publication, error) {
+func scanPublication(row rowScanner) (domain.Publication, error) {
 	var (
 		held                      domain.Publication
 		outline, changes, options string
@@ -155,23 +148,20 @@ func scannedPublication(row rowScanner) (domain.Publication, error) {
 		return domain.Publication{}, err
 	}
 
-	// A row from a device that has not published through this build holds nothing here, and nothing
-	// is not a document: a page with no history is drawn rather than one that refuses to open.
+	// A row from a device that has not published through this build holds nothing here.
 	for _, part := range []struct {
 		raw  string
 		into any
-		what string
 	}{
-		{outline, &held.Outline, "the outline"},
-		{changes, &held.Changes, "the changes"},
-		{options, &settings, "the publication settings"},
+		{outline, &held.Outline},
+		{changes, &held.Changes},
+		{options, &settings},
 	} {
 		if part.raw == "" {
 			continue
 		}
 		if err := json.Unmarshal([]byte(part.raw), part.into); err != nil {
-			return domain.Publication{}, fmt.Errorf("reading %s of publication %s: %w",
-				part.what, held.CollectionID, err)
+			return domain.Publication{}, fmt.Errorf("reading publication %s: %w", held.CollectionID, err)
 		}
 	}
 	if options != "" {
@@ -179,20 +169,4 @@ func scannedPublication(row rowScanner) (domain.Publication, error) {
 		held.EnvironmentNames = settings.EnvironmentNames
 	}
 	return held, nil
-}
-
-// readPublications reads every row of publicationColumns a query answered with.
-func readPublications(rows *sql.Rows) ([]domain.Publication, error) {
-	out := []domain.Publication{}
-	for rows.Next() {
-		held, err := scannedPublication(rows)
-		if err != nil {
-			return nil, fmt.Errorf("reading a publication: %w", err)
-		}
-		out = append(out, held)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading publications: %w", err)
-	}
-	return out, nil
 }

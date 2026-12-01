@@ -46,7 +46,7 @@ func (s *Store) SaveScripts(ctx context.Context, workspaceID, id string, scripts
 		}
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(row.Data, &fields); err != nil {
-			return fmt.Errorf("reading %s: %w", id, err)
+			return err
 		}
 		if scripts == nil {
 			delete(fields, "scripts")
@@ -73,25 +73,30 @@ func writeScriptRun(
 	workspaceID string,
 	run domain.ScriptRun,
 ) error {
-	// An empty record id is a run that happened around no send — a pre-request script that stopped the
-	// request — and the column takes it as NULL, which is what nothing reads it as.
 	logs, err := json.Marshal(domain.OrEmpty(run.Logs))
 	if err != nil {
-		return fmt.Errorf("encoding the logs of run %s: %w", run.ID, err)
+		return fmt.Errorf("saving run %s: %w", run.ID, err)
 	}
 	tests, err := json.Marshal(domain.OrEmpty(run.Tests))
 	if err != nil {
-		return fmt.Errorf("encoding the tests of run %s: %w", run.ID, err)
+		return fmt.Errorf("saving run %s: %w", run.ID, err)
 	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO script_runs (id, workspace_id, record_id, node_id, scope, ok, error, duration_us,
-		                         created_at, logs_json, tests_json)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(id) DO UPDATE SET
-		   ok = excluded.ok, error = excluded.error, duration_us = excluded.duration_us,
-		   logs_json = excluded.logs_json, tests_json = excluded.tests_json`,
-		run.ID, workspaceID, nullIfEmpty(run.RecordID), run.NodeID, string(run.Scope), run.OK,
-		run.Error, run.DurationUs, run.CreatedAt, string(logs), string(tests)); err != nil {
+	// An empty record id is a run that happened around no send, such as a pre-request script that
+	// stopped the request.
+	err = upsert(ctx, tx, "script_runs", []column{
+		{"id", run.ID},
+		{"workspace_id", workspaceID},
+		{"record_id", nullIfEmpty(run.RecordID)},
+		{"node_id", run.NodeID},
+		{"scope", string(run.Scope)},
+		{"ok", run.OK},
+		{"error", run.Error},
+		{"duration_us", run.DurationUs},
+		{"created_at", run.CreatedAt},
+		{"logs_json", string(logs)},
+		{"tests_json", string(tests)},
+	}, "id")
+	if err != nil {
 		return fmt.Errorf("saving run %s: %w", run.ID, err)
 	}
 	return nil
@@ -99,55 +104,49 @@ func writeScriptRun(
 
 // AssertionCounts reads the test arrays without loading the reports or their logs into Go.
 func (s *Store) AssertionCounts(ctx context.Context, recordID string) (int, int, error) {
-	const query = `
-		SELECT coalesce(sum(CASE WHEN json_extract(t.value, '$.passed') = 1 THEN 1 ELSE 0 END), 0), count(*)
-		  FROM script_runs r
-		  JOIN json_each(r.tests_json) t
-		 WHERE r.record_id = ?`
-
 	var passed, total int
-	if err := s.db.QueryRowContext(ctx, query, recordID).Scan(&passed, &total); err != nil {
+	err := s.db.QueryRowContext(ctx, `
+	SELECT coalesce(sum(CASE WHEN json_extract(t.value, '$.passed') = 1 THEN 1 ELSE 0 END), 0), count(*)
+	FROM script_runs r
+	JOIN json_each(r.tests_json) t
+	WHERE r.record_id = ?`, recordID).Scan(&passed, &total)
+	if err != nil {
 		return 0, 0, fmt.Errorf("counting the assertions of record %s: %w", recordID, err)
 	}
 	return passed, total, nil
 }
 
-// ScriptRuns reads what the scripts of one record did, in the order they ran — the collection's
-// first, then the folders', then the request's own, which is the order they were executed in.
+// ScriptRuns reads what the scripts of one record did, in the order they ran: the collection's
+// first, then the folders', then the request's own.
 func (s *Store) ScriptRuns(ctx context.Context, recordID string) ([]domain.ScriptRun, error) {
-	return scriptRuns(ctx, s.db, recordID)
-}
-
-func scriptRuns(ctx context.Context, q querier, recordID string) ([]domain.ScriptRun, error) {
-	rows, err := q.QueryContext(ctx,
-		`SELECT id, coalesce(node_id, ''), scope, ok, error, duration_us, created_at, logs_json, tests_json
-		   FROM script_runs
-		  WHERE record_id = ?
-		  ORDER BY created_at, rowid`, recordID)
+	runs, err := scriptRuns(ctx, s.db, recordID)
 	if err != nil {
 		return nil, fmt.Errorf("reading the runs of record %s: %w", recordID, err)
 	}
-	defer rows.Close()
-
-	runs := []domain.ScriptRun{}
-	for rows.Next() {
-		run := domain.ScriptRun{RecordID: recordID, Logs: []domain.ScriptLog{},
-			Tests: []domain.TestResult{}}
-		var logs, tests []byte
-		if err := rows.Scan(&run.ID, &run.NodeID, &run.Scope, &run.OK, &run.Error,
-			&run.DurationUs, &run.CreatedAt, &logs, &tests); err != nil {
-			return nil, fmt.Errorf("reading the runs of record %s: %w", recordID, err)
-		}
-		if err := json.Unmarshal(logs, &run.Logs); err != nil {
-			return nil, fmt.Errorf("reading the logs of run %s: %w", run.ID, err)
-		}
-		if err := json.Unmarshal(tests, &run.Tests); err != nil {
-			return nil, fmt.Errorf("reading the tests of run %s: %w", run.ID, err)
-		}
-		runs = append(runs, run)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading the runs of record %s: %w", recordID, err)
-	}
 	return runs, nil
+}
+
+func scriptRuns(ctx context.Context, q querier, recordID string) ([]domain.ScriptRun, error) {
+	runs, err := queryAll(ctx, q, scanScriptRun, `
+	SELECT id, coalesce(node_id, ''), scope, ok, error, duration_us, created_at, logs_json, tests_json
+	FROM script_runs
+	WHERE record_id = ?
+	ORDER BY created_at, rowid`, recordID)
+	for i := range runs {
+		runs[i].RecordID = recordID
+	}
+	return runs, err
+}
+
+func scanScriptRun(row rowScanner) (domain.ScriptRun, error) {
+	run := domain.ScriptRun{Logs: []domain.ScriptLog{}, Tests: []domain.TestResult{}}
+	var logs, tests []byte
+	if err := row.Scan(&run.ID, &run.NodeID, &run.Scope, &run.OK, &run.Error, &run.DurationUs,
+		&run.CreatedAt, &logs, &tests); err != nil {
+		return run, err
+	}
+	if err := json.Unmarshal(logs, &run.Logs); err != nil {
+		return run, err
+	}
+	return run, json.Unmarshal(tests, &run.Tests)
 }

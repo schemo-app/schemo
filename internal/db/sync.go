@@ -5,40 +5,37 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"schemo/internal/domain"
 )
 
 // SyncWorkspaces returns all local workspaces and their sync state.
 func (s *Store) SyncWorkspaces(ctx context.Context) ([]domain.SyncWorkspace, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT w.id, w.name, w.color, w.kind, w.remote_workspace_id, w.remote_account,
-        w.link_pending, ifnull(y.state, 'local'),
-        ifnull(y.last_sync_seq, 0), ifnull(y.last_history_seq, 0),
-        ifnull(y.last_synced_at, 0), ifnull(y.error, ''), ifnull(y.attempts, 0), w.access_json
-   FROM workspaces w
-   LEFT JOIN workspace_sync y ON y.workspace_id = w.id
-  ORDER BY w.position`)
+	workspaces, err := queryAll(ctx, s.db, scanSyncWorkspace, `
+	SELECT w.id, w.name, w.color, w.kind, w.remote_workspace_id, w.remote_account, w.link_pending,
+	       ifnull(y.state, 'local'), ifnull(y.last_sync_seq, 0), ifnull(y.last_history_seq, 0),
+	       ifnull(y.last_synced_at, 0), ifnull(y.error, ''), ifnull(y.attempts, 0), w.access_json
+	FROM workspaces w
+	LEFT JOIN workspace_sync y ON y.workspace_id = w.id
+	ORDER BY w.position`)
 	if err != nil {
 		return nil, fmt.Errorf("reading the workspaces: %w", err)
 	}
-	defer rows.Close()
+	return workspaces, nil
+}
 
-	out := []domain.SyncWorkspace{}
-	for rows.Next() {
-		var workspace domain.SyncWorkspace
-		var state, failed, access string
-		if err := rows.Scan(&workspace.ID, &workspace.Name, &workspace.Color, &workspace.Kind, &workspace.RemoteID,
-			&workspace.RemoteAccount, &workspace.LinkPending, &state, &workspace.Cursor,
-			&workspace.HistoryCursor, &workspace.SyncedAt, &failed, &workspace.Attempts, &access); err != nil {
-			return nil, fmt.Errorf("reading the workspaces: %w", err)
-		}
-		workspace.State, workspace.Failed = domain.SyncState(state), domain.Code(failed)
-		workspace.ReadOnly = !accessOf(access).Write
-		out = append(out, workspace)
-	}
-	return out, rows.Err()
+func scanSyncWorkspace(row rowScanner) (domain.SyncWorkspace, error) {
+	var (
+		workspace             domain.SyncWorkspace
+		state, failed, access string
+	)
+	err := row.Scan(&workspace.ID, &workspace.Name, &workspace.Color, &workspace.Kind,
+		&workspace.RemoteID, &workspace.RemoteAccount, &workspace.LinkPending, &state,
+		&workspace.Cursor, &workspace.HistoryCursor, &workspace.SyncedAt, &failed,
+		&workspace.Attempts, &access)
+	workspace.State, workspace.Failed = domain.SyncState(state), domain.Code(failed)
+	workspace.ReadOnly = !accessOf(access).Write
+	return workspace, err
 }
 
 // Link binds a local workspace to a remote server workspace and re-queues state.
@@ -50,16 +47,23 @@ func (s *Store) Link(
 ) error {
 	return s.inTx(ctx, "linking the workspace", func(tx *writeTx) error {
 		_, err := tx.ExecContext(ctx, `
-			UPDATE workspaces
-			   SET remote_workspace_id = ?, version = ?, updated_at = ?, link_pending = 0,
-			       name = CASE WHEN name = '' THEN ? ELSE name END,
-			       color = CASE WHEN color = '' THEN ? ELSE color END,
-			       kind = ?, remote_account = ?, access_json = ?
-			 WHERE id = ?`,
-			remote.ID, remote.Version, time.Now().UnixMilli(), remote.Name, remote.Colour,
-			kindOr(remote.Kind), account, accessData(remote.Access), workspaceID)
+		UPDATE workspaces
+		SET remote_workspace_id = :remote, version = :version, updated_at = :now, link_pending = 0,
+		    name = CASE WHEN name = '' THEN :name ELSE name END,
+		    color = CASE WHEN color = '' THEN :color ELSE color END,
+		    kind = :kind, remote_account = :account, access_json = :access
+		WHERE id = :id`,
+			sql.Named("remote", remote.ID),
+			sql.Named("version", remote.Version),
+			sql.Named("now", now()),
+			sql.Named("name", remote.Name),
+			sql.Named("color", remote.Colour),
+			sql.Named("kind", kindOr(remote.Kind)),
+			sql.Named("account", account),
+			sql.Named("access", accessData(remote.Access)),
+			sql.Named("id", workspaceID))
 		if err != nil {
-			return fmt.Errorf("linking workspace %s: %w", workspaceID, err)
+			return err
 		}
 		return offerAnew(ctx, tx, workspaceID)
 	})
@@ -68,13 +72,20 @@ func (s *Store) Link(
 // Mirror creates a local representation of a remote workspace.
 func (s *Store) Mirror(ctx context.Context, remote domain.RemoteWorkspace, account string) error {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO workspaces (id, name, kind, color, position, created_at, updated_at, version,
-		                        remote_workspace_id, remote_account, access_json)
-		SELECT ?, ?, ?, ?, (SELECT coalesce(max(position), -1) + 1 FROM workspaces), ?, ?, ?, ?,
-		       ?, ?
-		 WHERE NOT EXISTS (SELECT 1 FROM workspaces WHERE remote_workspace_id = ?)`,
-		newID(), remote.Name, kindOr(remote.Kind), remote.Colour, now(), now(), remote.Version,
-		remote.ID, account, accessData(remote.Access), remote.ID)
+	INSERT INTO workspaces (id, name, kind, color, position, created_at, updated_at, version,
+	                        remote_workspace_id, remote_account, access_json)
+	SELECT :id, :name, :kind, :color, (SELECT coalesce(max(position), -1) + 1 FROM workspaces),
+	       :now, :now, :version, :remote, :account, :access
+	WHERE NOT EXISTS (SELECT 1 FROM workspaces WHERE remote_workspace_id = :remote)`,
+		sql.Named("id", newID()),
+		sql.Named("name", remote.Name),
+		sql.Named("kind", kindOr(remote.Kind)),
+		sql.Named("color", remote.Colour),
+		sql.Named("now", now()),
+		sql.Named("version", remote.Version),
+		sql.Named("remote", remote.ID),
+		sql.Named("account", account),
+		sql.Named("access", accessData(remote.Access)))
 	if err != nil {
 		return fmt.Errorf("mirroring workspace %s: %w", remote.ID, err)
 	}
@@ -95,7 +106,7 @@ func seenKey(key string) string { return domain.SettingAccountUser + key }
 
 // Rebind detaches workspaces of an account key and associates them with a new userID.
 func (s *Store) Rebind(ctx context.Context, key, userID string) error {
-	return s.inTx(ctx, "taking the workspaces back", func(tx *writeTx) error {
+	return s.inTx(ctx, "taking the workspaces of "+key+" back", func(tx *writeTx) error {
 		if err := detach(ctx, tx, key); err != nil {
 			return err
 		}
@@ -104,23 +115,25 @@ func (s *Store) Rebind(ctx context.Context, key, userID string) error {
 }
 
 func detach(ctx context.Context, tx *writeTx, key string) error {
-	ids, err := idsOf(ctx, tx,
-		`SELECT id FROM workspaces WHERE remote_account = ? AND remote_workspace_id <> ''`, key)
+	ids, err := queryAll(ctx, tx, scanString, `
+	SELECT id
+	FROM workspaces
+	WHERE remote_account = ? AND remote_workspace_id <> ''`, key)
 	if err != nil {
-		return fmt.Errorf("reading the workspaces of the account: %w", err)
+		return err
 	}
 	for _, id := range ids {
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE workspaces
-			   SET remote_workspace_id = '', remote_account = '', link_pending = 0, access_json = ''
-			 WHERE id = ?`, id); err != nil {
-			return fmt.Errorf("detaching workspace %s: %w", id, err)
+		UPDATE workspaces
+		SET remote_workspace_id = '', remote_account = '', link_pending = 0, access_json = ''
+		WHERE id = ?`, id); err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE workspace_sync
-			   SET state = 'local', last_history_seq = 0, error = ''
-			 WHERE workspace_id = ?`, id); err != nil {
-			return fmt.Errorf("resetting the history cursor of %s: %w", id, err)
+		UPDATE workspace_sync
+		SET state = 'local', last_history_seq = 0, error = ''
+		WHERE workspace_id = ?`, id); err != nil {
+			return err
 		}
 		if err := forgetVersions(ctx, tx, id); err != nil {
 			return err
@@ -139,7 +152,7 @@ func forgetVersions(ctx context.Context, tx *writeTx, workspaceID string) error 
 		`UPDATE entities SET version = ? WHERE workspace_id = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, statement, versionUnagreed, workspaceID); err != nil {
-			return fmt.Errorf("forgetting the versions of %s: %w", workspaceID, err)
+			return err
 		}
 	}
 	return nil
@@ -150,20 +163,19 @@ func (s *Store) Wipe(ctx context.Context, key string) (int, error) {
 	if key == "" {
 		return 0, nil
 	}
-	let := 0
-	err := s.inTx(ctx, "wiping an account's workspaces", func(tx *writeTx) error {
+	removed := 0
+	err := s.inTx(ctx, "wiping the workspaces of "+key, func(tx *writeTx) error {
 		gone, err := tx.ExecContext(ctx, `DELETE FROM workspaces WHERE remote_account = ?`, key)
 		if err != nil {
-			return fmt.Errorf("deleting the workspaces of %s: %w", key, err)
+			return err
 		}
-		removed, err := gone.RowsAffected()
+		count, err := gone.RowsAffected()
 		if err != nil {
-			return fmt.Errorf("deleting the workspaces of %s: %w", key, err)
+			return err
 		}
-		let = int(removed)
+		removed = int(count)
 
-		// The context points at workspaces that are gone; another account's sign-in sets its own, and an
-		// address left here would only make the next reading of it a puzzle.
+		// The context points at workspaces that are gone; another account's sign-in sets its own.
 		var held string
 		err = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`,
 			domain.SettingAccountContext).Scan(&held)
@@ -171,7 +183,7 @@ func (s *Store) Wipe(ctx context.Context, key string) (int, error) {
 		case errors.Is(err, sql.ErrNoRows):
 			return nil
 		case err != nil:
-			return fmt.Errorf("reading the account context: %w", err)
+			return err
 		case held != key:
 			return nil
 		}
@@ -180,19 +192,23 @@ func (s *Store) Wipe(ctx context.Context, key string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if let > 0 {
+	if removed > 0 {
 		if _, err := s.db.ExecContext(ctx, vacuum); err != nil {
 			return 0, fmt.Errorf("vacuuming after wiping %s: %w", key, err)
 		}
 	}
-	return let, nil
+	return removed, nil
 }
 
 // Release removes fully synchronized workspaces belonging to an account key.
 func (s *Store) Release(ctx context.Context, key string) (int, error) {
-	ids, err := s.owedNothing(ctx, key)
+	ids, err := queryAll(ctx, s.db, scanString, `
+	SELECT w.id
+	FROM workspaces w
+	WHERE w.remote_account = ? AND w.remote_workspace_id <> '' AND w.link_pending = 0
+	  AND NOT EXISTS (SELECT 1 FROM sync_queue q WHERE q.workspace_id = w.id)`, key)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("reading the workspaces of %s that owe nothing: %w", key, err)
 	}
 	for _, id := range ids {
 		if err := s.DeleteWorkspace(ctx, id); err != nil {
@@ -202,26 +218,6 @@ func (s *Store) Release(ctx context.Context, key string) (int, error) {
 	return len(ids), nil
 }
 
-func (s *Store) owedNothing(ctx context.Context, key string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT w.id FROM workspaces w
-		 WHERE w.remote_account = ? AND w.remote_workspace_id <> '' AND w.link_pending = 0
-		   AND NOT EXISTS (SELECT 1 FROM sync_queue q WHERE q.workspace_id = w.id)`, key)
-	if err != nil {
-		return nil, fmt.Errorf("reading the workspaces of %s that owe nothing: %w", key, err)
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("reading the workspaces of %s that owe nothing: %w", key, err)
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
 // Adopt stores the account's kind and access for a paired workspace and reports whether the row changed.
 func (s *Store) Adopt(
 	ctx context.Context, workspaceID string, remote domain.RemoteWorkspace,
@@ -229,10 +225,11 @@ func (s *Store) Adopt(
 	kind, access := kindOr(remote.Kind), accessData(remote.Access)
 	moved := false
 	err := s.inTx(ctx, "keeping workspace "+workspaceID+" in step", func(tx *writeTx) error {
-		done, err := tx.ExecContext(ctx,
-			`UPDATE workspaces SET kind = ?, access_json = ?
-			  WHERE id = ? AND (kind <> ? OR access_json <> ?)`,
-			kind, access, workspaceID, kind, access)
+		done, err := tx.ExecContext(ctx, `
+		UPDATE workspaces
+		SET kind = :kind, access_json = :access
+		WHERE id = :id AND (kind <> :kind OR access_json <> :access)`,
+			sql.Named("kind", kind), sql.Named("access", access), sql.Named("id", workspaceID))
 		if err != nil {
 			return err
 		}
@@ -241,15 +238,12 @@ func (s *Store) Adopt(
 		if !moved || accessOf(access).Write {
 			return nil
 		}
-		// A role that no longer writes is a workspace nothing is pushed to: what was queued for it would
-		// wait for ever, and the status line would go on saying so.
+		// A role that no longer writes is a workspace nothing is pushed to: what was queued for it
+		// would wait for ever.
 		_, err = tx.ExecContext(ctx, `DELETE FROM sync_queue WHERE workspace_id = ?`, workspaceID)
 		return err
 	})
-	if err != nil {
-		return false, fmt.Errorf("keeping workspace %s in step: %w", workspaceID, err)
-	}
-	return moved, nil
+	return moved, err
 }
 
 // Discard permanently deletes a workspace and its associated entities.
@@ -282,9 +276,8 @@ func (s *Store) EnsureOne(ctx context.Context) error {
 		id = newID()
 	}
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO workspaces (id, name, kind, color, active_environment_id, position,
-		                        created_at, updated_at)
-		VALUES (?, '', 'personal', '', '', 0, ?, ?)`, id, now(), now())
+	INSERT INTO workspaces (id, name, kind, color, active_environment_id, position, created_at, updated_at)
+	VALUES (:id, '', 'personal', '', '', 0, :now, :now)`, sql.Named("id", id), sql.Named("now", now()))
 	if err != nil {
 		return fmt.Errorf("making a workspace to keep things in: %w", err)
 	}
@@ -301,10 +294,10 @@ func kindOr(kind domain.WorkspaceKind) domain.WorkspaceKind {
 
 // MarkLinkPending records pending workspace remote ID and account assignment.
 func (s *Store) MarkLinkPending(ctx context.Context, workspaceID, remoteID, account string) error {
-	if _, err := s.db.ExecContext(ctx,
-		`UPDATE workspaces SET link_pending = 1, remote_workspace_id = ?, remote_account = ?
-		  WHERE id = ?`,
-		remoteID, account, workspaceID); err != nil {
+	if _, err := s.db.ExecContext(ctx, `
+	UPDATE workspaces
+	SET link_pending = 1, remote_workspace_id = ?, remote_account = ?
+	WHERE id = ?`, remoteID, account, workspaceID); err != nil {
 		return fmt.Errorf("naming the workspace %s will be made under: %w", workspaceID, err)
 	}
 	return nil
@@ -312,15 +305,15 @@ func (s *Store) MarkLinkPending(ctx context.Context, workspaceID, remoteID, acco
 
 // Holds reports whether a workspace contains active collections or environments.
 func (s *Store) Holds(ctx context.Context, workspaceID string) (bool, error) {
-	var held int
+	var held bool
 	err := s.db.QueryRowContext(ctx, `
-		SELECT EXISTS (SELECT 1 FROM entities WHERE workspace_id = ? AND kind = 'collection'
-		                 AND deleted_at IS NULL)
-		    OR EXISTS (SELECT 1 FROM entities WHERE workspace_id = ? AND kind = 'environment'
-		                 AND deleted_at IS NULL)`,
-		workspaceID, workspaceID).Scan(&held)
+	SELECT EXISTS (
+		SELECT 1
+		FROM entities
+		WHERE workspace_id = ? AND kind IN ('collection', 'environment') AND deleted_at IS NULL)`,
+		workspaceID).Scan(&held)
 	if err != nil {
 		return false, fmt.Errorf("reading what %s holds: %w", workspaceID, err)
 	}
-	return held != 0, nil
+	return held, nil
 }

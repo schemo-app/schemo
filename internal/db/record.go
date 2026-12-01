@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"schemo/internal/domain"
 )
@@ -14,69 +13,98 @@ import (
 // SaveRecord persists a record and its bodies in a single transaction. It is not offered to the
 // server here: the code around it has not reported yet, and `QueueRecord` offers it after.
 func (s *Store) SaveRecord(ctx context.Context, workspaceID string, rec domain.Record) error {
-	requestHeaders, err := json.Marshal(domain.OrEmpty(rec.RequestHeaders))
-	if err != nil {
-		return fmt.Errorf("saving record %s: %w", rec.ID, err)
-	}
-	responseHeaders, err := json.Marshal(domain.OrEmpty(rec.ResponseHeaders))
-	if err != nil {
-		return fmt.Errorf("saving record %s: %w", rec.ID, err)
-	}
 	writes, err := json.Marshal(domain.OrEmpty(rec.CookieWrites))
 	if err != nil {
 		return fmt.Errorf("saving record %s: %w", rec.ID, err)
 	}
-
-	protocol, err := json.Marshal(rec.ProtocolRecord)
+	at := now()
+	columns, err := recordRow(workspaceID, rec, string(writes), at, at)
 	if err != nil {
-		return fmt.Errorf("saving protocol metadata of %s: %w", rec.ID, err)
+		return fmt.Errorf("saving record %s: %w", rec.ID, err)
 	}
-	finishedAt := time.Now().UnixMilli()
+	query, args := insertRow("records", columns)
 	return s.inTx(ctx, fmt.Sprintf("saving record %s", rec.ID), func(tx *writeTx) error {
-		_, err := tx.ExecContext(ctx,
-			`INSERT INTO records (id, workspace_id, source, method, url, status, status_text,
-                      content_type, error, cancelled, duration_us, dns_us, connect_us,
-                      tls_us, wait_us, download_us, request_bytes, response_bytes,
-                      request_headers_json, response_headers_json, cookie_writes_json,
-                      started_at, finished_at, node_id, run_id, tab_id, tab_title, tab_url,
-                      favicon_url, agent, updated_at, protocol_json, sender_id)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-			         ?, ?, ?, ?, ?, ?)`,
-			rec.ID, workspaceID, string(rec.Source), rec.Method, rec.URL, rec.Status, rec.StatusText,
-			rec.ContentType,
-			rec.Error, rec.Cancelled, rec.DurationUs, rec.DNSUs, rec.ConnectUs, rec.TLSUs,
-			rec.WaitUs, rec.DownloadUs, rec.RequestBytes, rec.ResponseBytes,
-			string(requestHeaders), string(responseHeaders), string(writes), rec.StartedAt, finishedAt,
-			rec.NodeID, nullIfEmpty(rec.RunID), nullIfZero(rec.TabID), nullIfEmpty(rec.TabTitle),
-			nullIfEmpty(rec.TabURL), nullIfEmpty(rec.FavIconURL), rec.Agent, finishedAt, string(protocol), rec.SenderID)
-		if err != nil {
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 			if isUniqueViolation(err) {
-				return fmt.Errorf("record %s: %w", rec.ID, domain.ErrConflict)
+				return domain.ErrConflict
 			}
-			return fmt.Errorf("saving record %s: %w", rec.ID, err)
+			return err
 		}
-
-		for _, side := range []struct {
-			kind domain.BodySide
-			body *domain.BodyRef
-		}{
-			{domain.SideRequest, rec.RequestBody},
-			{domain.SideResponse, rec.ResponseBody},
-		} {
-			if side.body == nil {
+		bodies := map[domain.BodySide]*domain.BodyRef{
+			domain.SideRequest: rec.RequestBody, domain.SideResponse: rec.ResponseBody,
+		}
+		for side, body := range bodies {
+			if body == nil {
 				continue
 			}
-			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO record_bodies (record_id, side, content, size, truncated)
-				 VALUES (?, ?, ?, ?, ?)`,
-				rec.ID, string(side.kind), []byte(side.body.Content()), side.body.Size,
-				side.body.Truncated); err != nil {
-				return fmt.Errorf("saving the %s body of %s: %w", side.kind, rec.ID, err)
+			if err := putBody(ctx, tx, rec.ID, side, *body); err != nil {
+				return err
 			}
 		}
-
 		return nil
 	})
+}
+
+func recordRow(workspaceID string, rec domain.Record, writes string, finishedAt, updatedAt int64) ([]column, error) {
+	request, err := json.Marshal(domain.OrEmpty(rec.RequestHeaders))
+	if err != nil {
+		return nil, err
+	}
+	response, err := json.Marshal(domain.OrEmpty(rec.ResponseHeaders))
+	if err != nil {
+		return nil, err
+	}
+	protocol, err := json.Marshal(rec.ProtocolRecord)
+	if err != nil {
+		return nil, err
+	}
+	return []column{
+		{"id", rec.ID},
+		{"workspace_id", workspaceID},
+		{"source", string(rec.Source)},
+		{"method", rec.Method},
+		{"url", rec.URL},
+		{"status", rec.Status},
+		{"status_text", rec.StatusText},
+		{"content_type", rec.ContentType},
+		{"error", rec.Error},
+		{"cancelled", rec.Cancelled},
+		{"duration_us", rec.DurationUs},
+		{"dns_us", rec.DNSUs},
+		{"connect_us", rec.ConnectUs},
+		{"tls_us", rec.TLSUs},
+		{"wait_us", rec.WaitUs},
+		{"download_us", rec.DownloadUs},
+		{"request_bytes", rec.RequestBytes},
+		{"response_bytes", rec.ResponseBytes},
+		{"request_headers_json", string(request)},
+		{"response_headers_json", string(response)},
+		{"cookie_writes_json", writes},
+		{"started_at", rec.StartedAt},
+		{"finished_at", finishedAt},
+		{"node_id", rec.NodeID},
+		{"run_id", nullIfEmpty(rec.RunID)},
+		{"agent", rec.Agent},
+		{"tab_id", nullIfZero(rec.TabID)},
+		{"tab_title", nullIfEmpty(rec.TabTitle)},
+		{"tab_url", nullIfEmpty(rec.TabURL)},
+		{"favicon_url", nullIfEmpty(rec.FavIconURL)},
+		{"protocol_json", string(protocol)},
+		{"sender_id", rec.SenderID},
+		{"updated_at", updatedAt},
+	}, nil
+}
+
+// putBody keeps a body once: a record's bodies never change after it is saved.
+func putBody(ctx context.Context, tx *writeTx, id string, side domain.BodySide, body domain.BodyRef) error {
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO record_bodies (record_id, side, size, truncated, is_binary, content)
+		 VALUES (?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(record_id, side) DO NOTHING`,
+		id, string(side), body.Size, body.Truncated, body.Binary, []byte(body.Content())); err != nil {
+		return fmt.Errorf("saving the %s body of %s: %w", side, id, err)
+	}
+	return nil
 }
 
 // recordColumns defines the common SQL projection list for record metadata queries.
@@ -87,22 +115,18 @@ const recordColumns = `id, workspace_id, source, method, url, status, status_tex
 	       ifnull(tab_id, 0), ifnull(tab_title, ''), ifnull(tab_url, ''),
 	       ifnull(favicon_url, ''), is_remote, ifnull(agent, ''), protocol_json, sender_id`
 
-// rowScanner abstracts scanning methods shared between sql.Row and sql.Rows.
-type rowScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanRecord(row rowScanner) (domain.Record, error) {
+// scanRecord reads recordColumns, and the columns after them into extra.
+func scanRecord(row rowScanner, extra ...any) (domain.Record, error) {
 	var (
 		rec                                               domain.Record
 		requestHeaders, responseHeaders, writes, protocol string
 	)
-	if err := row.Scan(&rec.ID, &rec.WorkspaceID, &rec.Source, &rec.Method, &rec.URL,
+	if err := row.Scan(append([]any{&rec.ID, &rec.WorkspaceID, &rec.Source, &rec.Method, &rec.URL,
 		&rec.Status, &rec.StatusText, &rec.ContentType, &rec.Error, &rec.Cancelled, &rec.DurationUs,
 		&rec.DNSUs, &rec.ConnectUs, &rec.TLSUs, &rec.WaitUs, &rec.DownloadUs, &rec.RequestBytes,
 		&rec.ResponseBytes, &requestHeaders, &responseHeaders, &writes, &rec.StartedAt,
 		&rec.NodeID, &rec.RunID, &rec.TabID, &rec.TabTitle, &rec.TabURL, &rec.FavIconURL,
-		&rec.IsRemote, &rec.Agent, &protocol, &rec.SenderID); err != nil {
+		&rec.IsRemote, &rec.Agent, &protocol, &rec.SenderID}, extra...)...); err != nil {
 		return domain.Record{}, err
 	}
 	for _, part := range []struct {
@@ -122,6 +146,43 @@ func scanRecord(row rowScanner) (domain.Record, error) {
 	return rec, nil
 }
 
+// listedRecords reads records with the size and kind of each body, never the body itself.
+const listedRecords = `SELECT ` + recordColumns + `,
+	       request.size, request.truncated, request.is_binary,
+	       response.size, response.truncated, response.is_binary
+	  FROM records
+	  LEFT JOIN record_bodies request ON request.record_id = id AND request.side = 'request'
+	  LEFT JOIN record_bodies response ON response.record_id = id AND response.side = 'response'`
+
+type bodyColumns struct {
+	size              sql.NullInt64
+	truncated, binary sql.NullBool
+}
+
+// ref falls back to the declared size for a remote record, whose bodies are fetched on demand.
+func (b bodyColumns) ref(declared int64, remote bool) *domain.BodyRef {
+	switch {
+	case b.size.Valid:
+		return &domain.BodyRef{Size: b.size.Int64, Truncated: b.truncated.Bool, Binary: b.binary.Bool}
+	case remote && declared > 0:
+		return &domain.BodyRef{Size: declared}
+	}
+	return nil
+}
+
+func (s *Store) listRecords(ctx context.Context, scope string, args ...any) ([]domain.Record, error) {
+	return queryAll(ctx, s.db, scanListedRecord, listedRecords+scope, args...)
+}
+
+func scanListedRecord(row rowScanner) (domain.Record, error) {
+	var request, response bodyColumns
+	rec, err := scanRecord(row, &request.size, &request.truncated, &request.binary,
+		&response.size, &response.truncated, &response.binary)
+	rec.RequestBody = request.ref(rec.RequestBytes, rec.IsRemote)
+	rec.ResponseBody = response.ref(rec.ResponseBytes, rec.IsRemote)
+	return rec, err
+}
+
 // Records lists workspace records matching the given source filter without inline body payloads.
 func (s *Store) Records(
 	ctx context.Context,
@@ -129,122 +190,6 @@ func (s *Store) Records(
 	source domain.RecordSource,
 	limit int,
 ) ([]domain.Record, error) {
-	scope, args := listScope(workspaceID, source, limit)
-
-	rows, err := s.db.QueryContext(ctx, `SELECT `+recordColumns+` FROM records`+scope, args...)
-	if err != nil {
-		return nil, fmt.Errorf("listing records: %w", err)
-	}
-	defer rows.Close()
-
-	out := []domain.Record{}
-	for rows.Next() {
-		rec, err := scanRecord(rows)
-		if err != nil {
-			return nil, fmt.Errorf("listing records: %w", err)
-		}
-		out = append(out, rec)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("listing records: %w", err)
-	}
-
-	if err := s.attachBodyRefs(ctx, out, scope, args); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// Record reads a single record by ID including its body references.
-func (s *Store) Record(ctx context.Context, id string) (domain.Record, error) {
-	rec, err := scanRecord(s.db.QueryRowContext(ctx,
-		`SELECT `+recordColumns+` FROM records WHERE id = ? AND deleted_at IS NULL`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Record{}, fmt.Errorf("record %s: %w", id, domain.ErrNotFound)
-	}
-	if err != nil {
-		return domain.Record{}, fmt.Errorf("reading record %s: %w", id, err)
-	}
-	records := []domain.Record{rec}
-	if err := s.attachBodyRefs(ctx, records,
-		` WHERE id = ? AND deleted_at IS NULL`, []any{id}); err != nil {
-		return domain.Record{}, err
-	}
-	return records[0], nil
-}
-
-// attachBodyRefs populates body size, truncation and whether it is binary for the provided records.
-func (s *Store) attachBodyRefs(
-	ctx context.Context,
-	records []domain.Record,
-	scope string,
-	args []any,
-) error {
-	if len(records) == 0 {
-		return nil
-	}
-
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT record_id, side, size, truncated, substr(content, 1, ?)
-		   FROM record_bodies
-		  WHERE record_id IN (SELECT id FROM records`+scope+`)`,
-		append([]any{domain.BodySniffBytes}, args...)...)
-	if err != nil {
-		return fmt.Errorf("listing the bodies of records: %w", err)
-	}
-	defer rows.Close()
-
-	at := make(map[string]*domain.Record, len(records))
-	for i := range records {
-		at[records[i].ID] = &records[i]
-	}
-
-	for rows.Next() {
-		var (
-			id        string
-			side      domain.BodySide
-			size      int64
-			truncated int
-			sample    []byte
-		)
-		if err := rows.Scan(&id, &side, &size, &truncated, &sample); err != nil {
-			return fmt.Errorf("listing the bodies of records: %w", err)
-		}
-		rec, ok := at[id]
-		if !ok {
-			continue
-		}
-		ref := &domain.BodyRef{Size: size, Truncated: truncated != 0, Binary: domain.BinarySample(string(sample), size)}
-		if side == domain.SideRequest {
-			rec.RequestBody = ref
-		} else {
-			rec.ResponseBody = ref
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	declaredSizes(at)
-	return nil
-}
-
-// declaredSizes sets default body references for remote records missing local body rows.
-func declaredSizes(at map[string]*domain.Record) {
-	for _, rec := range at {
-		if !rec.IsRemote {
-			continue
-		}
-		if rec.RequestBody == nil && rec.RequestBytes > 0 {
-			rec.RequestBody = &domain.BodyRef{Size: rec.RequestBytes}
-		}
-		if rec.ResponseBody == nil && rec.ResponseBytes > 0 {
-			rec.ResponseBody = &domain.BodyRef{Size: rec.ResponseBytes}
-		}
-	}
-}
-
-// listScope builds the SQL WHERE and ORDER BY clauses for record filtering.
-func listScope(workspaceID string, source domain.RecordSource, limit int) (string, []any) {
 	scope := ` WHERE workspace_id = ? AND deleted_at IS NULL AND cached_at IS NULL`
 	args := []any{workspaceID}
 	if source != "" {
@@ -256,7 +201,23 @@ func listScope(workspaceID string, source domain.RecordSource, limit int) (strin
 		scope += ` LIMIT ?`
 		args = append(args, limit)
 	}
-	return scope, args
+	records, err := s.listRecords(ctx, scope, args...)
+	if err != nil {
+		return nil, fmt.Errorf("listing records: %w", err)
+	}
+	return records, nil
+}
+
+// Record reads a single record by ID including its body references.
+func (s *Store) Record(ctx context.Context, id string) (domain.Record, error) {
+	records, err := s.listRecords(ctx, ` WHERE id = ? AND deleted_at IS NULL`, id)
+	if err != nil {
+		return domain.Record{}, fmt.Errorf("reading record %s: %w", id, err)
+	}
+	if len(records) == 0 {
+		return domain.Record{}, fmt.Errorf("record %s: %w", id, domain.ErrNotFound)
+	}
+	return records[0], nil
 }
 
 // RecordsBefore retrieves a paginated set of records created prior to a given timestamp.
@@ -266,31 +227,12 @@ func (s *Store) RecordsBefore(
 	before int64,
 	limit int,
 ) ([]domain.Record, error) {
-	scope := ` WHERE workspace_id = ? AND deleted_at IS NULL AND started_at < ?
-	           ORDER BY started_at DESC, seq DESC LIMIT ?`
-	args := []any{workspaceID, before, limit}
-
-	rows, err := s.db.QueryContext(ctx, `SELECT `+recordColumns+` FROM records`+scope, args...)
+	records, err := s.listRecords(ctx, ` WHERE workspace_id = ? AND deleted_at IS NULL AND started_at < ?
+		ORDER BY started_at DESC, seq DESC LIMIT ?`, workspaceID, before, limit)
 	if err != nil {
 		return nil, fmt.Errorf("listing older records: %w", err)
 	}
-	defer rows.Close()
-
-	out := []domain.Record{}
-	for rows.Next() {
-		rec, err := scanRecord(rows)
-		if err != nil {
-			return nil, fmt.Errorf("listing older records: %w", err)
-		}
-		out = append(out, rec)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("listing older records: %w", err)
-	}
-	if err := s.attachBodyRefs(ctx, out, scope, args); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return records, nil
 }
 
 // SaveCached stores remote records fetched on demand and marks them with a cached timestamp.
@@ -342,13 +284,13 @@ func (s *Store) SaveCookieWrites(
 	return s.inTx(ctx, fmt.Sprintf("saving the cookie writes of %s", id), func(tx *writeTx) error {
 		res, err := tx.ExecContext(ctx,
 			`UPDATE records SET cookie_writes_json = ?, updated_at = ? WHERE id = ?`,
-			string(encoded), time.Now().UnixMilli(), id)
+			string(encoded), now(), id)
 		if err != nil {
-			return fmt.Errorf("saving the cookie writes of %s: %w", id, err)
+			return err
 		}
 		changed, err := res.RowsAffected()
 		if err != nil {
-			return fmt.Errorf("saving the cookie writes of %s: %w", id, err)
+			return err
 		}
 		if changed == 0 {
 			return nil
@@ -419,70 +361,59 @@ func (s *Store) Prune(
 	workspaceID string,
 	opts domain.PruneOptions,
 ) (int, error) {
+	rules := []struct {
+		apply bool
+		query string
+		limit any
+	}{
+		{opts.MaxAge > 0, `
+		DELETE FROM records
+		WHERE workspace_id = ? AND cached_at IS NULL AND started_at < ?`,
+			now() - opts.MaxAge.Milliseconds()},
+		{opts.MaxCount > 0, `
+		DELETE FROM records
+		WHERE seq IN (
+			SELECT seq
+			FROM records
+			WHERE workspace_id = ? AND cached_at IS NULL
+			ORDER BY started_at DESC, seq DESC
+			LIMIT -1 OFFSET ?)`,
+			opts.MaxCount},
+		{opts.CacheAge > 0, `
+		DELETE FROM records
+		WHERE workspace_id = ? AND cached_at < ?`,
+			now() - opts.CacheAge.Milliseconds()},
+		{opts.CacheCount > 0, `
+		DELETE FROM records
+		WHERE seq IN (
+			SELECT seq
+			FROM records
+			WHERE workspace_id = ? AND cached_at IS NOT NULL
+			ORDER BY cached_at DESC, seq DESC
+			LIMIT -1 OFFSET ?)`,
+			opts.CacheCount},
+	}
 	total := 0
-	drop := func(what, query string, args ...any) error {
-		res, err := s.db.ExecContext(ctx, query, args...)
+	for _, rule := range rules {
+		if !rule.apply {
+			continue
+		}
+		res, err := s.db.ExecContext(ctx, rule.query, workspaceID, rule.limit)
 		if err != nil {
-			return fmt.Errorf("pruning records %s: %w", what, err)
+			return total, fmt.Errorf("pruning the history of %s: %w", workspaceID, err)
 		}
 		count, err := res.RowsAffected()
 		if err != nil {
-			return fmt.Errorf("counting records pruned %s: %w", what, err)
+			return total, fmt.Errorf("pruning the history of %s: %w", workspaceID, err)
 		}
 		total += int(count)
-		return nil
 	}
-
-	if opts.MaxAge > 0 {
-		cutoff := time.Now().Add(-opts.MaxAge).UnixMilli()
-		if err := drop("older than "+opts.MaxAge.String(),
-			`DELETE FROM records
-			  WHERE workspace_id = ? AND cached_at IS NULL AND started_at < ?`,
-			workspaceID, cutoff); err != nil {
-			return total, err
-		}
-	}
-	if opts.MaxCount > 0 {
-		if err := drop(fmt.Sprintf("beyond %d", opts.MaxCount),
-			`DELETE FROM records WHERE seq IN (
-			   SELECT seq FROM records WHERE workspace_id = ? AND cached_at IS NULL
-			    ORDER BY started_at DESC, seq DESC LIMIT -1 OFFSET ?)`,
-			workspaceID, opts.MaxCount); err != nil {
-			return total, err
-		}
-	}
-
-	if opts.CacheAge > 0 {
-		cutoff := time.Now().Add(-opts.CacheAge).UnixMilli()
-		if err := drop("read on request too long ago",
-			`DELETE FROM records WHERE workspace_id = ? AND cached_at < ?`,
-			workspaceID, cutoff); err != nil {
-			return total, err
-		}
-	}
-	if opts.CacheCount > 0 {
-		if err := drop(fmt.Sprintf("read on request beyond %d", opts.CacheCount),
-			`DELETE FROM records WHERE seq IN (
-			   SELECT seq FROM records WHERE workspace_id = ? AND cached_at IS NOT NULL
-			    ORDER BY cached_at DESC, seq DESC LIMIT -1 OFFSET ?)`,
-			workspaceID, opts.CacheCount); err != nil {
-			return total, err
-		}
-	}
-
 	if total > 0 {
 		if _, err := s.db.ExecContext(ctx, vacuum); err != nil {
 			return total, fmt.Errorf("reclaiming workspace: %w", err)
 		}
 	}
 	return total, nil
-}
-
-func nullIfZero(value int) any {
-	if value == 0 {
-		return nil
-	}
-	return value
 }
 
 // SaveFetched writes fetched remote record body payloads into the database on conflict ignore.
@@ -493,13 +424,8 @@ func (s *Store) SaveFetched(
 ) error {
 	return s.inTx(ctx, fmt.Sprintf("keeping a fetched record %s", id), func(tx *writeTx) error {
 		for side, body := range fetched.Bodies {
-			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO record_bodies (record_id, side, content, size, truncated)
-				 VALUES (?, ?, ?, ?, ?)
-				 ON CONFLICT(record_id, side) DO NOTHING`,
-				id, string(side), []byte(body.Content()), body.Size,
-				body.Truncated); err != nil {
-				return fmt.Errorf("keeping the %s body of %s: %w", side, id, err)
+			if err := putBody(ctx, tx, id, side, body); err != nil {
+				return err
 			}
 		}
 		for _, report := range fetched.Scripts {

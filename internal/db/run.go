@@ -27,15 +27,18 @@ func (s *Store) SaveRun(ctx context.Context, run domain.CollectionRun) error {
 // writeRun puts a run and its rows where they belong, once by id. A run that arrived from another
 // device is written with this, not SaveRun: the server already holds it.
 func writeRun(ctx context.Context, tx *writeTx, run domain.CollectionRun) error {
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO collection_runs (id, collection_id, node_id, environment, started_at,
-		                              finished_at, passed, failed, duration_us)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(id) DO UPDATE SET
-		   finished_at = excluded.finished_at, passed = excluded.passed,
-		   failed = excluded.failed, duration_us = excluded.duration_us`,
-		run.ID, run.CollectionID, run.NodeID, run.Environment, run.StartedAt, run.FinishedAt,
-		run.Passed, run.Failed, run.DurationUs); err != nil {
+	err := upsert(ctx, tx, "collection_runs", []column{
+		{"id", run.ID},
+		{"collection_id", run.CollectionID},
+		{"node_id", run.NodeID},
+		{"environment", run.Environment},
+		{"started_at", run.StartedAt},
+		{"finished_at", run.FinishedAt},
+		{"passed", run.Passed},
+		{"failed", run.Failed},
+		{"duration_us", run.DurationUs},
+	}, "id")
+	if err != nil {
 		return fmt.Errorf("saving run %s: %w", run.ID, err)
 	}
 	for _, result := range run.Results {
@@ -68,26 +71,29 @@ func writeRunResult(
 	runID string,
 	result domain.CollectionRunResult,
 ) error {
-	failure, err := failureColumn(result.Failure)
-	if err != nil {
-		return err
+	var failure string
+	if result.Failure != nil {
+		encoded, err := json.Marshal(result.Failure)
+		if err != nil {
+			return fmt.Errorf("saving a result of run %s: %w", runID, err)
+		}
+		failure = string(encoded)
 	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO collection_run_results (run_id, node_id, position, status, ok, duration_us,
-		                                     error, failure, record_id, assertions_passed,
-		                                     assertions_total, skipped)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(run_id, position) DO UPDATE SET
-		   status = excluded.status, ok = excluded.ok,
-		   duration_us = excluded.duration_us, error = excluded.error,
-		   failure = excluded.failure,
-		   record_id = excluded.record_id,
-		   assertions_passed = excluded.assertions_passed,
-		   assertions_total = excluded.assertions_total,
-		   skipped = excluded.skipped`,
-		runID, result.NodeID, result.Position, result.Status, result.OK, result.DurationUs,
-		result.Error, failure, nullIfEmpty(result.RecordID), result.AssertionsPassed,
-		result.AssertionsTotal, result.Skipped); err != nil {
+	err := upsert(ctx, tx, "collection_run_results", []column{
+		{"run_id", runID},
+		{"position", result.Position},
+		{"node_id", result.NodeID},
+		{"status", result.Status},
+		{"ok", result.OK},
+		{"duration_us", result.DurationUs},
+		{"error", result.Error},
+		{"failure", failure},
+		{"record_id", nullIfEmpty(result.RecordID)},
+		{"assertions_passed", result.AssertionsPassed},
+		{"assertions_total", result.AssertionsTotal},
+		{"skipped", result.Skipped},
+	}, "run_id", "position")
+	if err != nil {
 		return fmt.Errorf("saving a result of run %s: %w", runID, err)
 	}
 	return nil
@@ -97,10 +103,11 @@ func writeRunResult(
 // workspace of its own, since a run of a deleted collection is a run nobody may read.
 func (s *Store) offerRun(ctx context.Context, tx *writeTx, runID string) error {
 	var workspace string
-	err := tx.QueryRowContext(ctx,
-		`SELECT c.workspace_id FROM collection_runs r
-		   JOIN entities c ON c.id = r.collection_id
-		  WHERE r.id = ?`, runID).Scan(&workspace)
+	err := tx.QueryRowContext(ctx, `
+	SELECT c.workspace_id
+	FROM collection_runs r
+	JOIN entities c ON c.id = r.collection_id
+	WHERE r.id = ?`, runID).Scan(&workspace)
 	if errors.Is(err, sql.ErrNoRows) {
 		// A run whose collection is gone is not a run the server has anything to file it under.
 		return nil
@@ -111,21 +118,11 @@ func (s *Store) offerRun(ctx context.Context, tx *writeTx, runID string) error {
 	return enqueue(ctx, tx, workspace, entityRun, runID, actionUpdate)
 }
 
-// failureColumn is a row's refusal as JSON, or "" when the app did not refuse it.
-func failureColumn(failure *domain.Failure) (string, error) {
-	if failure == nil {
-		return "", nil
-	}
-	encoded, err := json.Marshal(failure)
-	if err != nil {
-		return "", fmt.Errorf("encoding a failure: %w", err)
-	}
-	return string(encoded), nil
-}
+const selectRuns = `
+	SELECT id, collection_id, node_id, environment, started_at, finished_at, passed, failed, duration_us
+	FROM collection_runs`
 
-const runColumns = `id, collection_id, node_id, environment, started_at, finished_at, passed, failed, duration_us`
-
-func scanRun(row interface{ Scan(...any) error }) (domain.CollectionRun, error) {
+func scanRun(row rowScanner) (domain.CollectionRun, error) {
 	var run domain.CollectionRun
 	err := row.Scan(&run.ID, &run.CollectionID, &run.NodeID, &run.Environment, &run.StartedAt,
 		&run.FinishedAt, &run.Passed, &run.Failed, &run.DurationUs)
@@ -134,54 +131,72 @@ func scanRun(row interface{ Scan(...any) error }) (domain.CollectionRun, error) 
 
 // ListRuns reads run summaries for a level, newest first.
 func (s *Store) ListRuns(ctx context.Context, collectionID, nodeID string) ([]domain.CollectionRun, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+runColumns+` FROM collection_runs
-		  WHERE collection_id = ? AND node_id = ?
-		  ORDER BY started_at DESC, rowid DESC`, collectionID, nodeID)
+	runs, err := queryAll(ctx, s.db, scanRun, selectRuns+`
+	WHERE collection_id = ? AND node_id = ?
+	ORDER BY started_at DESC, rowid DESC`, collectionID, nodeID)
 	if err != nil {
 		return nil, fmt.Errorf("listing runs for %s: %w", collectionID, err)
 	}
-	defer rows.Close()
-
-	runs := []domain.CollectionRun{}
-	for rows.Next() {
-		run, err := scanRun(rows)
-		if err != nil {
-			return nil, fmt.Errorf("reading a run of %s: %w", collectionID, err)
-		}
-		runs = append(runs, run)
-	}
-	return runs, rows.Err()
+	return runs, nil
 }
 
 // LastRun reads the newest run of a node, or of the whole collection when the node is empty.
 func (s *Store) LastRun(ctx context.Context, collectionID, nodeID string) (domain.CollectionRun, bool, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+runColumns+` FROM collection_runs
-		  WHERE collection_id = ? AND node_id = ?
-		  ORDER BY started_at DESC, rowid DESC LIMIT 1`, collectionID, nodeID)
-	return s.readRun(ctx, row, collectionID)
+	return s.readRun(ctx, collectionID, selectRuns+`
+	WHERE collection_id = ? AND node_id = ?
+	ORDER BY started_at DESC, rowid DESC
+	LIMIT 1`, collectionID, nodeID)
 }
 
 // ReadRun reads a saved run and its results within the named level.
 func (s *Store) ReadRun(ctx context.Context, collectionID, nodeID, id string) (domain.CollectionRun, bool, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+runColumns+` FROM collection_runs WHERE collection_id = ? AND node_id = ? AND id = ?`,
-		collectionID, nodeID, id)
-	return s.readRun(ctx, row, collectionID)
+	return s.readRun(ctx, collectionID, selectRuns+`
+	WHERE collection_id = ? AND node_id = ? AND id = ?`, collectionID, nodeID, id)
 }
 
-func (s *Store) readRun(ctx context.Context, row *sql.Row, collectionID string) (domain.CollectionRun, bool, error) {
-	run, err := scanRun(row)
+func (s *Store) readRun(ctx context.Context, collectionID, query string, args ...any) (domain.CollectionRun, bool, error) {
+	run, err := scanRun(s.db.QueryRowContext(ctx, query, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.CollectionRun{}, false, nil
+	}
+	if err == nil {
+		run.Results, err = resultsOf(ctx, s.db, run.ID)
 	}
 	if err != nil {
 		return domain.CollectionRun{}, false, fmt.Errorf("reading a run of %s: %w", collectionID, err)
 	}
-	run.Results, err = resultsOf(ctx, s.db, run.ID)
-	return run, err == nil, err
+	return run, true, nil
 }
 
-// The empty id is the top level. A level's requests and its collections are numbered in one
-// sequence, so both tables are asked: a new row lands after what it follows, not at a group's end.
+func resultsOf(ctx context.Context, q querier, runID string) ([]domain.CollectionRunResult, error) {
+	return queryAll(ctx, q, scanRunResult, `
+	SELECT node_id, position, status, ok, duration_us, error, ifnull(record_id, ''),
+	       assertions_passed, assertions_total, failure, skipped
+	FROM collection_run_results
+	WHERE run_id = ?
+	ORDER BY position`, runID)
+}
+
+func scanRunResult(row rowScanner) (domain.CollectionRunResult, error) {
+	var (
+		result  domain.CollectionRunResult
+		status  sql.NullInt64
+		failure string
+	)
+	if err := row.Scan(&result.NodeID, &result.Position, &status, &result.OK, &result.DurationUs,
+		&result.Error, &result.RecordID, &result.AssertionsPassed, &result.AssertionsTotal, &failure,
+		&result.Skipped); err != nil {
+		return result, err
+	}
+	if status.Valid {
+		code := int(status.Int64)
+		result.Status = &code
+	}
+	if failure != "" {
+		result.Failure = &domain.Failure{}
+		if err := json.Unmarshal([]byte(failure), result.Failure); err != nil {
+			return result, err
+		}
+	}
+	return result, nil
+}
