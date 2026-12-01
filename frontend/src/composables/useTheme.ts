@@ -14,20 +14,17 @@ type TransitionDocument = Document & { startViewTransition?: (cb: () => void) =>
 const theme = usePersistedChoice<Theme>('schemo-theme', 'theme', THEMES, DomainTheme.ThemeSystem)
 const systemIsDark = usePreferredDark()
 
-/** Computed flag evaluating active dark mode state. */
 const isDark = computed(() =>
     theme.value === DomainTheme.ThemeSystem ? systemIsDark.value : theme.value === DomainTheme.ThemeDark
 )
 
 let running: ViewTransition | null = null
 
-/** Applies theme CSS classes to root HTML element. */
 function paint(dark: boolean): void {
   document.documentElement.classList.toggle('dark', dark)
   document.documentElement.classList.toggle('light', !dark)
 }
 
-/** Applies theme changes using View Transitions API when available. */
 function apply(dark: boolean, animate: boolean): void {
   const start = (document as TransitionDocument).startViewTransition?.bind(document)
   if (!animate || !start) {
@@ -39,7 +36,6 @@ function apply(dark: boolean, animate: boolean): void {
   running = start((): void => paint(dark))
 }
 
-/** Updates local theme state and returns whether visual theme mode shifted. */
 function choose(next: Theme): boolean {
   const before = isDark.value
   theme.value = next
@@ -61,12 +57,9 @@ void loadSettings()
 
 apply(isDark.value, false)
 
-/** Composable providing active theme state and smooth theme switching. */
 export function useTheme() {
   return {
     theme,
-    isDark,
-    /** Sets theme preference and syncs choice with backend. */
     setTheme(next: Theme): void {
       const fading = choose(next)
       void saveOrToast({ theme: next }).finally(() => {

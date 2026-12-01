@@ -12,8 +12,7 @@ import { useMarkdownEditor, type DocCommand } from '../../composables/useMarkdow
 import { usePlatform } from '../../composables/usePlatform'
 import { t, type MessageKey } from '../../i18n'
 
-// The editor's own key, kept off the registry: it is read from the physical key like every other
-// combination, so it works on any keyboard layout.
+// Local to the editor, not in the shortcut registry; matched by physical key like the rest.
 const LINK_COMBO = 'mod+K'
 
 const { modelValue, emptyText, hint = '', startEditing = false, suggestions = [], toolbar = null } = defineProps<{
@@ -65,8 +64,11 @@ function scrollToHeading(index: number) {
 
 const visual = useMarkdownEditor((text) => emit('update:modelValue', text))
 const { standing } = visual
-const isBlockMenuOpen = ref(false)
-const isMoreMenuOpen = ref(false)
+const openMenu = ref<'block' | 'more' | null>(null)
+
+function toggleMenu(menu: 'block' | 'more') {
+  openMenu.value = openMenu.value === menu ? null : menu
+}
 
 const blockLabel = computed(() => {
   const named: Record<string, string> = {
@@ -86,7 +88,7 @@ const blockItems = computed(() => [
   { tag: 'h3', label: t('request.docs.heading3'), style: 'font-size: var(--text-14); font-weight: 600;' },
 ] as const)
 
-// The block the toolbar names: what the caret is in, with the plain text standing for the rest.
+// Anything that is not a heading is ticked as plain text.
 const blankBlock = computed(() => (/^(h[1-3])$/.test(standing.block) ? standing.block : 'p'))
 
 function runCommand(command: DocCommand | 'table') {
@@ -103,30 +105,25 @@ function runCommand(command: DocCommand | 'table') {
   } else {
     visual.run(command, t('request.docs.codeWord'))
   }
-  isBlockMenuOpen.value = false
-  isMoreMenuOpen.value = false
+  openMenu.value = null
 }
 
-// What is in the document now, said as markdown: the editor tells it a moment after the last change,
-// and a description that is left in that moment must not lose it.
+// The editor reports changes after a short delay, so leaving must read the text directly.
 function flushVisualText() {
   if (!editing.value || mode.value !== 'visual') return
   const text = visual.markdown()
   if (text !== modelValue) emit('update:modelValue', text)
 }
 
-// A link is asked for in a bar of its own, because a URL is typed into a field and not behind a
-// dialog: the editor keeps the selection while the field has the keyboard.
+// A bar rather than a dialog, so the editor keeps its selection while the URL is typed.
 const isLinkBarOpen = ref(false)
 const linkUrl = ref('https://')
 const linkEl = useTemplateRef<HTMLInputElement>('linkEl')
 
-watch(isLinkBarOpen, async (open) => {
-  if (!open) return
-  await nextTick()
-  linkEl.value?.focus()
-  linkEl.value?.select()
-})
+watch(linkEl, (input) => {
+  input?.focus()
+  input?.select()
+}, { flush: 'post' })
 
 function openLink() {
   if (mode.value !== 'visual') return
@@ -134,7 +131,7 @@ function openLink() {
   isLinkBarOpen.value = true
 }
 
-// The toolbar buttons, a separator before each group. Letters stand for the marks that have no icon.
+// A separator goes before each group; letters stand in for marks without an icon.
 interface Tool {
   key: string
   hint: MessageKey
@@ -182,8 +179,7 @@ function onLinkKey(event: KeyboardEvent) {
   }
 }
 
-// The visual mode is the rendered page itself, editable where it stands; it is made when it is asked
-// for and let go of when the mode or the editing ends.
+// The visual editor exists only while visual editing is on.
 watch([editing, mode], async () => {
   if (editing.value && mode.value === 'visual') {
     await nextTick()
@@ -219,8 +215,7 @@ function toggleMarkdown() {
   flushVisualText()
   mode.value = mode.value === 'markdown' ? 'visual' : 'markdown'
   isLinkBarOpen.value = false
-  isBlockMenuOpen.value = false
-  isMoreMenuOpen.value = false
+  openMenu.value = null
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -232,19 +227,12 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 function onWindowMousedown(event: MouseEvent) {
-  const root = rootEl.value
-  if (!root || !(event.target instanceof Node) || !root.contains(event.target)) {
-    isBlockMenuOpen.value = false
-    isMoreMenuOpen.value = false
-    if (!editing.value) return
+  const target = event.target
+  const inside = target instanceof Element && !!rootEl.value?.contains(target)
+  if (!inside || !target.closest('.doc-blk, .doc-more')) openMenu.value = null
+  if (!inside && editing.value) {
     flushVisualText()
     emit('commit')
-    return
-  }
-  const target = event.target as Element
-  if (!target.closest('.doc-blk') && !target.closest('.doc-more')) {
-    isBlockMenuOpen.value = false
-    isMoreMenuOpen.value = false
   }
 }
 
@@ -255,8 +243,7 @@ function onWindowKeydown(event: KeyboardEvent) {
   event.preventDefault()
   emit('cancel')
   editing.value = false
-  isBlockMenuOpen.value = false
-  isMoreMenuOpen.value = false
+  openMenu.value = null
 }
 
 useEventListener(window, 'mousedown', onWindowMousedown)
@@ -273,7 +260,7 @@ onBeforeUnmount(() => {
 })
 
 defineExpose({
-  /** Draws other text than what stands in the visual mode: what a caller does after it cancelled. */
+  /** Replaces the visual editor's text, e.g. after the caller cancelled an edit. */
   setText(text: string) {
     if (editing.value && mode.value === 'visual') visual.setText(text)
   },
@@ -310,85 +297,82 @@ defineExpose({
       </div>
     </Teleport>
     <div v-if="editing && mode === 'visual'" class="doc-head">
-      <template v-if="editing">
-        <div v-if="mode === 'visual'" class="doc-tools">
-          <div class="doc-blk">
-            <IconButton
-              variant="bare"
-              size="bar"
-              class="doc-tb doc-blk-btn"
-              :class="{ on: isBlockMenuOpen }"
-              :hint="t('request.docs.styleTitle')"
-              @mousedown.prevent="isBlockMenuOpen = !isBlockMenuOpen"
+      <div class="doc-tools">
+        <div class="doc-blk">
+          <IconButton
+            variant="bare"
+            size="bar"
+            class="doc-tb doc-blk-btn"
+            :class="{ on: openMenu === 'block' }"
+            :hint="t('request.docs.styleTitle')"
+            @mousedown.prevent="toggleMenu('block')"
+          >
+            <span class="cap-line">{{ blockLabel }}</span>
+            <Icon name="ChevronDown" :size="8" :stroke-width="3" class="doc-blk-caret" />
+          </IconButton>
+          <div v-if="openMenu === 'block'" class="doc-pop doc-blk-pop">
+            <button
+              v-for="item in blockItems"
+              :key="item.tag"
+              type="button"
+              class="doc-blk-item"
+              :style="item.style"
+              @mousedown.prevent="runCommand(item.tag)"
             >
-              <span class="cap-line">{{ blockLabel }}</span>
-              <Icon name="ChevronDown" :size="8" :stroke-width="3" class="doc-blk-caret" />
-            </IconButton>
-            <div v-if="isBlockMenuOpen" class="doc-pop doc-blk-pop">
-              <button
-                v-for="item in blockItems"
-                :key="item.tag"
-                type="button"
-                class="doc-blk-item"
-                :style="item.style"
-                @mousedown.prevent="runCommand(item.tag)"
-              >
-                <span class="cap-line">{{ item.label }}</span>
-                <Icon
-                  v-if="blankBlock === item.tag"
-                  name="Check"
-                  :size="12"
-                  :stroke-width="2.8"
-                  class="doc-check"
-                />
-              </button>
-            </div>
-          </div>
-
-          <template v-for="(group, index) in toolGroups" :key="index">
-            <span class="doc-sep"></span>
-            <IconButton
-              v-for="tool in group"
-              :key="tool.key"
-              variant="bare"
-              size="bar"
-              class="doc-tb"
-              :class="{ on: tool.active?.() }"
-              :hint="t(tool.hint)"
-              @mousedown.prevent="tool.run()"
-            >
-              <span v-if="tool.letter" class="doc-letter cap-line" :class="`doc-${tool.key}`">{{ tool.letter }}</span>
-              <Icon v-else-if="tool.icon" :name="tool.icon" :size="12" :stroke-width="1.8" />
-            </IconButton>
-          </template>
-
-          <div class="doc-more">
-            <IconButton
-              variant="bare"
-              size="bar"
-              class="doc-tb"
-              :class="{ on: isMoreMenuOpen }"
-              :hint="t('request.docs.moreTitle')"
-              @mousedown.prevent="isMoreMenuOpen = !isMoreMenuOpen"
-            >
-              <Icon name="Ellipsis" :size="12" :stroke-width="1.8" />
-            </IconButton>
-            <div v-if="isMoreMenuOpen" class="doc-pop doc-more-pop">
-              <button
-                v-for="item in moreItems"
-                :key="item.command"
-                type="button"
-                class="doc-more-item"
-                @mousedown.prevent="runCommand(item.command)"
-              >
-                <Icon :name="item.icon" :size="12" :stroke-width="1.8" />
-                <span class="cap-line">{{ t(item.label) }}</span>
-              </button>
-            </div>
+              <span class="cap-line">{{ item.label }}</span>
+              <Icon
+                v-if="blankBlock === item.tag"
+                name="Check"
+                :size="12"
+                :stroke-width="2.8"
+                class="doc-check"
+              />
+            </button>
           </div>
         </div>
 
-      </template>
+        <template v-for="(group, index) in toolGroups" :key="index">
+          <span class="doc-sep"></span>
+          <IconButton
+            v-for="tool in group"
+            :key="tool.key"
+            variant="bare"
+            size="bar"
+            class="doc-tb"
+            :class="{ on: tool.active?.() }"
+            :hint="t(tool.hint)"
+            @mousedown.prevent="tool.run()"
+          >
+            <span v-if="tool.letter" class="doc-letter cap-line" :class="`doc-${tool.key}`">{{ tool.letter }}</span>
+            <Icon v-else-if="tool.icon" :name="tool.icon" :size="12" :stroke-width="1.8" />
+          </IconButton>
+        </template>
+
+        <div class="doc-more">
+          <IconButton
+            variant="bare"
+            size="bar"
+            class="doc-tb"
+            :class="{ on: openMenu === 'more' }"
+            :hint="t('request.docs.moreTitle')"
+            @mousedown.prevent="toggleMenu('more')"
+          >
+            <Icon name="Ellipsis" :size="12" :stroke-width="1.8" />
+          </IconButton>
+          <div v-if="openMenu === 'more'" class="doc-pop doc-more-pop">
+            <button
+              v-for="item in moreItems"
+              :key="item.command"
+              type="button"
+              class="doc-more-item"
+              @mousedown.prevent="runCommand(item.command)"
+            >
+              <Icon :name="item.icon" :size="12" :stroke-width="1.8" />
+              <span class="cap-line">{{ t(item.label) }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div v-if="editing && isLinkBarOpen" class="doc-link-bar">

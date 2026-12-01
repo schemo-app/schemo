@@ -1,6 +1,5 @@
 import type { Collection, CollectionNode } from '../../bindings/schemo/internal/domain'
 
-/** Represents a single tree node row: either a request item or a sub-collection. */
 export type Child =
     | { kind: 'request'; node: CollectionNode }
     | { kind: 'collection'; collection: Collection }
@@ -35,13 +34,11 @@ export interface Trail {
   node: CollectionNode | null
 }
 
-/** Returns the parent collection that owns the target item or sub-collection. */
 export function holderOf(trail: Trail | null): Collection | null {
   if (!trail) return null
   return trail.collection ?? trail.ancestors[trail.ancestors.length - 1] ?? null
 }
 
-/** Recursively finds a request node by ID in the collection tree. */
 export function findNode(tree: Collection[], id: string | null): CollectionNode | null {
   if (!id) return null
   for (const collection of tree) {
@@ -53,7 +50,6 @@ export function findNode(tree: Collection[], id: string | null): CollectionNode 
   return null
 }
 
-/** Recursively finds a collection by ID in the collection tree. */
 export function findCollection(tree: Collection[], id: string | null): Collection | null {
   if (!id) return null
   for (const collection of tree) {
@@ -83,7 +79,6 @@ export function trailOf(tree: Collection[], id: string | null): Trail | null {
   return walk(tree, [])
 }
 
-/** Returns total number of request nodes within a collection and all its sub-collections. */
 /** Every saved request inside a collection, folders included. */
 export function requestIds(collections: Collection[]): Set<string> {
   const ids = new Set<string>()

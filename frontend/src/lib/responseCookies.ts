@@ -10,7 +10,6 @@ const STATE_TEXTS = {
   [CookieState.CookieNotSaved]: 'cookies.state.notSaved',
 } satisfies Record<Exclude<`${CookieState}`, ''>, MessageKey>
 
-/** Returns localized status label for a cookie state. */
 export function stateLabel(state: CookieState): string {
   const texts: Record<string, MessageKey | undefined> = STATE_TEXTS
   const key = texts[state]
@@ -24,13 +23,11 @@ const STATE_CLASSES = {
   [CookieState.CookieNotSaved]: 'cookie-kept-out',
 } satisfies Record<Exclude<`${CookieState}`, ''>, string>
 
-/** Returns CSS class associated with a cookie state. */
 export function stateClass(state: CookieState): string {
   const classes: Record<string, string | undefined> = STATE_CLASSES
   return classes[state] ?? 'cookie-kept-out'
 }
 
-/** Formats domain display text (prefixes with '.' for wildcard domains). */
 export function domainLabel(domain: string | undefined, hostOnly: boolean | undefined): string {
   if (!domain) return ''
   return hostOnly ? domain : `.${domain}`
@@ -58,14 +55,12 @@ export function flagBadges(cookie: Pick<JarCookie, 'secure' | 'httpOnly' | 'same
   ]
 }
 
-/** Formats cookie security flags (Secure, HttpOnly, SameSite) into a single line. */
 export function flagLabel(cookie: Pick<JarCookie, 'secure' | 'httpOnly' | 'sameSite'>): string {
   return metaLine(cookie.secure && 'Secure', cookie.httpOnly && 'HttpOnly', cookie.sameSite || 'Lax')
 }
 
 const DAY = /^(\d{4})-(\d{1,2})-(\d{1,2})$/
 
-/** Formats timestamp as zero-padded YYYY-MM-DD parts. */
 function parts(at: number): string[] {
   const when = new Date(at)
   return [when.getFullYear(), when.getMonth() + 1, when.getDate()].map((n, i) =>
@@ -73,13 +68,11 @@ function parts(at: number): string[] {
   )
 }
 
-/** Returns formatted expiry date (YYYY-MM-DD) or 'session' string. */
 export function expiryLabel(expiresAt: number | null | undefined): string {
   if (!expiresAt) return t('cookies.session')
   return parts(expiresAt).join('-')
 }
 
-/** Formats expiry timestamp for date-time input fields (YYYY-MM-DD HH:mm). */
 export function expiryInput(expiresAt: number | null | undefined): string {
   if (!expiresAt) return ''
   const when = new Date(expiresAt)
@@ -119,7 +112,6 @@ export function expiryValue(text: string): number | null | undefined {
   return kept ? when.getTime() : undefined
 }
 
-/** Checks if any cookies were actually modified/added in the cookie jar. */
 export function touchedJar(writes: CookieWrite[]): boolean {
   return writes.some((write) => write.state !== CookieState.CookieNotSaved)
 }

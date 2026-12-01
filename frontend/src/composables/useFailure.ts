@@ -1,6 +1,5 @@
 import { ref } from 'vue'
-import { CancelError } from '@wailsio/runtime/cancellable'
-import { describeFailure } from '../i18n'
+import { failureMessage } from '../lib/calls'
 
 // Cleared when the next call starts; a call the window cancelled stays silent.
 export function useFailure() {
@@ -12,7 +11,7 @@ export function useFailure() {
     try {
       return await call()
     } catch (error) {
-      if (!(error instanceof CancelError)) failure.value = describeFailure(error)
+      failure.value = failureMessage(error) ?? ''
       return undefined
     }
   }

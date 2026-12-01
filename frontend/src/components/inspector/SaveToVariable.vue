@@ -45,7 +45,7 @@ const secret = ref(secretByDefault)
 
 // Keeping the value up to date is the point of most saves: the id a creation answered with is the
 // address the next request asks for.
-const keep = ref(!!host?.scriptsLevel)
+const keep = ref(!!host?.draftId)
 
 const valid = computed(() => isVariableName(name.value.trim()))
 
@@ -202,7 +202,7 @@ async function undo() {
           </span>
         </label>
 
-        <label v-if="host?.scriptsLevel" class="toggle-row" :title="compact ? t('inspector.save.keepHint') : undefined">
+        <label v-if="host?.draftId" class="toggle-row" :title="compact ? t('inspector.save.keepHint') : undefined">
           <Checkbox v-model="keep" />
           <span class="toggle-copy">
             <span class="toggle-title">{{ t(compact ? 'inspector.save.keepShort' : 'inspector.save.keep') }}</span>

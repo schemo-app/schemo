@@ -4,7 +4,7 @@ import type { Role } from '../../../bindings/schemo/internal/domain'
 import Select from '../ui/Select.vue'
 import MemberRow from './MemberRow.vue'
 import { roleLabel } from '../../lib/roles'
-import { t, te } from '../../i18n'
+import { t } from '../../i18n'
 
 // A row somebody is filling in: an address, and the role it will be given. An empty role is the one
 // the organisation gives a new member by default.
@@ -17,7 +17,7 @@ const roleId = defineModel<string>('roleId', { required: true })
 
 const options = computed(() => [
   { value: '', label: t('workspaces.roleDefault') },
-  ...roles.map((role) => ({ value: role.id, label: roleLabel(t, te, role.name) })),
+  ...roles.map((role) => ({ value: role.id, label: roleLabel(role.name) })),
 ])
 </script>
 

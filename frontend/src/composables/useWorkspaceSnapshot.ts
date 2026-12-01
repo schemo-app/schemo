@@ -1,35 +1,44 @@
-import { onScopeDispose } from 'vue'
-import { useAsyncState } from '@vueuse/core'
-import { CancelError, CancellablePromise } from '@wailsio/runtime/cancellable'
+import { onScopeDispose, shallowRef, type ShallowRef } from 'vue'
+import { CancelError, type CancellablePromise } from '@wailsio/runtime/cancellable'
 
+/** A store's copy of what Go holds for the active workspace. Only the latest read lands, and a
+ *  reset (a workspace switch) cancels every read and write still in flight. */
 export function useWorkspaceSnapshot<T>(initial: T) {
+  const state = shallowRef(initial) as ShallowRef<T>
+  const loading = shallowRef(false)
   let lifetime = new AbortController()
-  const snapshot = useAsyncState(async (call: CancellablePromise<T>) => {
-    const signal = lifetime.signal
-    const answer = await call.cancelOn(signal)
-    signal.throwIfAborted()
-    return answer
-  }, initial, { immediate: false, resetOnExecute: false, throwError: true, onError: () => {} })
+  let latest = 0
 
   function take<R extends T>(call: CancellablePromise<R>): Promise<R>
   function take<R>(call: CancellablePromise<R>, select: (answer: R) => T): Promise<R>
   async function take<R>(call: CancellablePromise<R>, select?: (answer: R) => T): Promise<R> {
     const signal = lifetime.signal
-    await snapshot.executeImmediate(call.then((answer) => select ? select(answer) : answer as unknown as T))
-    const answer = await call
-    signal.throwIfAborted()
-    return answer
+    const turn = ++latest
+    loading.value = true
+    try {
+      const answer = await call.cancelOn(signal)
+      signal.throwIfAborted()
+      if (turn === latest) state.value = select ? select(answer) : (answer as unknown as T)
+      return answer
+    } finally {
+      if (turn === latest) loading.value = false
+    }
   }
 
-  const replace = (value: T) => take(CancellablePromise.resolve(value))
+  // Go answered elsewhere: the value lands at once and outranks any read still on its way.
+  function replace(value: T) {
+    latest++
+    state.value = value
+    loading.value = false
+  }
 
   function reset(value: T = initial) {
     lifetime.abort(new CancelError())
     lifetime = new AbortController()
-    snapshot.state.value = value
-    snapshot.isLoading.value = false
+    state.value = value
+    loading.value = false
   }
 
   onScopeDispose(() => reset())
-  return { state: snapshot.state, loading: snapshot.isLoading, take, replace, reset, signal: () => lifetime.signal }
+  return { state, loading, take, replace, reset, signal: () => lifetime.signal }
 }

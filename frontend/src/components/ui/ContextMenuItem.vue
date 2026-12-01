@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { ContextMenuItem, type ContextMenuItemProps } from 'reka-ui'
+import { reactiveOmit } from '@vueuse/core'
+import { ContextMenuItem, useForwardProps, type ContextMenuItemProps } from 'reka-ui'
+import Icon, { type IconName } from './Icon.vue'
 
-defineProps<ContextMenuItemProps>()
+const props = defineProps<ContextMenuItemProps & { icon?: IconName; shortcut?: string }>()
+const forwarded = useForwardProps(reactiveOmit(props, 'icon', 'shortcut'))
 </script>
 
 <template>
-  <ContextMenuItem v-bind="$props" class="menu-item">
-    <slot />
+  <ContextMenuItem v-bind="forwarded" class="menu-item">
+    <template v-if="icon">
+      <span class="menu-mark"><Icon :name="icon" :size="14" :stroke-width="1.8" /></span>
+      <span class="menu-label-text cap-line"><slot /></span>
+    </template>
+    <slot v-else />
+    <span v-if="shortcut" class="menu-key">{{ shortcut }}</span>
   </ContextMenuItem>
 </template>

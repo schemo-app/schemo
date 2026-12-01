@@ -8,29 +8,23 @@ import { useWailsEvent } from './useWailsEvent'
 
 const { refreshPlan } = usePlan()
 
-// Global reactive account state shared across application windows
 const state = ref<AccountStatus | null>(null)
 const sessions = ref<Session[]>([])
 const failure = ref('')
 const busy = ref(false)
 
-// UI dialog visibility states
 const signInOpen = ref(false)
 const signOutOpen = ref(false)
 const deleteOpen = ref(false)
 
-// Server connectivity indicators
 const reachability = computed(() => state.value?.reachability ?? null)
 const reachChecked = computed(() => reachability.value?.checked === true)
 const reachable = computed(() => reachability.value?.reachable === true)
 
-/** True when the account is signed in, a connectivity check completed, and the server failed to respond. */
 const serverDown = computed(() => state.value?.signedIn === true && reachChecked.value && !reachable.value)
 
-/** Active network health check flag. */
 const syncing = ref(false)
 
-/** Formatted timestamp of the last successful reachability check. */
 const lastReach = computed(() => {
   const at = reachability.value?.at
   if (!at) return ''
@@ -39,7 +33,6 @@ const lastReach = computed(() => {
   return formatCheckedAt(when.getTime())
 })
 
-// Listen for cross-window account state mutations emitted from Go backend
 useWailsEvent('account:changed', (event) => {
   const arriving = event.data as AccountStatus | null
   if (!arriving) return
@@ -47,11 +40,9 @@ useWailsEvent('account:changed', (event) => {
   failure.value = arriving.failure ? (failureText(arriving.failure) ?? '') : ''
 })
 
-/** Composable providing account state management, session controls, and authentication actions. */
 export function useAccount() {
   return {
     state,
-    reachability,
     lastReach,
     serverDown,
     syncing,
@@ -80,7 +71,6 @@ export function useAccount() {
   }
 }
 
-/** Fetches current account state from the backend. */
 async function loadAccount(): Promise<void> {
   try {
     state.value = await Account.Status()
@@ -112,6 +102,7 @@ async function checkServer(): Promise<void> {
   if (syncing.value) return
   void refreshPlan()
   syncing.value = true
+  if (!state.value) await loadAccount()
   await take(Account.Check())
   syncing.value = false
 }

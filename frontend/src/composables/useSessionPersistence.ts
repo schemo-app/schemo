@@ -4,6 +4,7 @@ import { useEnvironmentsStore } from '../stores/environments'
 import { useRecordsStore } from '../stores/records'
 import { useTabsStore } from '../stores/tabs'
 import { useWorkspacesStore } from '../stores/workspaces'
+import { flushAll } from '../stores/content'
 import { useSettings } from './useSettings'
 
 /** Loads the main window's session and hands over pending request edits when the window goes away. */
@@ -16,7 +17,7 @@ export function useSessionPersistence(
 
   // What is still being typed is handed to Go whenever the window may go away: blurred, hidden, closed.
   const handOver = () => {
-    void records.flush()
+    void flushAll()
   }
   useEventListener(window, 'blur', handOver)
   useEventListener(document, 'visibilitychange', handOver)

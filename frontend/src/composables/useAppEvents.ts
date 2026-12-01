@@ -60,12 +60,10 @@ function followSync(arrived?: () => void, historyArrived?: () => void, enabled: 
   })
 }
 
-/** useSyncStatus follows sync status without loading workspace data. */
 export function useSyncStatus(): void {
   followSync()
 }
 
-/** useSyncEvents follows sync status and reloads stores when remote changes arrive. */
 function useSyncEvents(enabled: MaybeRefOrGetter<boolean>): void {
   const workspaces = useWorkspacesStore()
   const stores = [
@@ -85,8 +83,9 @@ function useSyncEvents(enabled: MaybeRefOrGetter<boolean>): void {
     }
   })
 
+  // Pulled collections, environments and cookies announce their own changes.
   followSync(
-    () => stores.forEach((store) => void store.load()),
+    () => void workspaces.load(),
     () => void records.load(),
     enabled,
   )
@@ -140,14 +139,12 @@ export function useCaptureEvents(): void {
   })
 }
 
-/** Subscribes to request execution, record ingestion, and collection run events emitted by the backend. */
 function useRecordEvents(
     records: ReturnType<typeof useRecordsStore>,
     collections: ReturnType<typeof useCollectionsStore>
 ): void {
   const toast = useToast()
 
-  // Handles new ingested records from browser capture or manual sampling
   useWailsEvent('record:added', (event) => {
     records.prepend(event.data)
   })
@@ -156,11 +153,10 @@ function useRecordEvents(
     const { id, record } = event.data
     records.prepend(record)
     const owner = ownerOf(id)
-    if (owner?.pendingSendId.value === id) void owner.showRecord(record)
+    if (owner?.draft.pendingSendId.value === id) void owner.showRecord(record)
     else if (!owner) holdAnswer(id, { record })
   })
 
-  // Routes completed request execution payloads to the tab that sent it, or to the early answer buffer
   useWailsEvent('request:finished', (event) => {
     const { id, record } = event.data
     if (!record.cancelled && !record.skipped) {
@@ -169,22 +165,20 @@ function useRecordEvents(
     }
     const owner = ownerOf(id)
     if (owner) {
-      if (record.cancelled) owner.failSend(id)
-      else void owner.finishSend(record)
+      if (record.cancelled) owner.draft.failSend(id)
+      else void owner.draft.finishSend(record)
     } else if (!record.agent && !record.runId) holdAnswer(id, { record })
   })
 
-  // Handles request execution failures prior to record creation
   useWailsEvent('request:failed', (event) => {
     const { id } = event.data
     toast.show(tr('errors.requestFailed', { error: failureText(event.data.failure) ?? event.data.error }), 'error')
     const owner = ownerOf(id)
     records.removeActive(id)
-    if (owner) owner.failSend(id)
+    if (owner) owner.draft.failSend(id)
     else holdAnswer(id, { failed: true })
   })
 
-  // Reloads history store when history is cleared for the current workspace
   useWailsEvent('history:cleared', (event) => {
     if (records.workspaceId && event.data.workspaceId && event.data.workspaceId !== records.workspaceId) {
       return
@@ -193,7 +187,6 @@ function useRecordEvents(
     void records.load()
   })
 
-  // Collection execution progress and completion updates
   useWailsEvent('run:progress', (event) => {
     collections.applyRunProgress(event.data)
   })

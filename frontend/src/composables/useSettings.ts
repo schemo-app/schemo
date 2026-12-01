@@ -24,11 +24,27 @@ export type SettingsPatch = {
 // reload in the middle of a drag does not snap the panel back.
 const pendingLayout: SettingsPatch = {}
 
-const resource = defineResource<Settings>('settings', () => SettingsService.Get(), (next) => ({
-  ...next,
-  ...(pendingLayout as Partial<Settings>),
-}))
-const settings = resource.data
+const settings = ref<Settings | null>(null) as Ref<Settings | null>
+let firstLoad: Promise<void> | null = null
+// A slower earlier answer never replaces a newer one.
+let ticket = 0
+
+function adopt(next: Settings): Settings {
+  ticket++
+  settings.value = { ...next, ...(pendingLayout as Partial<Settings>) }
+  return next
+}
+
+async function reload(): Promise<void> {
+  const mine = ++ticket
+  const next = await SettingsService.Get()
+  if (mine === ticket) adopt(next)
+}
+
+// Another window changed them.
+useChangedEvent(['settings'], () => {
+  if (settings.value !== null) void reload().catch(() => {})
+})
 
 const writeLayout = useDebounceFn(() => {
   const flush = { ...pendingLayout }
@@ -38,16 +54,18 @@ const writeLayout = useDebounceFn(() => {
   })
 }, 400)
 
-/** Reads the settings once; every pane shares the answer and it follows changes from any window. */
+/** Reads the settings once; every pane shares the answer. A failed read can be asked for again. */
 async function loadSettings(): Promise<void> {
-  await callOrToast(resource.load(), 'settings.readFailed')
+  firstLoad ??= reload().catch((error: unknown) => {
+    firstLoad = null
+    throw error
+  })
+  await callOrToast(firstLoad, 'settings.readFailed')
 }
 
 /** Saves a change and takes Go's answer. Rejects when Go refuses it. */
 async function save(patch: SettingsPatch): Promise<Settings> {
-  const saved = await SettingsService.Save(patch)
-  resource.set(saved)
-  return saved
+  return adopt(await SettingsService.Save(patch))
 }
 
 /** Like `save`, for a change that fails out loud: the window goes on showing what it had. */
@@ -64,19 +82,14 @@ function setLayout(patch: SettingsPatch): void {
 
 /** Opens the file dialog and trusts the authority in the chosen file. */
 async function addRootCertificate(title: string): Promise<Settings> {
-  const saved = await SettingsService.AddRootCertificate(title)
-  resource.set(saved)
-  return saved
+  return adopt(await SettingsService.AddRootCertificate(title))
 }
 
 /** Reissues the MCP token and ends every agent that was speaking through the old one. */
 async function rotateMCPToken(): Promise<Settings> {
-  const saved = await SettingsService.RotateMCPToken()
-  resource.set(saved)
-  return saved
+  return adopt(await SettingsService.RotateMCPToken())
 }
 
-/** Composable for reading and changing the application settings. */
 export function useSettings() {
   return {
     settings,
@@ -94,51 +107,4 @@ export function useSettings() {
 /** One setting as the window shows it: what was stored, or the default until it is read. */
 export function useSetting<K extends keyof Settings>(key: K) {
   return computed(() => settings.value?.[key] ?? DEFAULTS[key])
-}
-
-interface Resource<T> {
-  /** The value Go last answered with, or null before the first load. */
-  data: Ref<T | null>
-  /** Loads once; later calls wait for the same answer. A failed load can be asked for again. */
-  load(): Promise<void>
-  /** Asks Go again. A slower earlier answer never replaces a newer one. */
-  reload(): Promise<void>
-  /** Takes a value Go answered with elsewhere, such as the result of a save. */
-  set(value: T): void
-}
-
-/** A shared server-owned value, reloaded on Go's `changed` event; `adopt` keeps unsaved local edits on top. */
-function defineResource<T>(
-  kind: string,
-  fetch: () => Promise<T>,
-  adopt: (next: T) => T = (next) => next,
-): Resource<T> {
-  const data = ref<T | null>(null) as Ref<T | null>
-  let first: Promise<void> | null = null
-  let ticket = 0
-
-  async function reload(): Promise<void> {
-    const mine = ++ticket
-    const next = await fetch()
-    if (mine === ticket) data.value = adopt(next)
-  }
-
-  function load(): Promise<void> {
-    first ??= reload().catch((error: unknown) => {
-      first = null
-      throw error
-    })
-    return first
-  }
-
-  function set(value: T): void {
-    ticket++
-    data.value = adopt(value)
-  }
-
-  useChangedEvent([kind], () => {
-    if (data.value !== null) void reload().catch(() => {})
-  })
-
-  return { data, load, reload, set }
 }

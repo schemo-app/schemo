@@ -11,6 +11,7 @@ import { findCollection } from '../../lib/collectionTree'
 import { useCommands } from '../../composables/useCommands'
 import { useSlotDrag } from '../../composables/useSlotDrag'
 import { useTabRow } from '../../composables/useTabRow'
+import { useInlineName } from '../../composables/useTreeEdits'
 import { saveRequest } from '../../lib/intents'
 import { t } from '../../i18n'
 import Icon from '../ui/Icon.vue'
@@ -70,29 +71,43 @@ const { drag, settle, noAnim, press, offsetOf } = useSlotDrag({
   },
 })
 
-const {
-  renaming,
-  draft: renameDraft,
-  start: startRename,
-  commit: commitRename,
-  cancel: cancelRename,
-  focusOnce: renameRef,
-} = useTabRename((nodeId, name) => collections.rename(nodeId, name))
+// Renaming a tab renames its node, so the tree and the tab stay in step.
+interface Renaming {
+  id: string
+  ref: string
+  title: string
+}
 
-// Where a tab stands while another is carried: slid out of the way, lifted under the pointer, or
-// settling into the slot it was let go at.
-function liftOf(index: number, id: string) {
+const {
+  target: renaming,
+  draft: renameDraft,
+  setInput: setRenameInput,
+  open: openRename,
+  commit: commitNamed,
+  cancel: cancelRename,
+} = useInlineName<Renaming>(async (tab, name) => {
+  if (name !== tab.title && tab.ref) await collections.rename(tab.ref, name)
+})
+
+function startRename(entry: { tab: Pick<Tab, 'id' | 'ref'>; node: unknown; title: string }) {
+  if (!entry.node) return
+  openRename({ id: entry.tab.id, ref: entry.tab.ref ?? '', title: entry.title }, entry.title)
+}
+
+// An emptied name leaves the tab as it was.
+function commitRename() {
+  if (renameDraft.value.trim()) void commitNamed()
+  else cancelRename()
+}
+
+// Where a tab stands while another is carried: slid aside, lifted, or settling into its slot.
+function dragState(index: number, id: string) {
   const off = offsetOf(index, id)
   const settling = settle.value?.id === id
-  const lifted = drag.value?.idx === index && !settling
   return {
-    shift: off !== 0 ? `translateX(${off}px)` : 'none',
-    z: lifted || settling ? 5 : 1,
-    shadow: lifted ? '0 6px 18px rgba(0, 0, 0, 0.16)' : 'none',
-    transition:
-      lifted || noAnim.value
-        ? 'none'
-        : 'transform 0.2s cubic-bezier(.2,.8,.2,1)',
+    transform: off !== 0 ? `translateX(${off}px)` : undefined,
+    lifted: drag.value?.idx === index && !settling,
+    settling,
   }
 }
 
@@ -106,22 +121,17 @@ const allViews = computed(() =>
     const view = tabView(tab, {
       tree: collections.tree,
       records: records.records,
-      // What the tab is being edited into is a fact the draft holds; a tab that was never shown
-      // has no draft yet, and its record (or its kind) says what it is meanwhile.
+      // A tab that was never shown has no draft yet; its record or kind stands in.
       draft,
     })
-    // What the menu can make of the tab: a node to rename, a request to save into a collection.
     const node = nodeOf(tab.id)
     const active = tab.id === tabs.activeId
     const carried = drag.value
     const over = hovered.value === tab.id && !carried
-    const dirty = instance?.dirty.value ?? false
+    const dirty = instance?.kind === TabKind.TabKindRequest && instance.dirty.value
     const closeOk = !carried && !tab.pinned && (active || (over && !compact.value))
     const fixed = isCompactTab(tab)
-    const i = movable.value.findIndex((one) => one.id === tab.id)
-    const { shift, z, shadow, transition } = fixed
-      ? { shift: 'none', z: 1, shadow: 'none', transition: 'none' }
-      : liftOf(i, tab.id)
+    const lift = fixed ? null : dragState(movable.value.findIndex((one) => one.id === tab.id), tab.id)
     return {
       tab,
       fixed,
@@ -136,15 +146,9 @@ const allViews = computed(() =>
       showTitle: !fixed && !tiny.value,
       showX: !fixed && closeOk && !(dirty && !over),
       showDot: !fixed && dirty && !(over && closeOk) && !(tiny.value && !active),
-      style: {
-        width: fixed ? '32px' : `${tabW.value}px`,
-        justifyContent: fixed || tiny.value ? 'center' : 'flex-start',
-        padding: fixed || tiny.value ? '0' : '0 6px 0 10px',
-        transform: shift,
-        zIndex: String(z),
-        boxShadow: shadow === 'none' && active ? '0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--border)' : shadow,
-        transition,
-      },
+      lifted: !!lift?.lifted,
+      settling: !!lift?.settling,
+      style: lift ? { width: `${tabW.value}px`, transform: lift.transform } : undefined,
     }
   })
 )
@@ -161,8 +165,7 @@ const switcherEntries = computed(() => allViews.value.map((entry) => ({
   sub: entry.node ? findCollection(collections.tree, entry.node.collectionId)?.name ?? '' : '',
 })))
 
-// Pressing a tab shows it: the gesture and the choice are one move, and the drag that may follow
-// starts from the same place.
+// Pressing activates the tab and may also start a drag.
 function onTabDown(event: PointerEvent, id: string) {
   if (event.button !== 0 || event.ctrlKey) return
   void tabs.activate(id)
@@ -170,8 +173,7 @@ function onTabDown(event: PointerEvent, id: string) {
   if (at >= 0) press(event, id, at)
 }
 
-// Closing one tab must not re-flow the rest under the pointer: the width is held until the pointer
-// leaves the strip, and a tab that opens is what releases it.
+// Widths are held until the pointer leaves, so closing a tab does not reflow the rest under it.
 function closeTab(id: string) {
   hold()
   void tabs.close(id)
@@ -187,14 +189,12 @@ function leaveStrip() {
   hovered.value = ''
 }
 
-// Saving is the tab's own panel: the tab is shown, and the request on screen opens it over the
-// bookmark — the panel belongs to whoever is on screen, and that is the tab being saved.
+// The save panel belongs to the request on screen, so the tab is shown first.
 async function saveToCollection(id: string) {
   await tabs.activate(id)
   void saveRequest.trigger()
 }
 
-// Where the tab lives in the structure: its node in the tree, its record in the history.
 function reveal(entry: (typeof views.value)[number]) {
   if (entry.tab.kind === TabKind.TabKindCollections || entry.tab.ref) {
     collections.reveal(entry.tab.ref ?? '')
@@ -203,8 +203,7 @@ function reveal(entry: (typeof views.value)[number]) {
   if (entry.tab.record) void tabs.openHistory()
 }
 
-// A double click keeps a preview; for a saved request it starts its rename. The window's header
-// underneath takes a double click as "zoom", so the tab's own meaning stays on the tab.
+// Stopped here because the window header below takes a double click as zoom.
 function onTabDbl(entry: (typeof views.value)[number], event: MouseEvent) {
   event.stopPropagation()
   if (entry.tab.preview) void tabs.keep(entry.tab.id)
@@ -214,56 +213,10 @@ function onTabDbl(entry: (typeof views.value)[number], event: MouseEvent) {
 const closeHint = computed(() =>
   hint('closeTab') ? `${t('tabs.closeTab')} · ${hint('closeTab')}` : t('tabs.closeTab')
 )
-
-/** What renaming needs to know about a tab on screen. */
-interface Renamable {
-  tab: Pick<Tab, 'id' | 'ref'>
-  /** The node the tab edits; a tab without one has nothing to rename. */
-  node: unknown
-  title: string
-}
-
-// A saved request is named by its node, so renaming the tab renames the node — the tree and the tab
-// then say the same thing.
-function useTabRename(rename: (nodeId: string, name: string) => Promise<unknown>) {
-  const renaming = ref('')
-  const draft = ref('')
-
-  function start(entry: Renamable) {
-    if (!entry.node) return
-    renaming.value = entry.tab.id
-    draft.value = entry.title
-  }
-
-  async function commit(entry: Renamable) {
-    if (renaming.value !== entry.tab.id) return
-    renaming.value = ''
-    const name = draft.value.trim()
-    if (name && name !== entry.title && entry.tab.ref) await rename(entry.tab.ref, name)
-  }
-
-  function cancel() {
-    renaming.value = ''
-  }
-
-  // The field takes the caret when it first appears and keeps whatever the person does with it.
-  const focusOnce = (el: unknown) => {
-    const input = el as (HTMLInputElement & { _focused?: boolean }) | null
-    if (input && !input._focused) {
-      input._focused = true
-      setTimeout(() => {
-        input.focus()
-        input.select()
-      }, 0)
-    }
-  }
-
-  return { renaming, draft, start, commit, cancel, focusOnce }
-}
 </script>
 
 <template>
-  <div ref="stripEl" class="tab-strip" @mouseleave="leaveStrip">
+  <div ref="stripEl" class="tab-strip" :class="{ tiny, 'no-anim': noAnim }" @mouseleave="leaveStrip">
     <div class="tab-scroll">
       <ContextMenu
         v-for="entry in views"
@@ -274,7 +227,14 @@ function useTabRename(rename: (nodeId: string, name: string) => Promise<unknown>
         <ContextMenuTrigger as-child @contextmenu="openTabMenu($event, entry.tab.id)">
           <div
             class="tab"
-            :class="{ active: entry.active, preview: entry.tab.preview, fixed: entry.fixed, 'pin-end': entry.pinEnd }"
+            :class="{
+              active: entry.active,
+              preview: entry.tab.preview,
+              fixed: entry.fixed,
+              'pin-end': entry.pinEnd,
+              lifted: entry.lifted,
+              settling: entry.settling,
+            }"
             :style="entry.style"
             :title="entry.title"
             @pointerdown="onTabDown($event, entry.tab.id)"
@@ -291,16 +251,16 @@ function useTabRename(rename: (nodeId: string, name: string) => Promise<unknown>
               </span>
             </span>
             <input
-              v-if="renaming === entry.tab.id"
-              :ref="renameRef"
+              v-if="renaming?.id === entry.tab.id"
+              :ref="setRenameInput"
               v-model="renameDraft"
               class="tab-rename"
               spellcheck="false"
               @pointerdown.stop
               @click.stop
-              @keydown.enter.prevent="commitRename(entry)"
+              @keydown.enter.prevent="commitRename()"
               @keydown.esc="cancelRename()"
-              @blur="commitRename(entry)"
+              @blur="commitRename()"
             />
             <span v-else-if="entry.showTitle" class="tab-title cap-line">{{ entry.title }}</span>
             <button
@@ -325,52 +285,42 @@ function useTabRename(rename: (nodeId: string, name: string) => Promise<unknown>
         </ContextMenuTrigger>
 
         <ContextMenuContent class="tab-menu" :reference="menuAnchor" side="bottom" align="start" :side-offset="6">
-          <ContextMenuItem v-if="entry.tab.preview" @select="tabs.keep(entry.tab.id)">
-            <span class="menu-mark"><Icon name="Bookmark" :size="14" :stroke-width="1.8" /></span>
-            <span class="menu-label-text cap-line">{{ t('tabs.keep') }}</span>
+          <ContextMenuItem v-if="entry.tab.preview" icon="Bookmark" @select="tabs.keep(entry.tab.id)">
+            {{ t('tabs.keep') }}
           </ContextMenuItem>
-          <ContextMenuItem @select="tabs.pin(entry.tab.id, !entry.tab.pinned)">
-            <span class="menu-mark"><Icon name="Pin" :size="14" :stroke-width="1.8" /></span>
-            <span class="menu-label-text cap-line">{{ entry.tab.pinned ? t('tabs.unpin') : t('tabs.pin') }}</span>
+          <ContextMenuItem icon="Pin" @select="tabs.pin(entry.tab.id, !entry.tab.pinned)">
+            {{ entry.tab.pinned ? t('tabs.unpin') : t('tabs.pin') }}
           </ContextMenuItem>
-          <ContextMenuItem v-if="entry.tab.kind === TabKind.TabKindRequest" @select="tabs.duplicate(entry.tab.id)">
-            <span class="menu-mark"><Icon name="Copy" :size="14" :stroke-width="1.8" /></span>
-            <span class="menu-label-text cap-line">{{ t('tabs.duplicate') }}</span>
+          <ContextMenuItem v-if="entry.tab.kind === TabKind.TabKindRequest" icon="Copy" @select="tabs.duplicate(entry.tab.id)">
+            {{ t('tabs.duplicate') }}
           </ContextMenuItem>
-          <ContextMenuItem v-if="entry.node" @select="startRename(entry)">
-            <span class="menu-mark"><Icon name="Pencil" :size="14" :stroke-width="1.8" /></span>
-            <span class="menu-label-text cap-line">{{ t('tabs.rename') }}</span>
+          <ContextMenuItem v-if="entry.node" icon="Pencil" @select="startRename(entry)">
+            {{ t('tabs.rename') }}
           </ContextMenuItem>
           <ContextMenuItem
             v-if="entry.tab.kind === TabKind.TabKindRequest && entry.draft?.url"
+            icon="Download"
+            :shortcut="hint('save')"
             @select="saveToCollection(entry.tab.id)"
           >
-            <span class="menu-mark"><Icon name="Download" :size="14" :stroke-width="1.8" /></span>
-            <span class="menu-label-text cap-line">{{ t('tabs.saveToCollection') }}</span>
-            <span v-if="hint('save')" class="menu-key">{{ hint('save') }}</span>
+            {{ t('tabs.saveToCollection') }}
           </ContextMenuItem>
-          <ContextMenuItem v-if="entry.tab.record || entry.tab.ref" @select="reveal(entry)">
-            <span class="menu-mark">
-              <Icon :name="entry.tab.record ? 'Clock' : 'PanelLeft'" :size="14" :stroke-width="1.8" />
-            </span>
-            <span class="menu-label-text cap-line">
-              {{ entry.tab.record ? t('tabs.showInHistory') : t('tabs.revealInSide') }}
-            </span>
+          <ContextMenuItem
+            v-if="entry.tab.record || entry.tab.ref"
+            :icon="entry.tab.record ? 'Clock' : 'PanelLeft'"
+            @select="reveal(entry)"
+          >
+            {{ entry.tab.record ? t('tabs.showInHistory') : t('tabs.revealInSide') }}
           </ContextMenuItem>
           <ContextMenuSeparator />
-          <ContextMenuItem @select="tabs.close(entry.tab.id)">
-            <span class="menu-mark"><Icon name="X" :size="14" :stroke-width="1.8" /></span>
-            <span class="menu-label-text cap-line">{{ t('tabs.closeTab') }}</span>
-            <span v-if="hint('closeTab')" class="menu-key">{{ hint('closeTab') }}</span>
+          <ContextMenuItem icon="X" :shortcut="hint('closeTab')" @select="tabs.close(entry.tab.id)">
+            {{ t('tabs.closeTab') }}
           </ContextMenuItem>
-          <ContextMenuItem @select="tabs.closeOthers(entry.tab.id)">
-            <span class="menu-mark"><Icon name="X" :size="14" :stroke-width="1.8" /></span>
-            <span class="menu-label-text cap-line">{{ t('tabs.closeOthers') }}</span>
-            <span v-if="hint('closeOthers')" class="menu-key">{{ hint('closeOthers') }}</span>
+          <ContextMenuItem icon="X" :shortcut="hint('closeOthers')" @select="tabs.closeOthers(entry.tab.id)">
+            {{ t('tabs.closeOthers') }}
           </ContextMenuItem>
-          <ContextMenuItem @select="tabs.closeRight(entry.tab.id)">
-            <span class="menu-mark"><Icon name="X" :size="14" :stroke-width="1.8" /></span>
-            <span class="menu-label-text cap-line">{{ t('tabs.closeRight') }}</span>
+          <ContextMenuItem icon="X" @select="tabs.closeRight(entry.tab.id)">
+            {{ t('tabs.closeRight') }}
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
@@ -409,13 +359,31 @@ function useTabRename(rename: (nodeId: string, name: string) => Promise<unknown>
 
 .tab {
   @apply relative flex items-center flex-none cursor-default;
+  z-index: 1;
   height: 1.875rem;
   gap: 0.4375rem;
+  padding: 0 6px 0 10px;
   border-radius: 0.4375rem;
   color: var(--text-secondary);
   font-size: var(--text-13);
   user-select: none;
+  transition: transform 0.2s cubic-bezier(.2, .8, .2, 1);
   --wails-draggable: no-drag;
+}
+
+.tab.fixed,
+.tiny .tab {
+  justify-content: center;
+  padding: 0;
+}
+
+.tab.fixed {
+  width: 32px;
+  transition: none;
+}
+
+.no-anim .tab {
+  transition: none;
 }
 
 .tab:hover {
@@ -426,6 +394,17 @@ function useTabRename(rename: (nodeId: string, name: string) => Promise<unknown>
   background: var(--bg);
   color: var(--text);
   font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--border);
+}
+
+.tab.lifted {
+  z-index: 5;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+  transition: none;
+}
+
+.tab.settling {
+  z-index: 5;
 }
 
 .tab.preview .tab-title {

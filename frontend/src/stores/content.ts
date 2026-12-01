@@ -1,7 +1,7 @@
 import { computed, effectScope, reactive, ref, shallowReactive, type ComputedRef, type Ref, watch } from 'vue'
-import { TabKind, type Draft, type DraftID, type Record as RequestRecord, type ResponseExample, type Tab, BodySide } from '../../bindings/schemo/internal/domain'
-import { Drafts, type NodeEditor, type Seed, History } from '../../bindings/schemo/internal/request'
-import type { RecordView } from '../lib/requestRecord'
+import { TabKind, type Draft, type DraftID, type Record as RequestRecord, type ResponseExample, type Tab } from '../../bindings/schemo/internal/domain'
+import { Drafts, type NodeEditor, History } from '../../bindings/schemo/internal/request'
+import type { RequestSource } from '../lib/requestSource'
 import { freshResponseView, type ResponseViewState } from '../lib/responseView'
 import { t } from '../i18n'
 import { callOrToast } from '../lib/calls'
@@ -9,23 +9,24 @@ import { useDraft } from '../composables/useDraft'
 import { useDebounceFn } from '@vueuse/core'
 import { Collections } from '../../bindings/schemo/internal/workspace'
 import { FLUSH_MS } from '../composables/useDeferredWrite'
-import { bodyMissing, recordView, type RecordBodies } from '../lib/requestRecord'
+import { readMissingBodies, recordView, type RecordBodies, type RecordView } from '../lib/requestRecord'
 
 export interface TabInstance {
   kind: TabKind
-  dirty: Ref<boolean>
   reading: Ref<boolean>
   warm(): Promise<void>
   ensure(): Promise<void>
   close(): void
 }
 
+/** A request tab: the draft it edits, the node it is bound to, and the answer it shows. Sending and
+ *  editing are the draft's own. */
 export interface RequestInstance extends TabInstance {
   kind: typeof TabKind.TabKindRequest
   node: Ref<NodeEditor | null>
   draft: ReturnType<typeof useDraft>
   responseView: Ref<ResponseViewState>
-  markClean(): void
+  dirty: ComputedRef<boolean>
   saveNode(): Promise<boolean>
   discardNode(): Promise<boolean>
   unsaved: ComputedRef<boolean>
@@ -35,13 +36,6 @@ export interface RequestInstance extends TabInstance {
   record: Ref<RequestRecord | null>
   response: ComputedRef<RecordView | null>
   showRecord(record: RequestRecord | string): Promise<void>
-  sendSpec(seed: Seed): Promise<void>
-  claim(id: string): void
-  finishSend(record: RequestRecord): Promise<void>
-  failSend(id?: string): void
-  sentIds: Ref<string[]>
-  pendingSendId: Ref<string | null>
-  loading: Ref<boolean>
 }
 
 export interface PageInstance extends TabInstance {
@@ -54,13 +48,9 @@ export interface PageInstance extends TabInstance {
 
 export type AnyInstance = RequestInstance | PageInstance
 
-export type PaneSource = ReturnType<typeof paneSource>
-
 const instances = shallowReactive(new Map<string, AnyInstance>())
 
-const pendingLeave = ref<null | { name: string; tabId: string; draft: boolean; resolve: (ok: boolean) => void }>(null)
-
-export const leavePending = pendingLeave
+export const leavePending = ref<null | { name: string; tabId: string; draft: boolean; resolve: (ok: boolean) => void }>(null)
 
 /** The instance of a tab, or null when it has never been opened. */
 export function contentOf(id: string): AnyInstance | null {
@@ -98,7 +88,7 @@ export function editorsOf(ids: ReadonlySet<string>): RequestInstance[] {
 export function ownerOf(sendId: string): RequestInstance | null {
   for (const instance of instances.values()) {
     if (instance.kind !== TabKind.TabKindRequest) continue
-    if (instance.sentIds.value.includes(sendId)) return instance
+    if (instance.draft.sentIds.value.includes(sendId)) return instance
   }
   return null
 }
@@ -106,7 +96,7 @@ export function ownerOf(sendId: string): RequestInstance | null {
 export function refreshStreamPreviews(record: RequestRecord) {
   for (const instance of instances.values()) {
     if (instance.kind === TabKind.TabKindRequest && instance.record.value?.id === record.id && instance.record.value.active) {
-      if (instance.pendingSendId.value !== record.id) void instance.showRecord(record)
+      if (instance.draft.pendingSendId.value !== record.id) void instance.showRecord(record)
     }
   }
 }
@@ -117,9 +107,9 @@ export function dropContent(id: string) {
   if (!instance) return
   instances.delete(id)
   instance.close()
-  const pending = pendingLeave.value
+  const pending = leavePending.value
   if (pending?.tabId === id) {
-    pendingLeave.value = null
+    leavePending.value = null
     pending.resolve(false)
   }
 }
@@ -193,11 +183,11 @@ export async function recordInto(tabId: string, recordId: string) {
 const bareResponseView = ref<ResponseViewState>(freshResponseView())
 
 /** Which reading of the answer is on screen — the pane's own, or the window's when it has none. */
-export function viewState(pane: PaneSource | null): ResponseViewState {
+export function viewState(pane: RequestSource | null): ResponseViewState {
   return pane?.responseView ?? bareResponseView.value
 }
 
-export function setViewState(pane: PaneSource | null, partial: Partial<ResponseViewState>) {
+export function setViewState(pane: RequestSource | null, partial: Partial<ResponseViewState>) {
   if (pane) pane.setResponseView(partial)
   else bareResponseView.value = { ...bareResponseView.value, ...partial }
 }
@@ -226,24 +216,19 @@ export function askUnsaved(tabId: string): Promise<boolean> {
   }
   const bound = instance.node.value !== null
   const name = bound ? instance.node.value?.node.name || t('collections.unnamedRequest') : ''
-  if (pendingLeave.value) return Promise.resolve(false)
-  return new Promise((resolve) => (pendingLeave.value = { name, tabId, draft: !bound, resolve }))
+  if (leavePending.value) return Promise.resolve(false)
+  return new Promise((resolve) => (leavePending.value = { name, tabId, draft: !bound, resolve }))
 }
 
 export async function answerUnsaved(action: 'save' | 'discard' | 'cancel') {
-  const pending = pendingLeave.value
+  const pending = leavePending.value
   if (!pending) return
-  pendingLeave.value = null
+  leavePending.value = null
   if (action === 'cancel') return pending.resolve(false)
   const instance = instances.get(pending.tabId)
   if (!pending.draft && instance && instance.kind === TabKind.TabKindRequest && instance.node.value) {
     // "Don't save" throws the edit away: the node is opened anew from what is in the tree.
-    const completed = action === 'save' ? await instance.saveNode() : await instance.discardNode()
-    if (!completed) {
-      pending.resolve(false)
-      return
-    }
-    pending.resolve(true)
+    pending.resolve(action === 'save' ? await instance.saveNode() : await instance.discardNode())
     return
   }
   // A draft has no row of its own: "save" is the save panel's, which the window opens once the tab
@@ -255,29 +240,22 @@ export async function answerUnsaved(action: 'save' | 'discard' | 'cancel') {
  *  answers that are the tab's rather than the draft's. */
 export function paneSource(instance: RequestInstance) {
   // What the pane has no business with: the buffer's own plumbing and the send's bookkeeping.
-  const { load, abandon, sentIds, pendingSendId, claim, finishSend, startSeed, chain, current, ...draft } =
-    instance.draft
-  const draftId = computed(() => current.value?.id ?? null)
+  const { load, abandon, sentIds, claim, finishSend, startSeed, chain, current, ...draft } = instance.draft
 
   return reactive({
     ...draft,
     draftSnapshot: () => current.value,
-    scriptsLevel: draftId,
-    draftId,
-    attemptId: pendingSendId,
+    draftId: computed(() => current.value?.id ?? null),
     nodeId: computed(() => instance.node.value?.node.id ?? null),
+    // Bound to a saved request: it can inherit auth, and it is saved in place rather than as new.
+    bound: computed(() => instance.node.value !== null),
     responses: instance.responses,
     saveExamples: instance.saveExamples,
     flushExamples: instance.flushExamples,
-    saveNode: () => instance.saveNode(),
-    dirty: computed(() => instance.dirty.value),
-    canInherit: computed(() => instance.node.value !== null),
-    inheritedAuth: draft.inherited,
-    canSave: computed(() => instance.node.value === null),
+    saveNode: instance.saveNode,
+    dirty: instance.dirty,
     record: instance.response,
-    nodeEditor: instance.node,
     responseView: instance.responseView,
-    markClean: instance.markClean,
     setResponseView: (partial: Partial<ResponseViewState>) => {
       instance.responseView.value = { ...instance.responseView.value, ...partial }
     },
@@ -296,19 +274,11 @@ function requestInstance(tab: Tab): RequestInstance {
 
   const draft = useDraft({
     persisted: () => !bound(),
-    filled: () => markClean(),
-    sent: () => markClean(),
     finished: shown.show,
     scriptsLevel: () => (bound() ? (tab.ref ?? null) : String(tab.draftId)),
   })
 
   const { responses, saveExamples, flushExamples } = useNodeExamples(node)
-
-  // Where the draft stands now is the state nothing has changed from: what a save, a send or a
-  // landing in a collection asks for.
-  function markClean() {
-    draft.remember()
-  }
 
   // The node the tab edits, as the tree has it now, and the draft it opens with.
   function adopt(opened: NodeEditor) {
@@ -369,7 +339,6 @@ function requestInstance(tab: Tab): RequestInstance {
     node,
     draft,
     responseView,
-    markClean,
     saveNode,
     discardNode,
     unsaved,
@@ -389,13 +358,6 @@ function requestInstance(tab: Tab): RequestInstance {
     response: shown.response,
     reading,
     showRecord: shown.show,
-    sentIds: draft.sentIds,
-    pendingSendId: draft.pendingSendId,
-    loading: draft.loading,
-    sendSpec: draft.startSeed,
-    claim: draft.claim,
-    finishSend: draft.finishSend,
-    failSend: draft.failSend,
     responses,
     saveExamples,
     flushExamples,
@@ -412,7 +374,6 @@ function requestInstance(tab: Tab): RequestInstance {
 function pageInstance(tab: Tab): PageInstance {
   return {
     kind: tab.kind as PageInstance['kind'],
-    dirty: ref(false),
     reading: ref(false),
     // A page draws the window's own store, already there: it has nothing of its own to open.
     warm: () => Promise.resolve(),
@@ -464,22 +425,8 @@ function useNodeExamples(node: Ref<NodeEditor | null>) {
 // A failed record is the caller's to handle; a failed body only leaves that body empty.
 async function readRecord(id: string): Promise<{ record: RequestRecord; bodies: RecordBodies }> {
   const record = await History.Record(id)
-  const bodies: RecordBodies = {
-    request: record.requestBody ?? undefined,
-    response: record.responseBody ?? undefined,
-  }
-  for (const [side, key] of [
-    [BodySide.SideRequest, 'request'],
-    [BodySide.SideResponse, 'response'],
-  ] as const) {
-    const held = key === 'request' ? record.requestBody : record.responseBody
-    if (!bodyMissing(held)) continue
-    try {
-      bodies[key] = await History.Body(id, side)
-    } catch {
-      // A body pruned or withheld is not a record lost: it opens with what is left of it.
-    }
-  }
+  // A body pruned or withheld is not a record lost: it opens with what is left of it.
+  const bodies = await readMissingBodies(record, (side) => History.Body(id, side).catch(() => undefined))
   return { record, bodies }
 }
 

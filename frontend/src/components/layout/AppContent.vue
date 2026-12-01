@@ -94,7 +94,7 @@ async function openCapturedInRequest() {
           :key="tabs.activeId"
           :protocol="tabs.pane.protocol"
           :record="tabs.pane.record"
-          :attempt-id="tabs.pane.attemptId"
+          :attempt-id="tabs.pane.pendingSendId"
           :loading="tabs.pane.loading"
           @disconnect="tabs.pane.cancel()"
         />

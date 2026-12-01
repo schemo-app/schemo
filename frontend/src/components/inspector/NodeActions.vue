@@ -31,7 +31,7 @@ const { inspection, node, host } = defineProps<{
 const toast = useToast()
 
 const container = computed(() => isContainer(node))
-const bodyable = computed(() => container.value && !!host?.scriptsLevel)
+const bodyable = computed(() => container.value && !!host?.draftId)
 
 const formats = ref<TypeFormat[]>([])
 onMounted(async () => (formats.value = (await Inspector.TypeFormats()) ?? []))

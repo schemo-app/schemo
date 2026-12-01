@@ -10,7 +10,7 @@ const load = await vite({
   '/bindings/schemo/internal/cloud/index.ts': 'export const Members = {Team: (id) => globalThis.members.Team(id), Remove: (id, user) => globalThis.members.Remove(id, user)}',
   '/src/i18n/index.ts': `export const describeFailure = String;
     export const t = (key) => key; export const te = () => false`,
-  '/src/lib/roles.ts': 'export const roleLabel = (t, te, name) => name',
+  '/src/lib/roles.ts': 'export const roleLabel = name => name',
   '/src/composables/useAccount.ts': `import { ref } from 'vue';
     export const useAccount = () => ({ state: ref({ signedIn: true }) })`,
 })

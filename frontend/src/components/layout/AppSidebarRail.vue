@@ -3,8 +3,6 @@ import { computed, ref, watch } from 'vue'
 import { TabKind } from '../../../bindings/schemo/internal/domain'
 import { useTabsStore } from '../../stores/tabs'
 import { useCollectionsStore } from '../../stores/collections'
-import type { CollectionSection } from '../../stores/collections'
-import { useTransferStore } from '../../stores/transfer'
 import { useTreeEdits } from '../../composables/useTreeEdits'
 import { flattenTree } from '../../lib/treeRows'
 import { useCaptureStore } from '../../stores/capture'
@@ -28,7 +26,6 @@ const collections = useCollectionsStore()
 const capture = useCaptureStore()
 const publications = usePublicationsStore()
 const workspaces = useWorkspacesStore()
-const transfer = useTransferStore()
 const rows = computed(() => flattenTree(collections.tree, () => true))
 const roots = computed(() => rows.value.filter((row) => row.depth === 0))
 const {
@@ -73,15 +70,6 @@ function menuOpen(id: string, value: boolean) {
   void publications.mark(id)
 }
 
-async function openSection(id: string, section: CollectionSection) {
-  await collections.select(id)
-  collections.pendingSection = section
-}
-
-async function share(id: string) {
-  await collections.select(id)
-  publications.openShare(id)
-}
 const peekId = ref('')
 const colors = ['var(--accent)', 'var(--orange)', 'var(--green)', 'var(--purple)', 'var(--blue)']
 const nav = computed(() => [
@@ -171,15 +159,9 @@ watch(() => collections.tree, (tree) => {
           :targets="[]"
           @new-request="startCreating(collection.id)"
           @new-folder="addCollection(collection.id)"
-          @open="open(collection.id)"
           @run-all="runNode(collection)"
-          @section="openSection(collection.id, $event)"
           @rename="startRename(collection)"
-          @duplicate="collections.duplicate(collection.id)"
           @export="exportNode(collection)"
-          @share="share(collection.id)"
-          @import="transfer.askImport(collection.id)"
-          @update-spec="transfer.askSpec(collection.id)"
           @remove="askRemove(collection)"
         />
       </ContextMenu>

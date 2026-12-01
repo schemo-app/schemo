@@ -8,12 +8,12 @@ import Input from '../ui/Input.vue'
 import PopoverContent from '../ui/PopoverContent.vue'
 import StatusBadge from '../ui/StatusBadge.vue'
 import type { RecordView } from '../../lib/requestRecord'
-import type { PaneSource } from '../../stores/content'
+import type { RequestSource } from '../../lib/requestSource'
 import { exampleName, exampleOf, isKeepable } from '../../lib/examples'
 import { useToast } from '../../composables/useToast'
 import { formatBytes, t } from '../../i18n'
 
-const { record, pane } = defineProps<{ record: RecordView; pane: PaneSource | null }>()
+const { record, pane } = defineProps<{ record: RecordView; pane: RequestSource | null }>()
 
 const toast = useToast()
 const open = ref(false)

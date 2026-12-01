@@ -8,7 +8,6 @@ export const TIER_FREE = 'free'
 // Cached subscription plan state shared across the UI
 const held = ref<Plan | null>(null)
 
-/** Composable for inspecting subscription tier features, limits, and plan status. */
 export function usePlan() {
   /** True if subscription tier metadata has been loaded. */
   const known = computed(() => !!held.value?.tier)
@@ -38,7 +37,6 @@ async function loadPlan(): Promise<void> {
   }
 }
 
-/** Synchronizes subscription plan status with the remote server. */
 async function refreshPlan(): Promise<void> {
   try {
     held.value = await PlanService.Refresh()

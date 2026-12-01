@@ -31,6 +31,7 @@ const load = await vite({
 }, {
     other(path) {
         if (path.endsWith('/layout/AppTabSwitcher.vue')) return clientComponent(path)
+        if (path.endsWith('/ui/SearchField.vue')) return clientComponent(path)
         if (path.endsWith('/ui/PopoverContent.vue')) return `import {h} from 'vue';
             export default {inheritAttrs: false, setup(_, {attrs, slots}) {
                 const context = globalThis.switcherPorts.reka.injectPopoverRootContext();

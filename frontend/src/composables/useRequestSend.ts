@@ -47,7 +47,7 @@ export function useRequestSend(source: RequestSource) {
   const disabled = computed(() => {
     if (source.stopping) return true
     if (messaging.value) return !message.ready.value
-    return source.loading ? !source.attemptId : !source.url.trim()
+    return source.loading ? !source.pendingSendId : !source.url.trim()
   })
 
   async function send() {

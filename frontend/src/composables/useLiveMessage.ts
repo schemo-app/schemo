@@ -11,10 +11,10 @@ export function useLiveMessage(source: RequestSource) {
   const format = computed(() => source.options?.messageFormat || MessageFormat.MessageJSON)
   const invalid = computed(() => format.value === MessageFormat.MessageJSON && isBrokenJson(source.body))
   const connected = computed(() => source.loading && source.record?.active === true)
-  const ready = computed(() => connected.value && !!source.attemptId && !!source.body.length && !invalid.value && !sending.value)
+  const ready = computed(() => connected.value && !!source.pendingSendId && !!source.body.length && !invalid.value && !sending.value)
 
   async function send() {
-    const id = source.attemptId
+    const id = source.pendingSendId
     if (!ready.value || !id) return
     sending.value = true
     try {

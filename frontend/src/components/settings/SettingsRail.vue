@@ -55,7 +55,7 @@ const versionLabel = computed(() =>
 function line(category: (typeof CATEGORIES)[number]): string {
   // The proxy answers with nothing until its settings arrive, and a row of the rail always has a
   // second line to draw: the section's own description is what stands in for it.
-  if (category.id === 'proxy') return proxyLine(t, settings.value?.proxy) || t(metaKey(category))
+  if (category.id === 'proxy') return proxyLine(settings.value?.proxy) || t(metaKey(category))
   if (category.id === 'account') {
     if (serverDown.value) return t('account.serverDown')
     const email = accountState.value?.account?.email

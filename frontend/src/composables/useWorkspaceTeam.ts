@@ -4,7 +4,7 @@ import type { Workspace } from '../../bindings/schemo/internal/domain'
 import { roleLabel } from '../lib/roles'
 import { useAccount } from './useAccount'
 import { useInviteDrafts, type InviteDraft } from './useInviteDrafts'
-import { describeFailure, t, te } from '../i18n'
+import { describeFailure, t } from '../i18n'
 
 /** The shown workspace's team, read from the cloud (nothing is kept locally) and again after every change. */
 export function useWorkspaceTeam(workspace: Ref<Workspace | null>, kind: Ref<string>) {
@@ -93,7 +93,7 @@ export function useWorkspaceTeam(workspace: Ref<Workspace | null>, kind: Ref<str
   const revoke = (inviteId: string) => ask((id) => Members.Revoke(id, inviteId))
 
   // The product's own roles are worded in the catalogue; a role the organisation wrote is drawn as written.
-  const roleName = (name: string) => roleLabel(t, te, name)
+  const roleName = roleLabel
 
   return {
     team, asking, failure, signedOut, drafts, label, canManage, canInvite,

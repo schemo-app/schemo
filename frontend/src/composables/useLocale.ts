@@ -20,14 +20,12 @@ const language = usePersistedChoice<Language>(
 )
 const systemLanguage = systemLocale()
 
-/** Resolves a language choice to a concrete locale code. */
 function localeOf(next: Language): Locale {
   return next === 'system' ? systemLanguage : next
 }
 
 const locale = computed<Locale>(() => localeOf(language.value))
 
-/** Syncs localized string sets for system menus and auth pages via Wails bridge. */
 function applyLanguage() {
   void System.ApplyLanguage(
     {
@@ -54,7 +52,6 @@ function applyLanguage() {
 
 let asked = 0
 
-/** Loads the target locale catalog and updates global i18n state and HTML attributes. */
 async function choose(next: Language) {
   const ticket = ++asked
   const wanted = localeOf(next)
@@ -67,7 +64,6 @@ async function choose(next: Language) {
   applyLanguage()
 }
 
-/** Initializes the application locale on startup and applies persisted settings. */
 export async function startLocale(): Promise<void> {
   await choose(language.value)
 
@@ -81,7 +77,6 @@ export async function startLocale(): Promise<void> {
   void loadSettings()
 }
 
-/** Composable for managing locale selection and application language state. */
 export function useLocale() {
   return {
     language,

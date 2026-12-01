@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watchEffect } from 'vue'
 import JsonRows from './JsonRows.vue'
 import { isContainer, type JsonKind, type JsonNode } from '../../lib/jsonTree'
 import { textOf, t } from '../../i18n'
@@ -29,9 +29,10 @@ function matchesSearch(node: JsonNode): boolean {
 }
 
 /** How many rows the query names — the search beside the row counts with it. */
-const matches = computed(() => (needle.value ? rows.value.filter(matchesSearch).length : 0))
+// How many rows the query found, for the search field's counter.
+const matches = defineModel<number>('matches', { default: 0 })
+watchEffect(() => (matches.value = needle.value ? rows.value.filter(matchesSearch).length : 0))
 
-defineExpose({ matches })
 
 function sizeOf(node: JsonNode): string {
   if (node.kind === 'object') return textOf('response.jsonFields', node.children.length)

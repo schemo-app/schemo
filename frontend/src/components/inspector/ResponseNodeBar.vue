@@ -46,7 +46,7 @@ const anchor = computed(() => point.value ?? trigger.value ?? undefined)
 const scalar = computed(() => !isContainer(node))
 const scriptPath = computed(() => node.forms?.find(form => form.syntax === 'Postman')?.text)
 const javascript = computed(() => scriptPath.value ?? node.forms?.find(form => form.syntax === 'JavaScript')?.text)
-const canAddCheck = computed(() => scalar.value && !!scriptPath.value && !!host?.scriptsLevel)
+const canAddCheck = computed(() => scalar.value && !!scriptPath.value && !!host?.draftId)
 const note = computed(() => {
   const time = node.readings?.find(reading => reading.kind === 'timestamp' || reading.kind === 'datetime')
   const moment = time?.rows?.find(row => row.key === 'time')

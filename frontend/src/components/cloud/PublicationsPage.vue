@@ -37,7 +37,6 @@ const restoring = ref(0)
 const initializing = ref(publications.pages.length === 0)
 const opening = ref(true)
 let closed = false
-let editing: Promise<unknown> = Promise.resolve()
 
 const selected = computed({
   get: () => publications.selectedCollection,
@@ -68,8 +67,7 @@ const head = computed(() =>
   host.value ? t('publications.headCount', { n: live.value.length, host: host.value }) : ''
 )
 
-// The rail, each row with what its badge says: how many requests the page behind that name is
-// missing. The mark is this device's own, so the counts are drawn without asking anybody.
+// The badge counts requests the page is missing, read from this device's own mark.
 const rail = computed(() =>
   live.value.map((page) => {
     const mark = publications.markOf(page.collectionId)
@@ -89,19 +87,15 @@ const disabled = computed(() => !editable.value || publications.busy || publicat
 const passwordOk = computed(() => publications.visibility !== 'password' || passwordFits(publications.password) || (!publications.password && current.value?.visibility === 'password'))
 const pending = computed(() => behind.value || publications.visibility !== current.value?.visibility || publications.passwordChanged)
 
-watch([() => current.value?.collectionId, () => current.value?.revision], async ([collectionId], [previousCollectionId]) => {
-  const page = current.value
-  if (!page) { publications.closeShare(); return }
-  const changed = collectionId !== previousCollectionId
-  if (changed) {
-    opening.value = true
-    details.reset()
-    editing = publications.edit(page.collectionId)
-  }
+// A new revision of the same page only rereads its details; another page reopens the editor.
+watch(() => [current.value?.collectionId, current.value?.revision] as const, async ([collectionId], previous) => {
+  if (!collectionId) { publications.closeShare(); return }
+  if (collectionId === previous?.[0]) { void readDetails(); return }
+  opening.value = true
+  details.reset()
   const signal = details.signal()
-  const revision = page.revision
-  await Promise.all([editing, readDetails()])
-  if (!signal.aborted && current.value?.collectionId === collectionId && current.value.revision === revision) opening.value = false
+  await Promise.all([publications.edit(collectionId), readDetails()])
+  if (!signal.aborted) opening.value = false
 }, { immediate: true })
 onUnmounted(() => {
   closed = true

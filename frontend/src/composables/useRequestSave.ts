@@ -1,5 +1,5 @@
-import { computed, ref, useTemplateRef } from 'vue'
-import type { PaneSource } from '../stores/content'
+import { computed, ref, type ShallowRef } from 'vue'
+import type { RequestSource } from '../lib/requestSource'
 import type SaveRequestPopover from '../components/collections/SaveRequestPopover.vue'
 import { collectionPlaces } from '../lib/collectionPlaces'
 import { useCollectionsStore } from '../stores/collections'
@@ -8,14 +8,16 @@ import { useCommands } from './useCommands'
 import { t } from '../i18n'
 
 // `can` is false for a card, which has its own Save.
-export function useRequestSave(source: PaneSource, can: () => boolean) {
+export function useRequestSave(
+  source: RequestSource,
+  can: () => boolean,
+  panel: Readonly<ShallowRef<InstanceType<typeof SaveRequestPopover> | null>>
+) {
   const toast = useToast()
   const collections = useCollectionsStore()
   const { hint: combo } = useCommands()
 
   const open = ref(false)
-  // The panel's own key belongs to the panel while it is open.
-  const panel = useTemplateRef<InstanceType<typeof SaveRequestPopover>>('savePanel')
 
   // A draft is a line nothing has taken in yet; a bound request is one the tree already holds.
   const bound = computed(() => !can())
@@ -82,9 +84,9 @@ export function useRequestSave(source: PaneSource, can: () => boolean) {
     const draftID = source.draftId
     if (!draftID) return
     if (!(await collections.saveDraft(place.id, defaultName.value, draftID))) return
-    source.markClean()
+    source.remember()
     toast.show(t('collections.savedTo', { name: place.path.join(' / ') }))
   }
 
-  return { open, panel, bound, canNow, unsaved, marked, hint, places, defaultName, save, saveShortcut }
+  return { open, bound, canNow, unsaved, marked, hint, places, defaultName, save, saveShortcut }
 }

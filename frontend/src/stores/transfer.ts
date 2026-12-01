@@ -56,13 +56,17 @@ export const useTransferStore = defineStore('transfer', () => {
     }
   }
 
-  // Every way in — the menu, the key, a row of the tree — comes here, and an import writes into the
-  // workspace: where it may not, the answer is the sentence the refusal would have been.
+  // An import writes into the workspace: where it may not, the answer is the sentence the refusal
+  // would have been.
+  function refusedReadOnly(): boolean {
+    if (workspaces.canWrite) return false
+    toast.show(t('errors.codes.workspaceReadOnly'))
+    return true
+  }
+
+  // Every way in — the menu, the key, a row of the tree — comes here.
   function askImport(parentId = '') {
-    if (!workspaces.canWrite) {
-      toast.show(t('errors.codes.workspaceReadOnly'))
-      return
-    }
+    if (refusedReadOnly()) return
     importParent.value = parentId
     exportOpen.value = false
     specCollection.value = ''
@@ -70,20 +74,14 @@ export const useTransferStore = defineStore('transfer', () => {
   }
 
   function askSpec(id: string) {
-    if (!workspaces.canWrite) {
-      toast.show(t('errors.codes.workspaceReadOnly'))
-      return
-    }
+    if (refusedReadOnly()) return
     closeTransfer()
     specCollection.value = id
   }
 
   // The dialog reads the link at once, so following it and importing is one step.
   function askImportPage(page: string) {
-    if (!workspaces.canWrite) {
-      toast.show(t('errors.codes.workspaceReadOnly'))
-      return
-    }
+    if (refusedReadOnly()) return
     linkedPage.value = page
     importParent.value = ''
     exportOpen.value = false
@@ -263,10 +261,8 @@ export const useTransferStore = defineStore('transfer', () => {
     return text ?? null
   }
 
-  async function copy(text: string, message: string): Promise<boolean> {
-    await copyToClipboard(text)
-    toast.show(message)
-    return true
+  async function copy(text: string, message: string): Promise<void> {
+    if (await copyToClipboard(text)) toast.show(message)
   }
 
   return {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch, watchEffect } from 'vue'
 import { refAutoReset } from '@vueuse/core'
 import Icon from '../ui/Icon.vue'
 import { prettyJson } from '../../lib/json'
@@ -165,13 +165,15 @@ function generate(format: ExportId): string {
   return exportJson()
 }
 
-// What the tab row's copy offers on this tab: the map written out in one of three notations, and
-// how many types the search left — the row says the count beside its field.
+// What the tab row's copy offers on this tab: the map written out in one of three notations.
 defineExpose({
   exportFormats: EXPORT_FORMATS,
   exportText: (format: ExportId) => (types.value.length ? generate(format) : ''),
-  matchCount: computed(() => filteredTypes.value.length),
 })
+
+// How many types the search left, for the search field's counter.
+const matches = defineModel<number>('matches', { default: 0 })
+watchEffect(() => (matches.value = filteredTypes.value.length))
 
 </script>
 

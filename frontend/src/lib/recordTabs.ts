@@ -2,7 +2,6 @@ import { t } from '../i18n'
 import type { Record as RequestRecord } from '../../bindings/schemo/internal/domain'
 import type { TabState } from '../../bindings/schemo/internal/agent'
 
-/** Represents captured network traffic grouped by browser tab. */
 export interface TabGroup {
   key: string
   title: string

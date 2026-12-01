@@ -1,12 +1,8 @@
 import { ProxyMode } from '../../bindings/schemo/internal/domain'
 import type { ProxySettings } from '../../bindings/schemo/internal/domain'
-import { t as message, type MessageKey } from '../i18n'
+import { t } from '../i18n'
 
-/** What the catalogue's own `t` takes besides the key. */
-type Said = Parameters<typeof message>[1]
-
-// One function for the two places the same sentence is drawn: the rail, under the section's name,
-// and the page's head, in the pill.
+// The rail and the page's head draw the same sentence.
 
 export function proxyActive(proxy: ProxySettings | null | undefined): boolean {
   if (!proxy) return false
@@ -16,10 +12,7 @@ export function proxyActive(proxy: ProxySettings | null | undefined): boolean {
 }
 
 /** Empty until the settings load, rather than guessing a mode. */
-export function proxyLine(
-  t: (key: MessageKey, said?: Said) => string,
-  proxy: ProxySettings | null | undefined
-): string {
+export function proxyLine(proxy: ProxySettings | null | undefined): string {
   if (!proxy) return ''
   switch (proxy.mode) {
     case ProxyMode.ProxyManual:

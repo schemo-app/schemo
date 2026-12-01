@@ -1,19 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef, toValue, watch, type MaybeRefOrGetter, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
 import Icon from '../ui/Icon.vue'
 import Spinner from '../ui/Spinner.vue'
 import RequestPane from './RequestPane.vue'
 import SaveRequestPopover from '../collections/SaveRequestPopover.vue'
 import CopyRequestMenu from './CopyRequestMenu.vue'
-import PopoverContent from '../ui/PopoverContent.vue'
-import { PopoverRoot as Popover, PopoverTrigger, DropdownMenuRoot as DropdownMenu, DropdownMenuTrigger } from 'reka-ui'
+import MissingVarsPopover from './MissingVarsPopover.vue'
+import { DropdownMenuRoot as DropdownMenu, DropdownMenuTrigger } from 'reka-ui'
 import VarToken from '../ui/VarToken.vue'
 import { vVarPeek } from '../../lib/varPeek'
 import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
 import DropdownMenuSeparator from '../ui/DropdownMenuSeparator.vue'
-import type { PaneSource } from '../../stores/content'
+import type { RequestSource } from '../../lib/requestSource'
 import { METHODS, methodInkClass } from '../../lib/format'
 import { protocolOf, PROTOCOLS, requestLabel } from '../../lib/protocol'
 import { useRequestSave } from '../../composables/useRequestSave'
@@ -23,31 +23,11 @@ import { registerUrlField, saveRequest } from '../../lib/intents'
 import { urlPieces, type UrlPiece } from '../../lib/vars'
 import { Kind } from '../../../bindings/schemo/internal/convert/command'
 import { useToast } from '../../composables/useToast'
-import { textOf, t, describeFailure } from '../../i18n'
-import type { RequestSource } from '../../lib/requestSource'
-import { missingPlace } from '../../lib/missingPlace'
-import { useEnvironmentsStore } from '../../stores/environments'
+import { textOf, t } from '../../i18n'
+import { looksLikeCommand } from '../../lib/commandPaste'
 import { provideVarContext } from '../../composables/useVarContext'
 
-// Shell prompt prefixes (PowerShell, bash, zsh) and a sudo wrapper.
-const PROMPT = /^(?:PS[^>\n]*>|>|\$|❯)\s+/
-const SUDO = /^sudo\s+/
-
-// Matches curl CLI execution (including curl.exe for Windows)
-const COMMAND = /^curl(?:\.exe)?\b/i
-
-/** A cheap sync check, so the paste handler knows whether to preventDefault before the async parse. */
-function looksLikeCommand(text: string): boolean {
-  let rest = text.trimStart()
-  for (;;) {
-    const stripped = rest.replace(PROMPT, '').replace(SUDO, '')
-    if (stripped === rest) break
-    rest = stripped
-  }
-  return COMMAND.test(rest)
-}
-
-const { source, expanded = false } = defineProps<{ source: PaneSource; expanded?: boolean }>()
+const { source, expanded = false } = defineProps<{ source: RequestSource; expanded?: boolean }>()
 
 const { matches } = useCommands()
 const toast = useToast()
@@ -58,16 +38,6 @@ const live = computed(() => !!protocol.value.stream)
 const splitSend = computed(() => !!protocol.value.copyCommands)
 const hasOperations = computed(() => protocol.value.chips.includes('schema'))
 const placeholder = computed(() => t(protocol.value.address))
-
-const {
-  open: helpOpen,
-  missing,
-  marked,
-  rows: missingRows,
-  title: missingTitle,
-  mayAdd,
-  add,
-} = useMissingVars(source)
 
 provideVarContext(() => source.nodeId)
 
@@ -94,6 +64,8 @@ function isUnfilled(piece: UrlPiece): boolean {
 }
 const showUrlDisplay = computed(() => urlParts.value.length > 0)
 
+const savePanel = useTemplateRef<InstanceType<typeof SaveRequestPopover>>('savePanel')
+
 const {
   open: saveOpen,
   defaultName: saveDefaultName,
@@ -103,7 +75,7 @@ const {
   hint: saveHint,
   save,
   saveShortcut,
-} = useRequestSave(source, () => source.canSave)
+} = useRequestSave(source, () => !source.bound, savePanel)
 
 saveRequest.on(() => {
   void save()
@@ -177,53 +149,6 @@ function useWholeWidth(target: MaybeRefOrGetter<HTMLElement | null | undefined>,
   useResizeObserver(target, hold)
   watch(redo, () => void nextTick(hold))
 }
-
-function useMissingVars(source: RequestSource) {
-  const environments = useEnvironmentsStore()
-
-  const open = ref(false)
-  const missing = computed(() => source.missing)
-  const marked = computed(() => missing.value.length > 0)
-  const rows = computed(() =>
-    missing.value.map((name) => ({
-      name,
-      label: `{{${name}}}`,
-      place: missingPlace(source, name, t),
-    }))
-  )
-
-  watch(
-    () => environments.envState,
-    () => void source.refreshPreview()
-  )
-
-  // Missing names are added to the active environment, for every collection.
-  const active = computed(() => environments.activeEnvironment)
-
-  const title = computed(() => {
-    if (!active.value) return t('request.chooseEnvFirst')
-    if (active.value.readonly) return t('request.envReadOnly')
-    return undefined
-  })
-
-  const mayAdd = computed(() => Boolean(active.value && !active.value.readonly))
-
-  function add(names: string[]) {
-    const envId = active.value?.id
-    if (!envId) return
-    if (mayAdd.value) {
-      for (const name of names) {
-        void environments.addVar(envId, name).catch((error) => {
-          toast.show(t('request.createFailed', { error: describeFailure(error) }), 'error')
-        })
-      }
-    }
-    open.value = false
-    environments.openSheet({ envId, varName: names[0] ?? '' })
-  }
-
-  return { open, missing, marked, rows, title, mayAdd, add }
-}
 </script>
 
 <template>
@@ -294,52 +219,7 @@ function useMissingVars(source: RequestSource) {
           </div>
         </div>
 
-        <Popover v-if="marked" v-model:open="helpOpen">
-          <PopoverTrigger as-child>
-            <button
-              type="button"
-              class="var-mark"
-              :class="{ open: helpOpen }"
-              :title="t('counts.variablesMissing', missing.length)"
-            >
-              <Icon name="TriangleAlert" :size="14" :stroke-width="2" />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent class="var-help" align="end" :side-offset="6">
-            <span class="var-help-head">{{ t('request.missingHeader', { n: missing.length }) }}</span>
-
-            <div v-for="one in missingRows" :key="one.name" class="var-help-row">
-              <span class="var-help-who">
-                <span class="var-help-name mono">{{ one.label }}</span>
-                <span v-if="one.place" class="var-help-where">{{ one.place }}</span>
-              </span>
-              <button
-                type="button"
-                class="var-help-add"
-                :disabled="!mayAdd"
-                :title="missingTitle"
-                @click="add([one.name])"
-              >
-                {{ t('request.createVar') }}
-              </button>
-            </div>
-
-            <span class="var-help-note">{{ t('request.missingNote') }}</span>
-
-            <template v-if="missing.length > 1">
-              <span class="var-help-line"></span>
-              <button
-                type="button"
-                class="var-help-all"
-                :disabled="!mayAdd"
-                :title="missingTitle"
-                @click="add(missingRows.map((one) => one.name))"
-              >
-                {{ t('request.createVarAll', { n: missing.length }) }}
-              </button>
-            </template>
-          </PopoverContent>
-        </Popover>
+        <MissingVarsPopover :source="source" />
         <div v-if="hasOperations" ref="methodSlot" class="operation-slot"></div>
       </div>
 
@@ -362,7 +242,7 @@ function useMissingVars(source: RequestSource) {
           :url="source.url"
           :default-name="saveDefaultName"
           :draft-id="source.draftId"
-          @saved="source.markClean()"
+          @saved="source.remember()"
         />
       </span>
 
@@ -616,18 +496,4 @@ function useMissingVars(source: RequestSource) {
   font-size: var(--text-11);
   opacity: 0.7;
 }
-
-.var-mark {
-  @apply flex-none inline-flex items-center justify-center w-6 h-6 rounded-[0.25rem] cursor-pointer
-         border-0 bg-transparent;
-  margin: 0 0.5rem;
-  color: var(--red-text);
-  --wails-draggable: no-drag;
-}
-
-.var-mark:hover,
-.var-mark.open {
-  background: var(--red-soft);
-}
-
 </style>

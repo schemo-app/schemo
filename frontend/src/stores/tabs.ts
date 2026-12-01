@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, nextTick, onScopeDispose, ref } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { TabKind, type Collection, type DraftID } from '../../bindings/schemo/internal/domain'
 import { Workspaces } from '../../bindings/schemo/internal/workspace'
 import { Drafts } from '../../bindings/schemo/internal/request'
@@ -7,7 +7,9 @@ import { callOrToast, runOrToast } from '../lib/calls'
 import { focusUrlField } from '../lib/intents'
 import { markStep } from '../composables/useGettingStarted'
 import { useSettings } from '../composables/useSettings'
+import { useEnvironmentsStore } from './environments'
 import * as strip from '../lib/strip'
+import type { RequestSource } from '../lib/requestSource'
 import {
   askUnsaved,
   contentOf,
@@ -18,7 +20,6 @@ import {
   paneSource,
   warmContent,
   type AnyInstance,
-  type PaneSource,
 } from './content'
 
 /** The strip: what is open, in what order, and which tab the work area shows. The window owns its
@@ -46,11 +47,20 @@ export const useTabsStore = defineStore('tabs', () => {
   )
 
   /** The pane's view of the active tab, for a request: a page draws the window's own stores. */
-  const pane = computed<PaneSource | null>(() => {
+  const pane = computed<RequestSource | null>(() => {
     const instance = activeInstance.value
     if (!instance || instance.kind !== TabKind.TabKindRequest) return null
     return paneSource(instance)
   })
+
+  // The preview resolves variables, so another environment, or an edit to one, redraws it.
+  watch(
+    () => useEnvironmentsStore().envState,
+    () => {
+      const instance = activeInstance.value
+      if (instance?.kind === TabKind.TabKindRequest) void instance.draft.refreshPreview()
+    }
+  )
 
   function apply(change: strip.Change, beforeContent?: () => void) {
     const unchanged = change.tabs === state.value.tabs && change.active === state.value.active

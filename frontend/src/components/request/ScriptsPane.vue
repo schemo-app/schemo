@@ -26,7 +26,7 @@ function inherited(which: 'pre' | 'post'): string {
 
 // The answer applies only while it is still about this level and nobody is typing.
 watch(
-  [() => source.scriptsLevel, () => source.scripts],
+  [() => source.draftId, () => source.scripts],
   ([level]) => {
     if (!level || source.scriptsFor !== level || dirty.value) return
     hold(source.scripts)
@@ -35,7 +35,7 @@ watch(
 )
 
 watch(
-  () => source.scriptsLevel,
+  () => source.draftId,
   (level) => {
     dirty.value = false
     // The level changed: what is in the boxes belongs to the one that was open before.

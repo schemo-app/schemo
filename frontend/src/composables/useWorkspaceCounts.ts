@@ -8,11 +8,9 @@ export interface WorkspaceContentCount {
   label: string
 }
 
-/** Composable providing workspace entity count formatting for switcher rows and manager views. */
 export function useWorkspaceCounts() {
   const workspaces = useWorkspacesStore()
 
-  /** Formats concise summary string of workspace contents (e.g. "2 collections · 1 environment"). */
   function metaOf(workspace: Workspace): string {
     const held = workspaces.countsOf(workspace.id)
     const parts: string[] = []
@@ -21,7 +19,6 @@ export function useWorkspaceCounts() {
     return parts.length ? metaLine(...parts) : t('workspaces.empty')
   }
 
-  /** Returns detailed array of workspace item counts with localized labels. */
   function contentsOf(workspace: Workspace): WorkspaceContentCount[] {
     const held = workspaces.countsOf(workspace.id)
     return [

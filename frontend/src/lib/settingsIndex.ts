@@ -1,4 +1,4 @@
-import type { MessageKey } from '../i18n'
+import { t, type MessageKey } from '../i18n'
 import type { CategoryId } from './settingsCategories'
 
 // What the search looks through: one entry per row the window can draw, written out because a pane
@@ -110,17 +110,17 @@ export interface SettingsHit {
 
 // Every word of the entry is searched, title and keywords alike: someone looking for "timeout" in a
 // Russian interface is not looking for a word the title has.
-function matches(t: (key: MessageKey) => string, entry: Entry, query: string): boolean {
+function matches(entry: Entry, query: string): boolean {
   const [tab, group, title, words] = entry
   return [t(group), t(title), t(words), tab].join(' ').toLowerCase().includes(query)
 }
 
 /** Rows a query answers with, in the order the index declares them; an empty query finds none. */
-export function settingsHits(t: (key: MessageKey) => string, raw: string): SettingsHit[] {
+export function settingsHits(raw: string): SettingsHit[] {
   const query = raw.trim().toLowerCase()
   if (!query) return []
 
-  return INDEX.filter((entry) => matches(t, entry, query)).map(([tab, group, title]) => {
+  return INDEX.filter((entry) => matches(entry, query)).map(([tab, group, title]) => {
     const said = t(title)
     const at = said.toLowerCase().indexOf(query)
     return {

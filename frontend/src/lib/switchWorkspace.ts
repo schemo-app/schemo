@@ -5,11 +5,10 @@ import { useTabsStore } from '../stores/tabs'
 import { useWorkspacesStore } from '../stores/workspaces'
 import { useCookiesStore } from '../stores/cookies'
 import { usePublicationsStore } from '../stores/publications'
-import { reloadScripts } from '../stores/content'
+import { flushAll, reloadScripts } from '../stores/content'
 
 export async function switchWorkspace(id: string): Promise<boolean> {
   const workspaces = useWorkspacesStore()
-  const records = useRecordsStore()
   const collections = useCollectionsStore()
 
   if (id === workspaces.activeId) return true
@@ -17,7 +16,7 @@ export async function switchWorkspace(id: string): Promise<boolean> {
   if (!(await collections.askUnsaved())) return false
 
   // Every tab's owed keystrokes go home before the workspace changes: the drafts are the workspace's.
-  await records.flush()
+  await flushAll()
 
   try {
     await workspaces.switch(id)

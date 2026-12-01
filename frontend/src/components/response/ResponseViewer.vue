@@ -28,7 +28,7 @@ import CookiesTab from './CookiesTab.vue'
 import KeepExamplePopover from './KeepExamplePopover.vue'
 import TimingsTab from './TimingsTab.vue'
 import ScriptsTab from './ScriptsTab.vue'
-import type { PaneSource } from '../../stores/content'
+import type { RequestSource } from '../../lib/requestSource'
 import { t } from '../../i18n'
 import { useCommands } from '../../composables/useCommands'
 import { useInspection } from '../../composables/useInspection'
@@ -60,7 +60,7 @@ const {
 } = defineProps<{
   record: RecordView
   source?: 'request' | 'browser' | 'collection'
-  pane?: PaneSource | null
+  pane?: RequestSource | null
 }>()
 
 // A captured browser request is not the request of the command line, so nothing there is kept up to
@@ -207,34 +207,22 @@ const tabItems = computed(() =>
   }))
 )
 
-// The readers that count their own matches, asked for by the search below.
 type MapExport = {
   exportFormats: readonly { id: string; label: string }[]
   exportText: (format: string) => string
-  matchCount: number
 }
 const bodyTextViewer = useTemplateRef<TextViewer>('bodyTextViewer')
 const schemaMap = useTemplateRef<MapExport>('schemaMap')
-const jsonMap = useTemplateRef<{ matches: number }>('jsonMap')
-const jsonTree = useTemplateRef<{ matches: number }>('jsonTree')
-const jsonTable = useTemplateRef<{ matches: number }>('jsonTable')
-const headerTable = useTemplateRef<{ matches: number }>('headerTable')
-const cookiesTab = useTemplateRef<{ matches: number }>('cookiesTab')
+const searchField = useTemplateRef<HTMLInputElement>('searchField')
 
-// A JSON:API document is searched by its own reader: how many resources the query names.
-function jsonApiMatches(query: string): number {
-  if (!doc.value) return 0
+// What the reader on screen found for the query: each one reports its own count. The text viewer
+// counts through its stats, and a JSON:API tree is counted here, by the resources the query names.
+const matchCount = ref(0)
+
+function searchMatches(query: string): number {
+  if (activeTab.value !== 'body' || reader.value !== 'tree' || !doc.value) return matchCount.value
   const needle = query.trim().toLowerCase()
   return allResources(doc.value).filter((resource) => resourceMatchesQuery(resource, needle)).length
-}
-
-// What the search on screen walks: a JSON:API document is counted by its own readers, and any other
-// JSON by the tree or the map that is drawn.
-function bodyMatches(query: string): number {
-  if (reader.value === 'table') return jsonTable.value?.matches ?? 0
-  if (reader.value === 'tree') return doc.value ? jsonApiMatches(query) : (jsonTree.value?.matches ?? 0)
-  if (reader.value === 'map') return doc.value ? (schemaMap.value?.matchCount ?? 0) : (jsonMap.value?.matches ?? 0)
-  return 0
 }
 
 // The body, the headers and the cookies have something to search; the timings and the scripts are
@@ -247,11 +235,6 @@ const searchKind = computed<SearchKind | null>(() => {
   return reader.value
 })
 
-function searchMatches(query: string): number {
-  if (activeTab.value === 'headers') return headerTable.value?.matches ?? 0
-  if (activeTab.value === 'cookies') return cookiesTab.value?.matches ?? 0
-  return bodyMatches(query)
-}
 
 // What the field says about itself: a JSON:API document is searched by its own words, and any other
 // reader by a key or a value.
@@ -267,7 +250,6 @@ const searchPlaceholder = computed(() => {
 const {
   query,
   searching,
-  searchField,
   setStats: setTextStats,
   searchable,
   count: searchCount,
@@ -276,9 +258,9 @@ const {
   onKey: onSearchKey,
 } = useResponseSearch({
   kind: () => searchKind.value,
-  placeholder: () => searchPlaceholder.value,
   matches: searchMatches,
   textViewer: () => bodyTextViewer.value,
+  field: searchField,
 })
 
 const searchTitle = computed(() => {
@@ -518,7 +500,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
           >
             <JsonTable
               v-if="reader === 'table'"
-              ref="jsonTable"
+              v-model:matches="matchCount"
               :arrays
               :selected
               :query
@@ -543,7 +525,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
               </template>
               <JsonTree
                 v-else
-                ref="jsonTree"
+                v-model:matches="matchCount"
                 :nodes
                 :readings="inlineReadings"
                 :query
@@ -557,6 +539,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
               <SchemaMap
                 v-if="doc"
                 ref="schemaMap"
+                v-model:matches="matchCount"
                 :doc
                 :highlight-key
                 :query
@@ -565,7 +548,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
               />
               <JsonMap
                 v-else
-                ref="jsonMap"
+                v-model:matches="matchCount"
                 :nodes
                 :query
                 :selected
@@ -588,7 +571,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
         <TabsContent class="resp-tab" value="headers">
           <div class="resp-content resp-heads">
             <HeaderTable
-              ref="headerTable"
+              v-model:matches="matchCount"
               :headers="record.responseHeaders"
               :cookies="record.cookieWrites"
               :empty="t('response.noResponseHeaders')"
@@ -600,7 +583,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
 
         <TabsContent class="resp-tab" value="cookies">
           <div class="resp-content">
-            <CookiesTab ref="cookiesTab" :record :host="captureHost" :query />
+            <CookiesTab v-model:matches="matchCount" :record :host="captureHost" :query />
           </div>
         </TabsContent>
 

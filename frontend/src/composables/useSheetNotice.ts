@@ -1,18 +1,14 @@
 import { ref } from 'vue'
-import { describeFailure } from '../i18n'
-import { CancelError } from '@wailsio/runtime/cancellable'
+import { failureMessage } from '../lib/calls'
 
-// Shared reactive state for environment sheet notification messages
+// One line under the environment and variable sheets, shared by every table drawn in them.
 const notice = ref('')
 
-/** Composable providing global notification state management for environment sheets. */
 export function useSheetNotice() {
-  /** Sets the active notice message. */
   function setNotice(message: string): void {
     notice.value = message
   }
 
-  /** Clears the active notice message. */
   function clearNotice(): void {
     notice.value = ''
   }
@@ -24,8 +20,8 @@ export function useSheetNotice() {
       clearNotice()
       return true
     } catch (error) {
-      if (error instanceof CancelError) return false
-      setNotice(describeFailure(error))
+      const said = failureMessage(error)
+      if (said !== null) setNotice(said)
       return false
     }
   }

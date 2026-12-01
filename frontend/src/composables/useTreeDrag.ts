@@ -20,7 +20,6 @@ interface TreeDragOptions<R extends DraggableRow> {
   move: (dragged: R, target: DropTarget) => void
 }
 
-/** Composable providing custom pointer-based drag-and-drop tree reordering logic. */
 export function useTreeDrag<R extends DraggableRow = DraggableRow>(options: TreeDragOptions<R>) {
   const drag = ref(null) as Ref<{ row: R; target: DropTarget | null; x: number; y: number } | null>
 
@@ -41,7 +40,6 @@ export function useTreeDrag<R extends DraggableRow = DraggableRow>(options: Tree
     return draggable ? 'inside' : null
   }
 
-  /** Resolves current drop target and zone under cursor coordinates. */
   function targetAt(x: number, y: number): DropTarget | null {
     const carrying = drag.value
     if (!carrying) return null
@@ -122,7 +120,6 @@ export function useTreeDrag<R extends DraggableRow = DraggableRow>(options: Tree
     if (e.key === 'Escape' && (drag.value || pending)) endDrag(false)
   }
 
-  /** Initiates drag sequence monitoring on pointerdown. */
   function press(e: PointerEvent, row: R): void {
     if (e.button !== 0) return
     pending = { row, x: e.clientX, y: e.clientY }

@@ -15,13 +15,13 @@ const { menuFor, nameOf, schemeOf } = useAuthSchemes()
 
 const scheme = computed(() => schemeOf(source.auth.type))
 
-const options = computed(() => menuFor(source.canInherit))
+const options = computed(() => menuFor(source.bound))
 
 const label = computed(() => nameOf(source.auth.type))
 const sends = computed(() => (scheme.value?.sends ? textOf(scheme.value.sends) : ''))
 
 const inheritedLabel = computed(() => {
-  const auth = source.inheritedAuth
+  const auth = source.inherited
   if (!auth) return t('request.inheritedNothing')
   const above = schemeOf(auth.type)
   return t('request.inherited', { kind: above ? textOf(above.label) : auth.type })

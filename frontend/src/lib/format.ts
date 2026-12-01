@@ -32,7 +32,6 @@ export function statusTone(record: { status: number; error?: string }): string {
   return record.status >= 200 && record.status < 400 ? 'is-ok' : 'is-bad'
 }
 
-/** Supported HTTP request methods list. */
 export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const
 export type HttpMethod = (typeof METHODS)[number]
 
@@ -60,13 +59,11 @@ const SHORT: Record<HttpMethod, string> = {
   OPTIONS: 'OPT',
 }
 
-/** Resolves the CSS styling class name associated with an HTTP method. */
 export function methodInkClass(method: string): string {
   const classes: { [verb: string]: string | undefined } = INK_CLASSES
   return classes[method.toUpperCase()] ?? 'method-other'
 }
 
-/** Returns a shortened display abbreviation for an HTTP method to fit narrow UI columns. */
 export function shortMethod(method: string): string {
   const short: { [verb: string]: string | undefined } = SHORT
   return short[method.toUpperCase()] ?? method
@@ -92,7 +89,6 @@ export function isNumberText(value: string): boolean {
   return /^-?\d+(\.\d+)?$/.test(value.trim())
 }
 
-/** Formats a semver version string by stripping leading 'v' prefix. */
 export function formatVersion(tag: string): string {
   return tag.replace(/^v/, '')
 }

@@ -1,9 +1,9 @@
 import { nextTick, onScopeDispose, ref, type ComponentPublicInstance } from 'vue'
-import { CancelError } from '@wailsio/runtime/cancellable'
 import { VariableKind, type Variable } from '../../bindings/schemo/internal/domain'
 import { useEnvironmentsStore } from '../stores/environments'
 import { useSheetNotice } from './useSheetNotice'
-import { describeFailure, t } from '../i18n'
+import { t } from '../i18n'
+import { failureMessage } from '../lib/calls'
 import { isVariableName } from '../lib/vars'
 
 type Field = 'name' | 'value'
@@ -108,7 +108,8 @@ export function useVariableCells(options: {
     }
 
     function refused(error: unknown) {
-        if (!(error instanceof CancelError)) setNotice(describeFailure(error))
+        const said = failureMessage(error)
+        if (said !== null) setNotice(said)
     }
 
     function onCellKeydown(event: KeyboardEvent, variable: Variable, field: Field, scope: string | null) {

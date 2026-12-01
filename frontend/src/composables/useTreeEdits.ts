@@ -233,7 +233,7 @@ export function useTreeEdits(
 }
 
 /** An inline name editor with validation, keys and autofocus. */
-function useInlineName<T>(
+export function useInlineName<T>(
     write: (target: T, name: string) => Promise<unknown>,
 ) {
   const target = shallowRef<T | null>(null)

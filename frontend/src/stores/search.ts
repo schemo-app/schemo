@@ -197,7 +197,6 @@ export const useSearchStore = defineStore('search', () => {
     groups,
     activeIndex,
     query,
-    commandsMode,
     recent,
     commands,
     sections,

@@ -136,12 +136,11 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
   }
 })
 
-// Returns workspace name or translated default if empty
 export function workspaceName(workspace: Workspace): string {
   return workspace.name || tr('workspaces.personal')
 }
 
-// First character of the workspace name for UI avatar fallback
+// The avatar of a workspace without a picture.
 export function workspaceInitial(workspace: Workspace): string {
   return workspaceName(workspace).trim().charAt(0).toUpperCase() || '·'
 }

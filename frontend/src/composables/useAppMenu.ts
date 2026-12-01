@@ -109,7 +109,7 @@ export function useAppMenu() {
           [
             row('save', 'appMenu.item.save', () => void saveRequest.trigger(), {
               combo: combo('save'),
-              disabled: !tabs.pane?.canSave,
+              disabled: !tabs.pane || tabs.pane.bound,
             }),
             row('closeTab', 'appMenu.item.closeTab', () => void tabs.close(tabs.activeId), {
               combo: combo('closeTab'),

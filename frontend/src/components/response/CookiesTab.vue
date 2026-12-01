@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, watchEffect } from 'vue'
 import { useCookiesStore } from '../../stores/cookies'
 import { domainLabel, expiryLabel, flagLabel, stateClass, stateLabel, touchedJar } from '../../lib/responseCookies'
 import { callOrToast } from '../../lib/calls'
@@ -69,7 +69,8 @@ const shown = computed(() =>
   rows.value.filter((row) => matchesQuery(query, row.name, row.value, row.domain))
 )
 
-defineExpose({ matches: computed(() => shown.value.length) })
+const matches = defineModel<number>('matches', { default: 0 })
+watchEffect(() => (matches.value = shown.value.length))
 
 // Whether anything was written at all: the answer clearing nothing in the jar is the answer whose
 // table is the jar's own.

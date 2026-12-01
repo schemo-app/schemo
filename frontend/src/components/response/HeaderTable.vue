@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watchEffect } from 'vue'
 import CaptureButton from './CaptureButton.vue'
 import MatchText from '../search/MatchText.vue'
 import { CaptureSource } from '../../../bindings/schemo/internal/domain'
@@ -17,7 +17,8 @@ const { headers, cookies = [], query = '' } = defineProps<{
 
 const shown = computed(() => headers.filter((one) => matchesQuery(query, one.name, one.value)))
 
-defineExpose({ matches: computed(() => shown.value.length) })
+const matches = defineModel<number>('matches', { default: 0 })
+watchEffect(() => (matches.value = shown.value.length))
 
 function capture(header: { name: string; value: string }) {
   if (header.name.toLowerCase() === 'set-cookie') {

@@ -1,10 +1,9 @@
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { createSharedComposable } from '@vueuse/core'
 import { Updates, type UpdateStatus } from '../../bindings/schemo/internal/desktop'
 import { describeFailure, failureText, t as tr } from '../i18n'
 import { useWailsEvent } from './useWailsEvent'
 
-/** Current stage of the application update lifecycle. */
 type TransferPhase = 'downloading' | 'downloaded' | 'installing'
 type UpdatePhase = TransferPhase | 'idle' | 'checking' | 'uptodate' | 'available' | 'error'
 
@@ -23,40 +22,40 @@ function updatePhase({ phase, checkedAt, available }: UpdateStatus): UpdatePhase
 // One state per window however many views draw it — the settings window draws it twice — and its
 // listeners live as long as any of them does.
 const useUpdateState = createSharedComposable(() => {
+  const status = ref<UpdateStatus | null>(null)
   const phase = ref<UpdatePhase>('idle')
-  const latest = ref('')
-  const available = ref(false)
-  const notes = ref<string[]>([])
-  const checkedAt = ref(0)
   const error = ref('')
-  const development = ref(false)
+  const latest = computed(() => status.value?.latest ?? '')
+  const available = computed(() => status.value?.available ?? false)
+  const notes = computed(() => status.value?.notes ?? [])
+  const checkedAt = computed(() => status.value?.checkedAt ?? 0)
+  const development = computed(() => status.value?.development ?? false)
   let checking = false
+  // Bumped by every status Go pushes: a read started before it answers with something older.
   let revision = 0
 
-  /** Synchronizes local state with backend update information. */
   function apply(info: UpdateStatus | null): void {
     if (!info) return
-    latest.value = info.latest ?? ''
-    available.value = info.available ?? false
-    notes.value = info.notes ?? []
-    checkedAt.value = info.checkedAt ?? 0
-    development.value = info.development ?? false
-
+    status.value = info
     error.value = ''
     phase.value = updatePhase(info)
+  }
+
+  function fail(message: string): void {
+    error.value = message
+    phase.value = 'error'
   }
 
   async function load(): Promise<void> {
     const before = revision
     try {
-      const status = await Updates.Status()
-      if (revision === before) apply(status)
+      const info = await Updates.Status()
+      if (revision === before) apply(info)
     } catch {
       // The window keeps the last update state it received.
     }
   }
 
-  /** Triggers an asynchronous update check via backend service. */
   async function check(): Promise<void> {
     if (checking || phase.value === 'downloading' || phase.value === 'installing') return
     checking = true
@@ -64,19 +63,15 @@ const useUpdateState = createSharedComposable(() => {
     phase.value = 'checking'
     error.value = ''
     try {
-      const status = await Updates.Check()
-      if (revision === before) apply(status)
+      const info = await Updates.Check()
+      if (revision === before) apply(info)
     } catch {
-      if (revision === before) {
-        error.value = tr('errors.updateCheckFailed')
-        phase.value = 'error'
-      }
+      if (revision === before) fail(tr('errors.updateCheckFailed'))
     } finally {
       checking = false
     }
   }
 
-  /** Initiates application binary update installation process. */
   async function install(): Promise<void> {
     if (!available.value || phase.value === 'downloading' || phase.value === 'installing') return
     phase.value = 'installing'
@@ -84,22 +79,18 @@ const useUpdateState = createSharedComposable(() => {
     try {
       await Updates.Install(latest.value)
     } catch (failure) {
-      error.value = tr('errors.updateFailed', { error: describeFailure(failure) })
-      phase.value = 'error'
+      fail(tr('errors.updateFailed', { error: describeFailure(failure) }))
     }
   }
 
-  /** Skips the currently available release version. */
   async function skip(): Promise<void> {
     try {
       apply(await Updates.Skip())
     } catch (failure) {
-      error.value = tr('errors.updateFailed', { error: describeFailure(failure) })
-      phase.value = 'error'
+      fail(tr('errors.updateFailed', { error: describeFailure(failure) }))
     }
   }
 
-  /** Opens standalone update management window. */
   function openWindow(): void {
     Updates.ShowWindow()
   }
@@ -122,8 +113,7 @@ const useUpdateState = createSharedComposable(() => {
     if (event.data.stage === 'check' || phase.value !== 'installing') return
     revision++
     const message = failureText({ code: event.data.message }) ?? event.data.message
-    error.value = tr('errors.updateFailed', { error: message })
-    phase.value = 'error'
+    fail(tr('errors.updateFailed', { error: message }))
   })
 
   return {

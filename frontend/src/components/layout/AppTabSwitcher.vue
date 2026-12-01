@@ -8,6 +8,7 @@ import { methodInkClass } from '../../lib/format'
 import PopoverContent from '../ui/PopoverContent.vue'
 import { PopoverRoot as Popover, PopoverTrigger } from 'reka-ui'
 import Icon from '../ui/Icon.vue'
+import SearchField from '../ui/SearchField.vue'
 import type { TabView } from '../../lib/tabView'
 
 type Entry = TabView & { id: string; preview: boolean; dirty: boolean; pinned: boolean; sub: string }
@@ -16,7 +17,7 @@ const tabs = useTabsStore()
 const open = ref(false)
 const query = ref('')
 const index = ref(0)
-const input = ref<HTMLInputElement | null>(null)
+const input = ref<InstanceType<typeof SearchField> | null>(null)
 const list = ref<HTMLElement | null>(null)
 const keyMode = ref(false)
 const recent = ref<string[]>([])
@@ -105,11 +106,9 @@ useEventListener(window, 'keyup', (event: KeyboardEvent) => {
       </button>
     </PopoverTrigger>
     <PopoverContent class="tab-switcher" align="end" :side-offset="7" @keydown="onKey" @open-auto-focus.prevent @close-auto-focus.prevent>
-      <label class="navigation-popover-search">
-        <Icon name="Search" :size="13" />
-        <input ref="input" v-model="query" :placeholder="t('tabs.findOpen')" :aria-label="t('tabs.findOpen')" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="open-tab-list" :aria-activedescendant="selected ? `open-tab-${selected.id}` : undefined" />
+      <SearchField ref="input" v-model="query" :label="t('tabs.findOpen')" role="combobox" aria-expanded="true" aria-controls="open-tab-list" :aria-activedescendant="selected ? `open-tab-${selected.id}` : undefined">
         <span class="navigation-popover-count">{{ filtered.length }}<template v-if="query.trim()"> / {{ entries.length }}</template></span>
-      </label>
+      </SearchField>
       <div id="open-tab-list" ref="list" class="navigation-popover-list" role="listbox" :aria-label="t('tabs.allTabs')">
         <div v-for="(entry, i) in filtered" :id="`open-tab-${entry.id}`" :key="entry.id" class="navigation-popover-row switcher-row" role="option" :aria-selected="entry.id === selected?.id" :data-selected="entry.id === selected?.id" @mouseenter="index = i" @click="choose(entry)">
           <span class="switcher-mark">

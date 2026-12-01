@@ -35,9 +35,6 @@ import { firstChip, isLiveProtocol, protocolOf } from '../lib/protocol'
 export interface DraftTarget {
   /** Whether the draft is a tab's, written down a pause after each edit. */
   persisted: () => boolean
-  touched?: () => void
-  filled?: () => void
-  sent?: () => void
   finished: (record: RequestRecord) => Promise<void>
   scriptsLevel: () => string | null
 }
@@ -132,7 +129,8 @@ export function useDraft(target: DraftTarget) {
     return now.structure !== was.structure || now.url !== was.url || now.body !== was.body
   })
 
-  /** Takes where the draft stands as the base nothing has changed from: an open, a write home. */
+  /** Takes where the draft stands as the base nothing has changed from: an open, a paste, a send,
+   *  a save. */
   function remember() {
     base.value = standing.value
   }
@@ -195,7 +193,6 @@ export function useDraft(target: DraftTarget) {
   function apply(next: Draft) {
     current.value = next
     dirty = true
-    target.touched?.()
     if (target.persisted()) void saveLater()
     void previewLater()
   }
@@ -314,7 +311,7 @@ export function useDraft(target: DraftTarget) {
     if (pasted.draft && d) {
       apply(followUrl({ ...pasted.draft, id: d.id }))
       openChip.value = firstChip(pasted.draft.protocol)
-      target.filled?.()
+      remember()
     }
     return pasted.reading
   }
@@ -362,7 +359,7 @@ export function useDraft(target: DraftTarget) {
       if (isLiveProtocol(d.protocol)) await callOrToast(History.Cancel(sent), 'request.sendFailed')
       return
     }
-    target.sent?.()
+    remember()
     pendingSendId.value = sent
     claim(sent)
     markStep('send')

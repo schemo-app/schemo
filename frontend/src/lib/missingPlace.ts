@@ -1,8 +1,6 @@
-import type { MessageKey } from '../i18n'
+import { t, type MessageKey } from '../i18n'
 import type { RequestSource } from './requestSource'
 import { parseTokens } from './vars'
-
-type Say = (key: MessageKey, said?: Record<string, unknown>) => string
 
 interface PlacedText {
   text: string
@@ -41,7 +39,7 @@ function placedTexts(source: RequestSource): PlacedText[] {
   return out
 }
 
-export function missingPlace(source: RequestSource, name: string, t: Say): string | null {
+export function missingPlace(source: RequestSource, name: string): string | null {
   for (const one of placedTexts(source)) {
     if (parseTokens(one.text).some((token) => token.name === name)) {
       return t(one.key, { field: one.field ?? '' })

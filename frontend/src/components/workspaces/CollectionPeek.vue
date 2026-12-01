@@ -7,6 +7,7 @@ import { methodInkClass } from '../../lib/format'
 import { useCollectionsStore } from '../../stores/collections'
 import { t } from '../../i18n'
 import Icon from '../ui/Icon.vue'
+import SearchField from '../ui/SearchField.vue'
 
 const { collection } = defineProps<{ collection: Collection }>()
 const emit = defineEmits<{ open: [id: string] }>()
@@ -44,17 +45,9 @@ function openFirst() {
 </script>
 
 <template>
-  <label class="navigation-popover-search">
-    <Icon name="Search" :size="13" />
-    <input
-      v-model="query"
-      :placeholder="searchLabel"
-      :aria-label="searchLabel"
-      spellcheck="false"
-      @keydown.enter.prevent="openFirst"
-    />
+  <SearchField v-model="query" :label="searchLabel" @keydown.enter.prevent="openFirst">
     <span class="navigation-popover-count">{{ query.trim() ? `${rows.length} / ${count}` : count }}</span>
-  </label>
+  </SearchField>
   <div class="navigation-popover-list">
     <button
       v-for="row in rows"

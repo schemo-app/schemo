@@ -50,7 +50,6 @@ export const useSyncStore = defineStore('sync', () => {
     runRound: () => take(Sync.RunRound()),
     pause: () => take(Sync.Pause()),
     resume: () => take(Sync.Resume()),
-    resync: (workspaceID: string) => take(Sync.Resync(workspaceID)),
   }
 })
 

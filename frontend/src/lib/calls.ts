@@ -4,13 +4,18 @@ import { CancelError } from '@wailsio/runtime/cancellable'
 
 const toast = useToast()
 
+/** A refusal in the person's words, or null for a call the window cancelled: that stays silent. */
+export function failureMessage(error: unknown): string | null {
+  return error instanceof CancelError ? null : describeFailure(error)
+}
+
 /** Awaits a call and toasts a rejection; resolves to `undefined` on failure. */
 export async function callOrToast<T>(call: Promise<T>, key: MessageKey): Promise<T | undefined> {
   try {
     return await call
   } catch (error) {
-    if (error instanceof CancelError) return undefined
-    toast.show(t(key, { error: describeFailure(error) }), 'error')
+    const said = failureMessage(error)
+    if (said !== null) toast.show(t(key, { error: said }), 'error')
     return undefined
   }
 }

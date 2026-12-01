@@ -74,7 +74,6 @@ export function linkHref(link: LinkValue | null | undefined): string {
   return ''
 }
 
-/** Resolves a human-readable display label for a resource based on common attribute names. */
 export function resourceLabel(r: Resource): string {
   const attrs = r.attributes
   if (!attrs) return `${r.type}/${r.id}`

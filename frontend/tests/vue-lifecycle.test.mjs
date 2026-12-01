@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { after, afterEach, test } from 'node:test'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { createRenderer, createSSRApp, effectScope, nextTick, reactive, ref, shallowReactive, toRaw } from 'vue'
+import { createRenderer, createSSRApp, effectScope, h, nextTick, reactive, ref, shallowReactive, toRaw } from 'vue'
 import { renderToString } from '@vue/server-renderer'
 import { clientComponent, vite } from './vite.mjs'
 
@@ -76,7 +76,9 @@ const load = await vite({
     export const ContextMenuTrigger = library('ContextMenuTrigger');
     export const PopoverRoot = library('Popover', 'PopoverRoot');
     export const PopoverTrigger = library('PopoverTrigger');` +
-    [['TabsRoot', 'Tabs'], ['DropdownMenuRoot', 'DropdownMenu'], ['DropdownMenuTrigger', 'DropdownMenuTrigger']]
+    [['TabsRoot', 'Tabs'], ['DropdownMenuRoot', 'DropdownMenu'], ['DropdownMenuTrigger', 'DropdownMenuTrigger'],
+      ['ContextMenuSub', 'ContextMenuSub'], ['ContextMenuSubContent', 'ContextMenuSubContent'],
+      ['ContextMenuSubTrigger', 'ContextMenuSubTrigger']]
       .map(([name, shown]) => `export const ${name} = stub('${shown}');`).join('\n'),
   ...stores,
   '/bindings/schemo/internal/app/index.ts': 'export const System = globalThis.vuePorts.services.System',
@@ -93,12 +95,13 @@ const load = await vite({
   '/src/composables/useToast.ts': 'export const useToast = () => ({ show: message => globalThis.vuePorts.notices.push(message) })',
   '/src/composables/usePlatform.ts': `import { computed } from 'vue'; export const usePlatform = () => ({
       isMac: computed(() => globalThis.vuePorts.isMac !== false),
+      keyLabel: key => key,
       customTitlebar: computed(() => globalThis.vuePorts.isMac === false)
     });`,
   '/src/composables/useSidebarToggle.ts': `import { ref } from 'vue'; export const useSidebarToggle = () => ({ hidden: ref(false), toggle() {} });`,
-  '/src/composables/useCommands.ts': 'export const useCommands = () => ({ hint: () => "", matches: () => false })',
+  '/src/composables/useCommands.ts': 'export const useCommands = () => ({ hint: () => "", matches: () => false, offered: () => false })',
   '/src/composables/useGettingStarted.ts': 'export function markStep() {}',
-  '/src/lib/intents.ts': 'export const saveRequest = { trigger() {} }; export function focusUrlField() {}',
+  '/src/lib/intents.ts': 'export const saveRequest = { trigger() {} }; export const sendRequest = { trigger() {} }; export function focusUrlField() {}',
   '/src/composables/useSlotDrag.ts': `import { ref } from 'vue'; export const useSlotDrag = () => ({
       drag: ref(null), settle: ref(null), noAnim: ref(false), press() {}, offsetOf: () => 0
     });`,
@@ -110,6 +113,8 @@ const load = await vite({
 }, {
   // The components under test are real; every other one is a stub that only names itself.
   other: (path) => {
+    // The tree and the rail draw the menu as a stub; its own tests load it real under this query.
+    if (path.endsWith('/TreeRowMenu.vue?menu')) return clientComponent(path.slice(0, -'?menu'.length))
     if (!path.endsWith('.vue')) return undefined
     const name = path.split('/').at(-1).slice(0, -4)
     return componentNames.includes(name) ? clientComponent(path) : stub + `export default stub('${name}');`
@@ -122,6 +127,7 @@ const { useInspection } = await load('/src/composables/useInspection.ts')
 const components = Object.fromEntries(await Promise.all(componentNames.map(async name => [
   name, (await load(`/src/components/${componentPaths[name]}/${name}.vue`)).default,
 ])))
+const { default: TreeRowMenu } = await load('/src/components/collections/TreeRowMenu.vue?menu')
 afterEach(() => {
   content.keepOnly([])
   ports.notices.length = 0
@@ -190,8 +196,14 @@ function requestMenu(context) {
   ports.workspaces = reactive({activeId: 'workspace', canWrite: true})
   ports.publications = {markOf: () => null}
   ports.transfer = {}
-  const root = mount(context, components.CollectionTree)
-  return all(root).find(child => child.props['data-component'] === 'TreeRowMenu' && child.props.row.kind === 'request')
+  const { select } = treeRowMenu(context, { id: 'saved', kind: 'request', name: 'Saved request', method: 'GET', count: 0 })
+  return { onCopyAddress: () => select('Link'), onCopyCurl: () => select('CodeXml') }
+}
+
+function treeRowMenu(context, row) {
+  const root = mount(context, { render: () => h(TreeRowMenu, { row, targets: [] }) })
+  const item = icon => all(root).find(child => child.props['data-component'] === 'ContextMenuItem' && child.props.icon === icon)
+  return { root, select: icon => item(icon).props.onSelect() }
 }
 
 for (const [action, format] of [['onCopyAddress', 'url'], ['onCopyCurl', 'curl']]) {
@@ -209,7 +221,7 @@ for (const [action, format] of [['onCopyAddress', 'url'], ['onCopyCurl', 'curl']
     }
     ports.clipboard = text => { written.push(text) }
 
-    const copying = item.props[action]()
+    const copying = item[action]()
     await settle()
     assert.deepEqual(written, [])
     opened.resolve({draft})
@@ -234,7 +246,7 @@ test('copying an open request uses its latest edits even when the tab ID differs
   }
   const written = []
   ports.clipboard = text => { written.push(text) }
-  await item.props.onCopyAddress()
+  await item.onCopyAddress()
   assert.deepEqual(written, ['https://edited.test'])
 })
 
@@ -244,11 +256,36 @@ test('a workspace switch during a copy leaves the clipboard unchanged', async co
   ports.services.Draft.OpenNode = () => opened.promise
   ports.services.Draft.CopyAs = () => assert.fail('The old workspace must not be formatted')
   ports.clipboard = () => assert.fail('The old workspace must not reach the clipboard')
-  const copying = item.props.onCopyCurl()
+  const copying = item.onCopyCurl()
   ports.workspaces.activeId = 'other'
   opened.resolve({draft: {id: 'saved', url: 'https://example.test'}})
   await copying
   assert.deepEqual(ports.notices, [])
+})
+
+test('the collection menu opens sections, shares, imports and duplicates by itself', async context => {
+  const actions = []
+  ports.workspaces = reactive({ activeId: 'workspace', canWrite: true })
+  ports.collections = reactive({
+    tree: [], expanded: {},
+    async select(id) { actions.push(['open', id]) },
+    async duplicate(id) { actions.push(['duplicate', id]) },
+  })
+  ports.publications = { markOf: () => null, openShare(id) { actions.push(['share', id]) } }
+  ports.transfer = { askImport(id) { actions.push(['import', id]) }, askSpec(id) { actions.push(['spec', id]) } }
+  const { root, select } = treeRowMenu(context, { id: 'collection', kind: 'collection', name: 'Collection', method: '', count: 1 })
+  await select('Braces')
+  assert.equal(ports.collections.pendingSection, 'vars')
+  select('Radio')
+  assert.ok(!actions.some(([action]) => action === 'share'), 'Sharing waits for the menu to close')
+  await rendered(root, 'ContextMenuContent').props.onCloseAutoFocus()
+  select('Download')
+  select('RefreshCw')
+  await select('Copy')
+  assert.deepEqual(actions, [
+    ['open', 'collection'], ['open', 'collection'], ['share', 'collection'],
+    ['import', 'collection'], ['spec', 'collection'], ['duplicate', 'collection'],
+  ])
 })
 
 test('rail collection previews ignore hover and close for the context menu', async (context) => {
@@ -298,12 +335,7 @@ test('rail collection previews ignore hover and close for the context menu', asy
   await settle()
   assert.equal(preview.props.open, false)
   const items = rendered(root, 'TreeRowMenu')
-  await items.props.onSection('vars')
-  assert.equal(ports.collections.pendingSection, 'vars')
-  await items.props.onShare()
-  items.props.onImport()
   items.props.onExport()
-  await items.props.onDuplicate()
   await items.props.onRemove()
   await settle()
   assert.ok(!actions.some(([action]) => action === 'remove'), 'The removal waits for the dialog')
@@ -312,11 +344,7 @@ test('rail collection previews ignore hover and close for the context menu', asy
   assert.equal(dialog.props.row.id, 'collection')
   dialog.props.onConfirm()
   await settle()
-  assert.deepEqual(actions, [
-    ['mark', 'collection'], ['open', 'collection'], ['open', 'collection'],
-    ['share', 'collection'], ['import', 'collection'], ['export', 'collection'],
-    ['duplicate', 'collection'], ['remove', 'collection'],
-  ])
+  assert.deepEqual(actions, [['mark', 'collection'], ['export', 'collection'], ['remove', 'collection']])
   menu.props['onUpdate:open'](false)
   trigger.props.onMouseenter?.()
   await settle()

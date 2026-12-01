@@ -23,16 +23,13 @@ import {
   askUnsaved as askCardUnsaved,
   draftById,
   recordInto,
-  type PaneSource,
-  type RequestInstance,
 } from './content'
 
 /** Which of a collection's page's sections is on screen. The page owns the choice and the tree asks
  *  for one, so the words live here where both can name them. */
 export type CollectionSection = 'overview' | 'docs' | 'auth' | 'vars' | 'scripts' | 'runs'
 
-/** The tree, the runs, and the card the strip is showing: the card itself lives in the tab it
- *  belongs to, and what is read here is that tab's answer. */
+/** The tree and the runs; a request card lives in the tab it belongs to (stores/content). */
 export const useCollectionsStore = defineStore('collections', () => {
   const tabs = useTabsStore()
 
@@ -64,8 +61,6 @@ export const useCollectionsStore = defineStore('collections', () => {
 
   const trail = computed(() => trailOf(tree.value, selectedId.value))
   const selected = computed(() => trail.value?.node ?? null)
-  // A request opens as a tab of its node; a collection opens as its own page.
-  const cardOpen = computed(() => selected.value !== null)
   const collectionId = computed(
     () => collectionTabId.value ?? holderOf(trail.value)?.id ?? null
   )
@@ -79,25 +74,6 @@ export const useCollectionsStore = defineStore('collections', () => {
   const levelName = computed(() => trail.value?.node?.name ?? trail.value?.collection?.name ?? '')
   // A collection runs everything inside it and answers with the empty id; a request is itself.
   const runNodeId = computed(() => selected.value?.id ?? '')
-
-  /** The node-bound request tab on screen, when there is one. */
-  const card = computed<RequestInstance | null>(() => {
-    const instance = tabs.activeInstance
-    return instance && instance.kind === TabKind.TabKindRequest && instance.node.value
-      ? instance
-      : null
-  })
-  const pane = computed<PaneSource | null>(() => (cardOpen.value ? tabs.pane : null))
-
-  const editor = computed(() => card.value?.node.value ?? null)
-  const dirty = computed(() => card.value?.dirty.value ?? false)
-  const response = computed(() => card.value?.response.value ?? null)
-  const missing = computed(() => pane.value?.missing ?? [])
-
-  /** Saves the bound request into its collection — the status bar's Save, and the dialog's. */
-  async function saveNode() {
-    await card.value?.saveNode()
-  }
 
   /** Whether leaving the tab may go ahead unanswered; the dialog is the tabs' own. */
   function askUnsaved(): Promise<boolean> {
@@ -116,15 +92,19 @@ export const useCollectionsStore = defineStore('collections', () => {
   }
 
   // A write answers with nothing but what it made; the tree is read again once Go has it.
-  async function write<T>(call: Promise<T>): Promise<{ value: T } | undefined> {
+  async function write<T>(call: Promise<T>): Promise<T | undefined> {
     const signal = snapshot.signal()
-    let value: T | undefined
-    const ok = await runOrToast(call.then((answer) => { value = answer }), 'collections.saveFailed')
-    if (!ok || signal.aborted) return undefined
+    const made = await callOrToast(call, 'collections.saveFailed')
+    if (made === undefined || signal.aborted) return undefined
     await load()
-    return signal.aborted ? undefined : { value: value as T }
+    return signal.aborted ? undefined : made
   }
-  const change = async (call: Promise<unknown>) => { await write(call) }
+
+  // A write that answers nothing: `write` would read its void answer as a refusal.
+  async function change(call: Promise<unknown>) {
+    const signal = snapshot.signal()
+    if ((await runOrToast(call, 'collections.saveFailed')) && !signal.aborted) await load()
+  }
 
   // Another window, an agent, sync or an import changed the tree: it is read again.
   useChangedEvent(['collection', 'request'], () => void load())
@@ -152,8 +132,8 @@ export const useCollectionsStore = defineStore('collections', () => {
     const created = await write(Collections.CreateCollection(name, '', parentId))
     if (!created || signal.aborted) return
     // The new row comes back by id, so the selection and the rename box land on it.
-    await select(created.value.id)
-    if (!signal.aborted) pendingRename.value = created.value.id
+    await select(created.id)
+    if (!signal.aborted) pendingRename.value = created.id
   }
 
   async function createNode(collection: string, name: string, method = 'GET') {
@@ -162,7 +142,7 @@ export const useCollectionsStore = defineStore('collections', () => {
     if (!created || signal.aborted) return
     expanded.value[collection] = true
     // A new request opens straight away: it was made to be filled in.
-    await select(created.value.id)
+    await select(created.id)
   }
 
   // A collection or request dropped somewhere; an empty parent is the top level.
@@ -202,7 +182,7 @@ export const useCollectionsStore = defineStore('collections', () => {
     if (!created || signal.aborted) return false
     expanded.value[collection] = true
     lastSaveTarget.value = collection
-    bindTabToNode(created.value.id, draftID)
+    bindTabToNode(created.id, draftID)
     return true
   }
 
@@ -214,9 +194,9 @@ export const useCollectionsStore = defineStore('collections', () => {
     if (!edited) return false
     const created = await write(Drafts.SaveAsNewCollection(collection, name, edited))
     if (!created || signal.aborted) return false
-    expanded.value[created.value.collectionId] = true
-    lastSaveTarget.value = created.value.collectionId
-    bindTabToNode(created.value.id, draftID)
+    expanded.value[created.collectionId] = true
+    lastSaveTarget.value = created.collectionId
+    bindTabToNode(created.id, draftID)
     return true
   }
 
@@ -375,14 +355,8 @@ export const useCollectionsStore = defineStore('collections', () => {
     saveDraft,
     saveDraftToNew,
     toggleExpand,
-    // The card the strip shows.
-    editor,
-    dirty,
-    response,
-    missing,
     inCollections,
     select,
-    saveNode,
     askUnsaved,
     // Runs.
     running,

@@ -16,34 +16,22 @@ import {
 } from '../../lib/treeRows'
 import { useCollectionsStore } from '../../stores/collections'
 import { usePublicationsStore } from '../../stores/publications'
-import { useTransferStore } from '../../stores/transfer'
 import { useWorkspacesStore } from '../../stores/workspaces'
 import { filterTree } from '../../lib/collectionTree'
 import { rem } from '../../lib/units'
 import { NEW_REQUEST_METHOD, useTreeEdits } from '../../composables/useTreeEdits'
 import { useTreeNavigation } from '../../composables/useTreeNavigation'
 import { t } from '../../i18n'
-import { useToast } from '../../composables/useToast'
-import { useCopyFeedback } from '../../composables/useCopyFeedback'
-import { sendRequest } from '../../lib/intents'
-import { draftById } from '../../stores/content'
-import { Format } from '../../../bindings/schemo/internal/convert/command'
-import type { DraftID } from '../../../bindings/schemo/internal/domain'
-import { Drafts } from '../../../bindings/schemo/internal/request'
-import { callOrToast } from '../../lib/calls'
-import type { CollectionSection } from '../../stores/collections'
 
 const collections = useCollectionsStore()
 const publications = usePublicationsStore()
-const transfer = useTransferStore()
 const workspaces = useWorkspacesStore()
-const toast = useToast()
-const { copy } = useCopyFeedback()
 
 const shown = computed(() => filterTree(collections.tree, collections.filter))
 const visible = computed(() => flattenTree(shown.value, (id) => !!collections.expanded[id]))
 
 const walkable = computed(() => flattenTree(shown.value, () => true))
+const allRows = computed(() => flattenTree(collections.tree, () => true))
 
 function indentDepth(depth: number): string {
   return rem(8 + depth * 22)
@@ -66,58 +54,12 @@ function dropOn(dragged: Row, target: DropTarget) {
   void collections.move(dragged.id, place.collectionId, place.position)
 }
 
-// The same landing the drag makes, asked for by name: a menu row drops the node into the end of the
-// collection it names, and the place is read off the tree the drag reads it off.
+// The menu's "Move to" lands where a drag onto the collection would.
 function moveTo(row: Row, targetId: string) {
   dropOn(row, { id: targetId, zone: 'inside' })
 }
 
-// Every collection a row can be moved into, in the order the tree draws them.
-const moveTargets = computed(() => {
-  const out: { id: string; name: string }[] = []
-  const walk = (list: typeof collections.tree) => {
-    for (const collection of list) {
-      out.push({ id: collection.id, name: collection.name })
-      walk(collection.children ?? [])
-    }
-  }
-  walk(collections.tree)
-  return out
-})
-
-async function openSection(row: Row, section: CollectionSection) {
-  await collections.select(row.id)
-  collections.pendingSection = section
-}
-
-function importInto(row: Row) {
-  transfer.askImport(row.id)
-}
-
-// Sharing is the collection's panel, and the panel stands on the collection's own page: the row is
-// shown first, and the panel is left open for the page that arrives to draw.
-async function share(row: Row) {
-  await collections.select(row.id)
-  publications.openShare(row.id)
-}
-
-// Sending is the tab's: the row is shown first, and the request on screen sends itself.
-async function send(row: Row) {
-  await collections.select(row.id)
-  void sendRequest.trigger()
-}
-
-// Open requests copy their current edits; a closed request is read without changing the tab strip.
-async function copyAs(row: Row, format: Format) {
-  const workspace = workspaces.activeId
-  const draft = draftById(row.id as DraftID) ??
-    (await callOrToast(Drafts.OpenNode(row.id), 'collections.readFailed'))?.draft
-  if (!draft || workspaces.activeId !== workspace) return
-  const answer = await callOrToast(Drafts.CopyAs(draft, format), 'response.copyFailed')
-  if (!answer || workspaces.activeId !== workspace) return
-  if (!(await copy(answer.text))) return
-  toast.show(t('common.copied'))
-}
+const moveTargets = computed(() => allRows.value.filter((row) => row.kind === 'collection'))
 
 const { drag, press, swallowClick } = useTreeDrag({
   rows: () => visible.value,
@@ -175,30 +117,26 @@ const {
   cancelTop,
 } = useTreeEdits(collections, { rows: () => visible.value })
 
-// The method column is as wide as the longest label in the tree, or the one a request being named
-// will carry, so names keep one line and neither a filter, a fold nor the new row moves them.
+// Sized from the whole tree, so filtering, folding or the new row never shifts the names.
 const methodStyle = computed(() => ({
-  '--method-chars': flattenTree(collections.tree, () => true).reduce(
+  '--method-chars': allRows.value.reduce(
     (chars, row) => (row.kind === 'request' ? Math.max(chars, shortMethod(row.method).length) : chars),
     creatingAt.value ? shortMethod(NEW_REQUEST_METHOD).length : 0
   ),
 }))
 
-// The row whose menu is open: it keeps its "…" and its ring while the menu stands, whichever way
-// the menu was asked for.
+// Keeps the row highlighted while its menu is open, however the menu was opened.
 const menuRow = ref('')
 
 function onMenuOpen(row: Row, open: boolean) {
   if (open) {
     menuRow.value = row.id
-    // What the row says about sharing is read while the menu is being drawn: the answer is local,
-    // and reading it for every collection would be a question nobody asked.
+    // Read lazily: the menu is the only place that shows it.
     if (row.kind === 'collection') void publications.mark(row.id)
   } else if (menuRow.value === row.id) menuRow.value = ''
 }
 
-// The button opens the row's own menu, the one the right button asks for: reka anchors it to the
-// last context-menu point, so the press is handed on as one, at the button's own corner.
+// Reka anchors a context menu to the pointer, so the button fakes a right-click at its own corner.
 function openMenu(event: MouseEvent) {
   const button = event.currentTarget as HTMLElement
   const box = button.getBoundingClientRect()
@@ -309,18 +247,9 @@ defineExpose({ cancelTop })
             @new-request="startCreating(levelOf(row))"
             @new-folder="addCollection(row.id)"
             @run-all="runNode(row)"
-            @open="pick(row)"
-            @send="send(row)"
-            @section="openSection(row, $event)"
             @move-to="moveTo(row, $event)"
-            @copy-curl="copyAs(row, Format.FormatCurl)"
-            @copy-address="copyAs(row, Format.FormatURL)"
             @rename="startRename(row)"
-            @duplicate="collections.duplicate(row.id)"
             @export="exportNode(row)"
-            @share="share(row)"
-            @import="importInto(row)"
-            @update-spec="transfer.askSpec(row.id)"
             @remove="askRemove(row)"
           />
         </ContextMenu>

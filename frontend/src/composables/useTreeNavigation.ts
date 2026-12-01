@@ -86,9 +86,7 @@ export function useTreeNavigation(
 
 /** Interface defining list navigation callbacks and DOM selectors. */
 interface ListKeys {
-  /** Returns rendered element IDs in display order. */
   ids(): string[]
-  /** Returns the currently selected element ID. */
   current(): string | null
   /** Moves selection to the specified ID. */
   move(id: string): void
@@ -98,7 +96,6 @@ interface ListKeys {
   onSideKey?(key: 'ArrowLeft' | 'ArrowRight', id: string | null): boolean
 }
 
-/** Composable providing keyboard list navigation (Arrow keys) with automatic auto-scroll support. */
 function useListKeys(keys: ListKeys): void {
   function onKeydown(e: KeyboardEvent) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return

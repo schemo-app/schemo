@@ -25,11 +25,9 @@ function menuName(scheme: Scheme): string {
   return textOf(scheme.menu || scheme.label)
 }
 
-/** Composable providing methods to query supported authentication schemes. */
 export function useAuthSchemes() {
   loadSchemes()
 
-  /** Returns authentication schemes, filtering out schemes requiring a parent context when uninherited. */
   const offered = (canInherit: boolean) => schemes.value.filter((scheme) => canInherit || !scheme.needsParent)
   /** Finds an authentication scheme definition by its auth type identifier. */
   const schemeOf = (type: AuthType) => schemes.value.find((scheme) => scheme.type === type) ?? null

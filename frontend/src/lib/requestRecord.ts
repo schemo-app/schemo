@@ -1,8 +1,9 @@
-import type {
-  BodyRef,
-  CookieWrite,
-  HeaderPair,
-  Record as RequestRecord,
+import {
+  BodySide,
+  type BodyRef,
+  type CookieWrite,
+  type HeaderPair,
+  type Record as RequestRecord,
 } from '../../bindings/schemo/internal/domain'
 import { formatBytes, formatDay, formatDuration, formatNumber, t } from '../i18n'
 import { splitAddress } from './address'
@@ -121,7 +122,6 @@ export interface RecordBodies {
   response?: BodyRef
 }
 
-/** Transforms a raw record domain entity into a UI-ready RecordView representation. */
 export function recordView(record: RequestRecord, bodies?: RecordBodies): RecordView {
   return {
     ...record,
@@ -134,7 +134,21 @@ export function recordView(record: RequestRecord, bodies?: RecordBodies): Record
   }
 }
 
-/** Checks if a non-empty body reference requires an asynchronous fetch to retrieve full content. */
+/** Whether a body is too large to have come inline and has to be read on its own. */
 export function bodyMissing(ref: BodyRef | null | undefined): boolean {
   return !!ref && ref.size > 0 && !ref.inline && !ref.binary
+}
+
+/** A record's bodies, reading each side it came without; `read` answering undefined keeps the
+ *  reference the record carried. */
+export async function readMissingBodies(
+  record: RequestRecord,
+  read: (side: BodySide) => Promise<BodyRef | undefined>
+): Promise<RecordBodies> {
+  const request = record.requestBody ?? undefined
+  const response = record.responseBody ?? undefined
+  return {
+    request: bodyMissing(request) ? (await read(BodySide.SideRequest)) ?? request : request,
+    response: bodyMissing(response) ? (await read(BodySide.SideResponse)) ?? response : response,
+  }
 }

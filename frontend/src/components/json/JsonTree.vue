@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watchEffect } from 'vue'
 import JsonRows from './JsonRows.vue'
 import JsonValueNote from './JsonValueNote.vue'
 import { isContainer, jsonValueView, type JsonNode } from '../../lib/jsonTree'
@@ -56,7 +56,7 @@ function matchesSearch(node: JsonNode): boolean {
 }
 
 /** How many rows the query found, counted over the whole document rather than its drawn part. */
-const matches = computed(() => {
+const found = computed(() => {
   if (!needle.value) return 0
   let count = 0
   for (const node of nodes.values()) {
@@ -65,7 +65,8 @@ const matches = computed(() => {
   return count
 })
 
-defineExpose({ matches })
+const matches = defineModel<number>('matches', { default: 0 })
+watchEffect(() => (matches.value = found.value))
 
 function pick(node: JsonNode, event: MouseEvent) {
   if (event.detail > 1) return

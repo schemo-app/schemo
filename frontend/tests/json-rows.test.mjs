@@ -142,19 +142,19 @@ test('the tree displays localized inspector readings beside the original literal
 
 test('folded tree rows still count toward search and a context click forwards the row address', async () => {
     const nodes = buildJsonTree({ data: { name: 'Search hit' } })
-    const tree = ref(null)
+    let matches = 0
     const picked = []
     const root = await mount(() => h(JsonTree, {
-        ref: tree,
         nodes,
         query: 'Search hit',
         collapsed: { '$.data': true },
         onInspect: (...args) => picked.push(args),
+        'onUpdate:matches': (count) => { matches = count },
     }))
 
     const rows = findAll(root, element => element.props.class === 'tree-row')
     assert.equal(rows.length, 1)
-    assert.equal(tree.value.matches, 1)
+    assert.equal(matches, 1)
     const event = { preventDefault() {}, clientX: 40, clientY: 80 }
     rows[0].props.onClick({ detail: 1 })
     rows[0].props.onContextmenu(event)

@@ -28,7 +28,7 @@ const subtitle = computed(() => {
 })
 
 const proxy = computed(() => settings.value?.proxy ?? null)
-const pill = computed(() => proxyLine(t, proxy.value))
+const pill = computed(() => proxyLine(proxy.value))
 const on = computed(() => proxyActive(proxy.value))
 
 void loadSettings()

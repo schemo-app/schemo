@@ -216,17 +216,14 @@ function addRequest() {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent class="tree-menu" align="end">
-          <DropdownMenuItem :disabled="collections.running !== null || !workspaces.canWrite" @select="importCollection">
-            <span class="menu-mark"><Icon name="Download" :size="15" :stroke-width="1.8" /></span>
-            <span class="menu-label-text">{{ t('collections.import') }}</span>
+          <DropdownMenuItem icon="Download" :disabled="collections.running !== null || !workspaces.canWrite" @select="importCollection">
+            {{ t('collections.import') }}
           </DropdownMenuItem>
-          <DropdownMenuItem :disabled="collections.running !== null" @select="exportLevel">
-            <span class="menu-mark"><Icon name="Upload" :size="15" :stroke-width="1.8" /></span>
-            <span class="menu-label-text">{{ t('collections.export') }}</span>
+          <DropdownMenuItem icon="Upload" :disabled="collections.running !== null" @select="exportLevel">
+            {{ t('collections.export') }}
           </DropdownMenuItem>
-          <DropdownMenuItem :disabled="collections.running !== null || !workspaces.canWrite" @select="updateFromSpec">
-            <span class="menu-mark"><Icon name="RefreshCw" :size="15" :stroke-width="1.8" /></span>
-            <span class="menu-label-text">{{ t('collections.updateFromSpec') }}</span>
+          <DropdownMenuItem icon="RefreshCw" :disabled="collections.running !== null || !workspaces.canWrite" @select="updateFromSpec">
+            {{ t('collections.updateFromSpec') }}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

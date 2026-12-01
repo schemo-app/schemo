@@ -2,19 +2,13 @@ import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref } from 'vue'
 import { CancelError } from '@wailsio/runtime/cancellable'
 import { useWorkspaceSnapshot } from '../composables/useWorkspaceSnapshot'
-import { bodyMissing, type RecordBodies } from '../lib/requestRecord'
-import {
-  BodySide,
-  RecordSource,
-  TabKind,
-  type Record as RequestRecord,
-} from '../../bindings/schemo/internal/domain'
-import type { Seed } from '../../bindings/schemo/internal/request'
+import { readMissingBodies, type RecordBodies } from '../lib/requestRecord'
+import { RecordSource, type Record as RequestRecord } from '../../bindings/schemo/internal/domain'
 import { History } from '../../bindings/schemo/internal/request'
 import { useWorkspacesStore } from './workspaces'
 import { callOrToast, runOrToast } from '../lib/calls'
 import { useTabsStore } from './tabs'
-import { adoptRecord as adoptInTabs, flushAll } from './content'
+import { adoptRecord as adoptInTabs } from './content'
 
 /** Manages the history list and the session the history page is filtered by. What a tab shows is the
  *  strip's — read through it rather than kept a second time here. */
@@ -37,12 +31,6 @@ export const useRecordsStore = defineStore('records', () => {
   const historySlowOnly = ref(false)
   const browserRecords = computed(() => records.value.filter(record => record.source === RecordSource.SourceBrowser))
 
-  /** Writes every draft's owed keystrokes home — the window is hiding or the workspace is changing. */
-  async function flush() {
-    await flushAll()
-  }
-
-  // Returns true if the record belongs to the active workspace.
   function accepts(record: RequestRecord): boolean {
     return !workspaceId.value || !record.workspaceId || record.workspaceId === workspaceId.value
   }
@@ -140,12 +128,6 @@ export const useRecordsStore = defineStore('records', () => {
     sessionFilter.value = ''
   }
 
-  // Executes an ad-hoc request seed without touching any draft: the answer is the active tab's.
-  async function sendSpec(seed: Seed) {
-    const instance = tabs.activeInstance
-    if (instance?.kind === TabKind.TabKindRequest) await instance.sendSpec(seed)
-  }
-
   // Fetches and caches request/response body contents for a given record ID.
   async function loadBodies(id: string): Promise<RecordBodies | null> {
     const signal = snapshot.signal()
@@ -154,19 +136,12 @@ export const useRecordsStore = defineStore('records', () => {
     const record = records.value.find((record) => record.id === id)
     if (!record) return null
 
-    const read: RecordBodies = {
-      request: record.requestBody ?? undefined,
-      response: record.responseBody ?? undefined,
-    }
     return await callOrToast((async () => {
-      if (bodyMissing(record.requestBody)) {
-        read.request = await History.Body(id, BodySide.SideRequest).cancelOn(signal)
+      const read = await readMissingBodies(record, async (side) => {
+        const body = await History.Body(id, side).cancelOn(signal)
         signal.throwIfAborted()
-      }
-      if (bodyMissing(record.responseBody)) {
-        read.response = await History.Body(id, BodySide.SideResponse).cancelOn(signal)
-        signal.throwIfAborted()
-      }
+        return body
+      })
       if (records.value.find((row) => row.id === id) !== record) return null
       bodies.value[id] = read
       return read
@@ -215,7 +190,6 @@ export const useRecordsStore = defineStore('records', () => {
     historyErrorsOnly,
     historySlowOnly,
     browserRecords,
-    flush,
     load,
     loadOlder,
     olderLoading,
@@ -226,7 +200,6 @@ export const useRecordsStore = defineStore('records', () => {
     selectRecord,
     openSession,
     clearSession,
-    sendSpec,
     loadBodies,
     clearRecords,
     adoptRecord,

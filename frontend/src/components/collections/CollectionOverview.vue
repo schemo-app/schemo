@@ -369,7 +369,7 @@ function toggleMethod(method: string, checked: boolean) {
 
 .path {
   @apply min-w-0 truncate text-text-secondary;
-  font-size: var(--text-12);
+  font-size: var(--text-13);
 }
 
 .when {

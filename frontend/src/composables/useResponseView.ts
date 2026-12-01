@@ -1,13 +1,15 @@
-import { computed, ref, watch, nextTick, useTemplateRef } from 'vue'
+import { computed, ref, watch, nextTick, type ShallowRef } from 'vue'
 import type { RecordView } from '../lib/requestRecord'
 import { tryParseJson, unescapeJsonUnicode } from '../lib/json'
 import { buildJsonTree, isContainer, type JsonNode } from '../lib/jsonTree'
 import { isJsonApi } from '../lib/jsonapi'
 import { viewerLanguage, type ViewerLanguage } from '../lib/viewerLanguage'
-import { RecordSource } from '../../bindings/schemo/internal/domain'
+import { RecordSource, TabKind } from '../../bindings/schemo/internal/domain'
+import { useTabsStore } from '../stores/tabs'
 import { useRecordsStore } from '../stores/records'
 import { useCookiesStore } from '../stores/cookies'
-import { setViewState, viewState, type PaneSource } from '../stores/content'
+import { setViewState, viewState } from '../stores/content'
+import type { RequestSource } from '../lib/requestSource'
 import { t } from '../i18n'
 import { callOrToast, runOrToast } from '../lib/calls'
 import { formatResponse, responseParser } from '../lib/responseFormat'
@@ -23,9 +25,9 @@ import { protocolOf } from '../lib/protocol'
 export function useResponseView(
   record: () => RecordView,
   canNavigate: () => boolean,
-  pane: () => PaneSource | null
+  pane: () => RequestSource | null
 ) {
-  const records = useRecordsStore()
+  const strip = useTabsStore()
   const cookies = useCookiesStore()
 
   const parsed = computed(() => tryParseJson(record().responseBody))
@@ -140,7 +142,10 @@ export function useResponseView(
   // lands in the tab the person is reading — the viewer is that tab's.
   function follow(url: string) {
     if (!url || !canNavigate()) return
-    void records.sendSpec({ method: 'GET', url, headers: record().requestHeaders, body: '' })
+    const instance = strip.activeInstance
+    if (instance?.kind === TabKind.TabKindRequest) {
+      void instance.draft.startSeed({ method: 'GET', url, headers: record().requestHeaders, body: '' })
+    }
   }
 
   // The manager opens on the address this answer went to, not on the one it was last left on.
@@ -173,7 +178,6 @@ export function useResponseView(
   }
 }
 
-// Reverts the jar and clears the record's claim, so the tab redraws what the record now says.
 // The raw reader's "format" toggle: a pretty-printed copy of the body, dropped when the body changes.
 export function useBodyFormatting(opts: {
   record: () => RecordView
@@ -219,6 +223,7 @@ export function useBodyFormatting(opts: {
   return { canFormat, formattedBody, formatting, displayedBody, toggle, reset }
 }
 
+// Reverts the jar and clears the record's claim, so the tab redraws what the record now says.
 export function useCookieUndo(record: () => RecordView) {
   const records = useRecordsStore()
   const undoing = ref(false)
@@ -287,15 +292,13 @@ export type TextViewer = { next: () => void; prev: () => void }
 // search. A reading with nothing to search closes the field.
 export function useResponseSearch(opts: {
   kind: () => SearchKind | null
-  placeholder: () => string
   /** How many the tree, the map or the list on screen found for the query — the text counts its own. */
   matches: (query: string) => number
   textViewer: () => TextViewer | null | undefined
+  field: Readonly<ShallowRef<HTMLInputElement | null>>
 }) {
-
   const query = ref('')
   const searching = ref(false)
-  const searchField = useTemplateRef<HTMLInputElement>('searchField')
   // How many the text viewer found and which one is selected.
   const stats = ref({ count: 0, index: 0 })
 
@@ -324,7 +327,7 @@ export function useResponseSearch(opts: {
 
   function open() {
     searching.value = true
-    void nextTick(() => searchField.value?.focus())
+    void nextTick(() => opts.field.value?.focus())
   }
 
   function close() {
@@ -347,5 +350,5 @@ export function useResponseSearch(opts: {
     if (!searchable.value) close()
   })
 
-  return { query, searching, searchField, stats, setStats, kind: opts.kind, searchable, placeholder: opts.placeholder, count, open, close, onKey }
+  return { query, searching, setStats, searchable, count, open, close, onKey }
 }

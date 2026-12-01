@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, useTemplateRef, watch } from 'vue'
+import { computed, reactive, ref, useTemplateRef, watch, watchEffect } from 'vue'
 import { PopoverRoot as Popover, PopoverTrigger } from 'reka-ui'
 import Button from '../ui/Button.vue'
 import Icon from '../ui/Icon.vue'
@@ -117,7 +117,9 @@ async function exportCSV() {
     }
 }
 
-defineExpose({ matches: computed(() => rows.value.length) })
+// How many rows the query left, for the search field's counter.
+const matches = defineModel<number>('matches', { default: 0 })
+watchEffect(() => (matches.value = rows.value.length))
 </script>
 
 <template>
