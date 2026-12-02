@@ -11,6 +11,7 @@ import type { EnvEntry, ProxyProbe } from '../../../bindings/schemo/internal/dom
 import { Settings } from '../../../bindings/schemo/internal/workspace'
 import { useSetting, useSettings, type SettingsPatch } from '../../composables/useSettings'
 import { useSheetNotice } from '../../composables/useSheetNotice'
+import { proxyProbeText } from '../../lib/proxyStatus'
 import { t } from '../../i18n'
 
 const { loadSettings, save, revealProxyPassword } = useSettings()
@@ -158,18 +159,7 @@ async function test() {
   probing.value = false
 }
 
-const probeLine = computed(() => {
-  const held = probe.value
-  if (!held) return ''
-  if (held.ok) return t('settings.proxy.probeOk', { ms: String(held.millis) })
-  if (held.needsAuth) return t('settings.proxy.probeAuth')
-  if (held.needsTls) return t('settings.proxy.probeTls')
-  if (held.error) return held.error
-  return t('settings.proxy.probeRefused', {
-    destination: destination.value.trim() || 'example.com:443',
-    status: String(held.status),
-  })
-})
+const probeLine = computed(() => (probe.value ? proxyProbeText(probe.value, destination.value.trim()) : ''))
 
 onMounted(async () => {
   void loadSettings()

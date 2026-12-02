@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import { DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { System } from '../../../bindings/schemo/internal/app'
+import { ProxyMode } from '../../../bindings/schemo/internal/domain'
+import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
+import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
+import DropdownMenuSeparator from '../ui/DropdownMenuSeparator.vue'
+import { useSetting, useSettings } from '../../composables/useSettings'
+import { useProxyHealth } from '../../composables/useProxyHealth'
+import { proxyAddress, proxyBarText, proxyProbeText } from '../../lib/proxyStatus'
 import { useTabsStore } from '../../stores/tabs'
 import { useCaptureStore } from '../../stores/capture'
 import { useRecordsStore } from '../../stores/records'
@@ -58,6 +66,38 @@ const mcpText = computed(() => {
 function openMcp() {
   System.ShowSettings('mcp')
 }
+
+const proxy = useSetting('proxy')
+const { saveOrToast } = useSettings()
+
+const proxyAddressText = computed(() => proxyAddress(proxy.value))
+const { probe: proxyProbe, health: proxyHealth, check: checkProxy } = useProxyHealth()
+const proxyDot = computed(() => ({ ok: 'dot-ok', fail: 'dot-bad', idle: 'dot-local' })[proxyHealth.value])
+// The tooltip says how the last test went, in the settings pane's words; reached is working.
+const proxyHint = computed(() => {
+  const held = proxyProbe.value
+  if (!held || proxyHealth.value === 'idle') return t('settings.cat.proxy')
+  if (proxyHealth.value === 'ok') return t('settings.proxy.probeOk', { ms: String(held.millis) })
+  return proxyProbeText(held, '')
+})
+const proxyModes = computed(() => [
+  { mode: ProxyMode.ProxyOff, label: t('settings.proxy.modeOff'), meta: '' },
+  { mode: ProxyMode.ProxySystem, label: t('settings.proxy.modeSystem'), meta: '' },
+  { mode: ProxyMode.ProxyManual, label: t('settings.proxy.modeManual'), meta: proxyAddressText.value },
+])
+
+// A custom proxy with no address would send everything direct: the settings are where one is typed.
+function chooseProxy(mode: ProxyMode) {
+  if (mode === ProxyMode.ProxyManual && !proxyAddressText.value) {
+    openProxySettings()
+    return
+  }
+  if (mode !== proxy.value.mode) void saveOrToast({ proxy: { mode } })
+}
+
+function openProxySettings() {
+  System.ShowSettings('proxy')
+}
 </script>
 
 <template>
@@ -88,6 +128,36 @@ function openMcp() {
       <span class="status-dot" :class="mcpRunning ? 'dot-ok' : 'dot-local'"></span>
       <span class="cap-line">{{ mcpText }}</span>
     </button>
+
+    <span class="status-sep"></span>
+
+    <DropdownMenuRoot @update:open="(open: boolean) => open && checkProxy()">
+      <DropdownMenuTrigger as-child>
+        <button class="status-btn" :title="proxyHint">
+          <span class="status-dot" :class="proxyDot"></span>
+          <span class="cap-line">{{ proxyBarText(proxy) }}</span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="proxy-menu" side="top" align="start">
+        <DropdownMenuItem
+          v-for="one in proxyModes"
+          :key="one.mode"
+          class="proxy-option"
+          :class="{ on: one.mode === proxy.mode }"
+          @select="chooseProxy(one.mode)"
+        >
+          <span class="proxy-label">{{ one.label }}</span>
+          <span v-if="one.meta" class="proxy-meta">{{ one.meta }}</span>
+          <span class="proxy-check">
+            <Icon v-if="one.mode === proxy.mode" name="Check" :size="13" :stroke-width="2.6" />
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem class="proxy-option" @select="openProxySettings()">
+          {{ t('status.proxySettings') }}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenuRoot>
 
     <span class="status-spacer"></span>
 
@@ -128,7 +198,8 @@ function openMcp() {
   cursor: default;
 }
 
-.status-btn:hover {
+.status-btn:hover,
+.status-btn[data-state='open'] {
   background: var(--bg-hover);
   color: var(--text);
 }
@@ -171,6 +242,55 @@ function openMcp() {
 
 .dot-local {
   background: var(--text-tertiary);
+}
+
+.dot-bad {
+  background: var(--red);
+}
+
+.proxy-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 248px;
+  min-width: 0;
+}
+
+.proxy-option {
+  gap: 9px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: var(--text-13);
+}
+
+.proxy-option.on {
+  background: var(--bg-hover);
+}
+
+.proxy-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.proxy-option.on .proxy-label {
+  font-weight: 600;
+}
+
+.proxy-meta {
+  flex: none;
+  font-size: var(--text-12);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.proxy-check {
+  display: flex;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--text-secondary);
 }
 
 .status-sep {

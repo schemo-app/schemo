@@ -769,7 +769,8 @@ html.window-translucent.dark[data-mac] body {
 .menu.tab-menu,
 .menu.copy-menu,
 .menu.ws-menu,
-.menu.hist-menu {
+.menu.hist-menu,
+.menu.proxy-menu {
   @apply rounded-[0.625rem] p-[0.3125rem];
   border: 0;
   background: var(--menubg);

@@ -210,7 +210,12 @@
     "historyCount": "История · {n}",
     "mcpOff": "MCP выключен",
     "mcpAgents": "MCP · {agents}",
-    "mcpAgentCount": "{n} агент | {n} агента | {n} агентов"
+    "mcpAgentCount": "{n} агент | {n} агента | {n} агентов",
+    "proxyOff": "Прокси · выкл",
+    "proxySystem": "Прокси · системный",
+    "proxyCustom": "Прокси · свой",
+    "proxyAddress": "Прокси · {address}",
+    "proxySettings": "Настройки прокси…"
   },
   "workspaces": {
     "title": "Пространства",
@@ -2124,7 +2129,7 @@
     },
     "proxyStatus": {
       "system": "Системный",
-      "manual": "Вручную · {host}",
+      "manual": "Свой · {host}",
       "off": "Прямое соединение"
     },
     "search": {
@@ -2153,7 +2158,7 @@
       "modeGroup": "Режим",
       "mode": "Режим",
       "modeSystem": "Системный",
-      "modeManual": "Вручную",
+      "modeManual": "Свой",
       "modeOff": "Без прокси",
       "noteSystem": "Прокси из переменных окружения.",
       "noteManual": "Указать прокси вручную.",

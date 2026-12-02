@@ -98,7 +98,12 @@
     "historyCount": "History · {n}",
     "mcpOff": "MCP is off",
     "mcpAgents": "MCP · {agents}",
-    "mcpAgentCount": "{n} agent | {n} agents"
+    "mcpAgentCount": "{n} agent | {n} agents",
+    "proxyOff": "Proxy · off",
+    "proxySystem": "Proxy · system",
+    "proxyCustom": "Proxy · custom",
+    "proxyAddress": "Proxy · {address}",
+    "proxySettings": "Proxy settings…"
   },
   "workspaces": {
     "title": "Workspaces",
@@ -2124,7 +2129,7 @@
     },
     "proxyStatus": {
       "system": "System",
-      "manual": "Manual · {host}",
+      "manual": "Custom · {host}",
       "off": "Direct connection"
     },
     "search": {
@@ -2153,7 +2158,7 @@
       "modeGroup": "Mode",
       "mode": "Mode",
       "modeSystem": "System",
-      "modeManual": "Manual",
+      "modeManual": "Custom",
       "modeOff": "Off",
       "noteSystem": "Proxy from environment variables.",
       "noteManual": "Specify the proxy manually.",
