@@ -9,6 +9,7 @@ defineEmits<{ choose: [key: keyof PublicationOptions] }>()
 const choices = computed(() => [
   { key: 'docs' as const, label: t('publications.showDocs') },
   { key: 'examples' as const, label: t('publications.showExamples') },
+  { key: 'scripts' as const, label: t('publications.showScripts') },
 ])
 </script>
 
@@ -31,10 +32,9 @@ const choices = computed(() => [
 
 .publication-options {
   @apply flex items-center flex-wrap;
-  min-height: 2.5rem;
+  min-height: 2.25rem;
   gap: 0.625rem;
-  padding: 0.3125rem 0;
-  border-top: 1px solid var(--line2);
+  padding: 0.25rem 0;
 }
 
 .publication-options > span {

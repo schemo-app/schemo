@@ -138,6 +138,7 @@ type Publication struct {
 type PublicationOptions struct {
 	Docs     bool `json:"docs"`
 	Examples bool `json:"examples"`
+	Scripts  bool `json:"scripts"`
 }
 
 func (p Publication) PageOptions() PublicationOptions {
@@ -182,9 +183,43 @@ type PublicationVersion struct {
 }
 
 type PublicationDetails struct {
+	// Views and imports over the last thirty days, whatever period the activity covers.
 	Views    int64                `json:"views"`
 	Imports  int64                `json:"imports"`
 	Versions []PublicationVersion `json:"versions"`
+	Activity PublicationActivity  `json:"activity"`
+}
+
+// ActivityPeriod is how far back a page's activity is read, ending today.
+type ActivityPeriod string
+
+const (
+	ActivityWeek  ActivityPeriod = "week"
+	ActivityMonth ActivityPeriod = "month"
+	ActivityYear  ActivityPeriod = "year"
+)
+
+// PublicationActivity is what readers did over a period: views per day (per month for a year), oldest
+// first; PreviousViews is nil without a whole period before. Readers count once a day each.
+type PublicationActivity struct {
+	Series        []int64         `json:"series"`
+	Views         int64           `json:"views"`
+	Imports       int64           `json:"imports"`
+	Opens         int64           `json:"opens"`
+	Tries         int64           `json:"tries"`
+	Readers       int64           `json:"readers"`
+	PreviousViews *int64          `json:"previousViews"`
+	Top           []OpenedRequest `json:"top"`
+}
+
+// OpenedRequest is a request of a page with how often readers opened it. RequestID is the request in
+// this workspace, empty when the device no longer holds it; EndpointID is its id on the page.
+type OpenedRequest struct {
+	EndpointID string `json:"-"`
+	RequestID  string `json:"requestId"`
+	Method     string `json:"method"`
+	Name       string `json:"name"`
+	Opens      int64  `json:"opens"`
 }
 
 // PublicationDraft carries the public document, its digest and access settings to the server.

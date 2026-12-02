@@ -8,7 +8,6 @@ import (
 	"schemo/internal/db"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
-	"strings"
 	"sync"
 	"time"
 )
@@ -156,13 +155,7 @@ func (s *Scripts) Runs(ctx context.Context, recordID string) ([]domain.ScriptRun
 // scriptSource is a level's code for one scope; blank or switched-off code is skipped without
 // affecting the other levels.
 func scriptSource(level Level, scope domain.ScriptScope) string {
-	if level.Scripts.Off(scope) {
-		return ""
-	}
-	if scope == domain.ScriptPost {
-		return strings.TrimSpace(level.Scripts.Post)
-	}
-	return strings.TrimSpace(level.Scripts.Pre)
+	return level.Scripts.Source(scope)
 }
 
 // script executes one level's script. Everything that says who ran — which record, which node, when

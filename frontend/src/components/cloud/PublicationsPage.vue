@@ -1,20 +1,26 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Browser } from '@wailsio/runtime'
+import { DropdownMenuRoot as DropdownMenu, DropdownMenuTrigger, TabsRoot as Tabs } from 'reka-ui'
 import Icon from '../ui/Icon.vue'
 import Spinner from '../ui/Spinner.vue'
 import PageIntro from '../ui/PageIntro.vue'
-import ChangeSign from '../ui/ChangeSign.vue'
-import PublicationFields from './PublicationFields.vue'
-import PublicationOptions from './PublicationOptions.vue'
-import PublicationPassword from './PublicationPassword.vue'
+import TabText from '../ui/TabText.vue'
+import TabsList from '../ui/TabsList.vue'
+import TabsTrigger from '../ui/TabsTrigger.vue'
 import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
 import DropdownMenuSeparator from '../ui/DropdownMenuSeparator.vue'
-import { DropdownMenuRoot as DropdownMenu, DropdownMenuTrigger } from 'reka-ui'
-import type { PublicationDetails } from '../../../bindings/schemo/internal/domain'
+import PublicationSwitcher from './PublicationSwitcher.vue'
+import PublicationSummary from './PublicationSummary.vue'
+import PublicationChangeRows from './PublicationChangeRows.vue'
+import PublicationLink from './PublicationLink.vue'
+import PublicationFields from './PublicationFields.vue'
+import PublicationOptions from './PublicationOptions.vue'
+import PublicationPassword from './PublicationPassword.vue'
+import type { ActivityPeriod, PublicationDetails } from '../../../bindings/schemo/internal/domain'
 import { Publications } from '../../../bindings/schemo/internal/cloud'
-import { hostOf, usePublicationsStore } from '../../stores/publications'
+import { usePublicationsStore, type PublicationSection } from '../../stores/publications'
 import { useCollectionsStore } from '../../stores/collections'
 import { useTabsStore } from '../../stores/tabs'
 import { useWorkspacesStore } from '../../stores/workspaces'
@@ -22,10 +28,10 @@ import { callOrToast } from '../../lib/calls'
 import { useWorkspaceSnapshot } from '../../composables/useWorkspaceSnapshot'
 import { useToast } from '../../composables/useToast'
 import { copyToClipboard } from '../../lib/clipboard'
-import { changeNotes, pageName, passwordFits, visibilityLabel } from '../../lib/publicationText'
+import { changeNotes, momentText, pageName, passwordFits, visibilityLabel } from '../../lib/publicationText'
+import { versionNote } from '../../lib/publicationStats'
 import { PASSWORD } from '../../lib/layout'
-import { methodInkClass } from '../../lib/format'
-import { formatAgo, t } from '../../i18n'
+import { t } from '../../i18n'
 
 const publications = usePublicationsStore()
 const collections = useCollectionsStore()
@@ -41,6 +47,10 @@ let closed = false
 const selected = computed({
   get: () => publications.selectedCollection,
   set: (id: string) => { publications.selectedCollection = id },
+})
+const section = computed({
+  get: () => publications.section,
+  set: (value: PublicationSection) => { publications.section = value },
 })
 
 onMounted(async () => {
@@ -62,17 +72,14 @@ const current = computed(() => {
   return list.find((page) => page.collectionId === selected.value) ?? list[0] ?? null
 })
 
-const host = computed(() => hostOf(live.value[0]?.url ?? ''))
-const head = computed(() =>
-  host.value ? t('publications.headCount', { n: live.value.length, host: host.value }) : ''
-)
-
 // The badge counts requests the page is missing, read from this device's own mark.
-const rail = computed(() =>
+const rows = computed(() =>
   live.value.map((page) => {
     const mark = publications.markOf(page.collectionId)
     return {
-      page,
+      id: page.collectionId,
+      name: pageName(collections.tree, page.collectionId, page.slug),
+      meta: `${visibilityLabel(page.visibility)} · v${page.revision ?? 0}`,
       behind: mark?.behind === true,
       missing: mark?.changes?.length ?? 0,
     }
@@ -86,6 +93,25 @@ const editable = computed(() => !!current.value?.canManage && workspaces.canWrit
 const disabled = computed(() => !editable.value || publications.busy || publications.reading || restoring.value !== 0)
 const passwordOk = computed(() => publications.visibility !== 'password' || passwordFits(publications.password) || (!publications.password && current.value?.visibility === 'password'))
 const pending = computed(() => behind.value || publications.visibility !== current.value?.visibility || publications.passwordChanged)
+const versions = computed(() => details.state.value?.versions ?? [])
+
+const sections = computed(() => [
+  { key: 'summary', label: t('publications.sectionSummary'), count: '' },
+  { key: 'changes', label: t('publications.changes'), count: notes.value.length || '' },
+  { key: 'versions', label: t('publications.versions'), count: versions.value.length || '' },
+  { key: 'access', label: t('publications.sectionAccess'), count: '' },
+  { key: 'look', label: t('publications.sectionLook'), count: '' },
+])
+
+const meta = computed(() => {
+  const page = current.value
+  return page ? [`v${page.revision ?? 0}`, momentText(page.updatedAt ?? 0)].filter(Boolean).join(' · ') : ''
+})
+
+const updateLabel = computed(() => {
+  if (publications.busy) return t('publications.updating')
+  return behind.value ? t('publications.updateTo', { n: (current.value?.revision ?? 0) + 1 }) : t('common.save')
+})
 
 // A new revision of the same page only rereads its details; another page reopens the editor.
 watch(() => [current.value?.collectionId, current.value?.revision] as const, async ([collectionId], previous) => {
@@ -97,6 +123,7 @@ watch(() => [current.value?.collectionId, current.value?.revision] as const, asy
   await Promise.all([publications.edit(collectionId), readDetails()])
   if (!signal.aborted) opening.value = false
 }, { immediate: true })
+watch(() => publications.period, () => { void readDetails() })
 onUnmounted(() => {
   closed = true
   publications.closeShare()
@@ -104,7 +131,7 @@ onUnmounted(() => {
 
 async function readDetails() {
   const page = current.value
-  if (page) await callOrToast(details.take(Publications.Details(page.collectionId)), 'publications.readFailed')
+  if (page) await callOrToast(details.take(Publications.Details(page.collectionId, publications.period)), 'publications.readFailed')
 }
 
 async function restore(revision: number) {
@@ -120,14 +147,8 @@ async function restore(revision: number) {
   } finally { restoring.value = 0 }
 }
 
-const name = computed(() => {
-  const page = current.value
-  return page ? pageName(collections.tree, page.collectionId, page.slug) : ''
-})
-const address = computed(() => current.value?.url?.replace(/^https?:\/\//, '') ?? '')
-
-function revisionOf(revision: number | undefined): string {
-  return `v${revision ?? 0}`
+function pickPeriod(value: ActivityPeriod) {
+  publications.period = value
 }
 
 function openPage() {
@@ -145,6 +166,10 @@ function openCollection() {
   if (page) void tabs.openCollection(page.collectionId)
 }
 
+function openRequest(id: string) {
+  void tabs.openNode(id)
+}
+
 async function update() {
   if (disabled.value || !passwordOk.value) return
   if (await publications.publish(true)) await readDetails()
@@ -153,155 +178,120 @@ async function update() {
 
 <template>
   <div class="pubs-page">
-    <header class="pubs-head">
-      <span class="pubs-title">{{ t('publications.title') }}</span>
-      <span class="pubs-count">{{ head }}</span>
-    </header>
-
-    <div v-if="(initializing || publications.loading) && live.length === 0" class="pubs-empty">
-      <Spinner class="text-accent" />
-    </div>
-
-    <div v-else-if="live.length === 0" class="pubs-empty">
-      <PageIntro icon="Radio" :title="t('publications.emptyTitle')" :text="t('publications.emptyHint')" />
-    </div>
-
-    <div v-else class="pubs-body">
-      <div class="pubs-rail">
-        <button
-          v-for="row in rail"
-          :key="row.page.collectionId"
-          type="button"
-          class="rail-row"
-          :class="{ active: row.page.collectionId === current?.collectionId }"
-          @click="selected = row.page.collectionId"
-        >
-          <span class="rail-dot" :class="{ behind: row.behind }"></span>
-          <span class="rail-text">
-            <span class="rail-name">
-              {{ pageName(collections.tree, row.page.collectionId, row.page.slug) }}
-            </span>
-            <span class="rail-meta">
-              {{ visibilityLabel(row.page.visibility) }} · {{ revisionOf(row.page.revision) }}
-            </span>
-          </span>
-          <span v-if="row.missing" class="rail-badge" :title="t('publications.changesBadge')">
-            {{ row.missing }}
-          </span>
-        </button>
+    <template v-if="live.length === 0">
+      <header class="pubs-head lined">
+        <span class="pubs-title">{{ t('publications.title') }}</span>
+      </header>
+      <div class="pubs-empty">
+        <Spinner v-if="initializing || publications.loading" class="text-accent" />
+        <PageIntro v-else icon="Radio" :title="t('publications.emptyTitle')" :text="t('publications.emptyHint')" />
       </div>
+    </template>
 
-      <div v-if="current" class="pubs-pane">
-        <div v-if="opening || initializing" class="pubs-empty">
-          <Spinner class="text-accent" />
-        </div>
-        <div v-show="!opening && !initializing" class="pane-inner">
-          <div class="pane-top">
-            <div class="pane-head">
-              <div class="pane-title-row">
-                <span class="pane-name">{{ name }}</span>
-                <div class="pane-actions">
-                  <button v-if="pending && editable" type="button" class="update" :disabled="disabled || !passwordOk" @click="update">
-                    <Icon name="ArrowUp" :size="14" :stroke-width="2.2" />
-                    {{ publications.busy ? t('publications.updating') : behind ? t('publications.updateTo', { n: (current.revision ?? 0) + 1 }) : t('common.save') }}
-                  </button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger as-child>
-                      <button type="button" class="more-button" :title="t('publications.actions')" :aria-label="t('publications.actions')"><Icon name="Ellipsis" :size="16" /></button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent class="publication-actions-menu" align="end" :side-offset="6">
-                      <DropdownMenuItem @select="openPage"><Icon name="ExternalLink" :size="15" />{{ t('publications.openPage') }}</DropdownMenuItem>
-                      <DropdownMenuItem @select="openCollection"><Icon name="Folder" :size="15" />{{ t('publications.openCollection') }}</DropdownMenuItem>
-                      <template v-if="editable">
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem class="bad" @select="publications.askUnpublish(current.collectionId)"><Icon name="Link2Off" :size="15" />{{ t('publications.unpublish') }}</DropdownMenuItem>
-                      </template>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </div>
-              <span v-if="details.state.value" class="pane-meta" :title="t('publications.statisticsHint')">
-                {{ t('publications.statistics', {
-                  views: t('publications.views', details.state.value.views),
-                  imports: t('publications.imports', details.state.value.imports),
-                }) }}
-              </span>
-            </div>
+    <template v-else-if="current">
+      <header class="pubs-head">
+        <span class="pubs-title">{{ t('publications.title') }}</span>
+        <PublicationSwitcher :rows="rows" :selected="current.collectionId" @select="selected = $event" />
+        <span class="pubs-meta">{{ meta }}</span>
+        <span class="pubs-gap"></span>
+        <button v-if="notes.length" type="button" class="pending-link" @click="section = 'changes'">
+          <span class="pending-dot"></span>{{ t('publications.changes') }} · {{ notes.length }}
+        </button>
+        <button type="button" class="open-page" @click="openPage">{{ t('publications.openPage') }}</button>
+        <button v-if="pending && editable" type="button" class="update" :disabled="disabled || !passwordOk" @click="update">
+          <Icon name="ArrowUp" :size="14" :stroke-width="2.2" />{{ updateLabel }}
+        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <button type="button" class="more-button" :title="t('publications.actions')" :aria-label="t('publications.actions')"><Icon name="Ellipsis" :size="16" /></button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent class="publication-actions-menu" align="end" :side-offset="6">
+            <DropdownMenuItem @select="openPage"><Icon name="ExternalLink" :size="15" />{{ t('publications.openPage') }}</DropdownMenuItem>
+            <DropdownMenuItem @select="openCollection"><Icon name="Folder" :size="15" />{{ t('publications.openCollection') }}</DropdownMenuItem>
+            <template v-if="editable">
+              <DropdownMenuSeparator />
+              <DropdownMenuItem class="bad" @select="publications.askUnpublish(current.collectionId)"><Icon name="Link2Off" :size="15" />{{ t('publications.unpublish') }}</DropdownMenuItem>
+            </template>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </header>
 
-            <div class="pane-url">
-              <div class="url-text">
-                <span class="url-address" :title="current.url">{{ address }}</span>
-                <span
-                  v-if="current.visibility === 'password'"
-                  class="url-lock"
-                  :title="t('publications.visPassword')"
-                >
-                  <Icon name="Lock" :size="12" :stroke-width="1.9" />
-                </span>
-                <button type="button" class="copy-btn" :title="t('publications.copyLink')" :aria-label="t('publications.copyLink')" @click="copy"><Icon name="Copy" :size="14" /></button>
-              </div>
-            </div>
-          </div>
+      <Tabs :model-value="section" class="pubs-tabs" @update:model-value="section = $event as PublicationSection">
+        <TabsList class="pubs-strip">
+          <TabsTrigger v-for="item in sections" :key="item.key" :value="item.key">
+            <TabText>
+              {{ item.label }}
+              <span v-if="item.count" class="reading-tab-count">{{ item.count }}</span>
+            </TabText>
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
 
-          <div class="pane-changes">
-            <div class="changes-head">
-              <span class="changes-title">{{ t('publications.changes') }}</span>
-              <span v-if="notes.length" class="changes-count">{{ t('publications.unpublishedChanges', { n: notes.length }) }}</span>
-            </div>
-            <div v-if="!pending" class="changes-none">
-              <Icon name="Check" :size="13" :stroke-width="2.6" class="mark-ok" />
-              <span>{{ t('publications.noChanges') }}</span>
-            </div>
-            <div v-else-if="notes.length === 0" class="changes-none loose">
-              <Icon name="TriangleAlert" :size="13" :stroke-width="2.2" class="mark-warn" />
-              <span>{{ t('publications.changesPending') }}</span>
-            </div>
-            <div v-for="(row, at) in notes" :key="at" class="chg-row">
-              <ChangeSign :sign="row.sign" :tone="row.tone" />
-              <span v-if="row.method" class="chg-method" :class="methodInkClass(row.method)">
-                {{ row.method }}
-              </span>
-              <span class="chg-name">{{ row.name }}</span>
-              <span class="chg-what" :title="row.what">{{ row.what }}</span>
-            </div>
-          </div>
+      <div class="pubs-body">
+        <Spinner v-if="opening || initializing" class="text-accent" />
+        <!-- Kept mounted while a page reopens, so a refresh of the same page does not blink. -->
+        <div v-show="!opening && !initializing" class="pubs-content">
+          <PublicationSummary v-if="section === 'summary'" :url="current.url ?? ''" :locked="current.visibility === 'password'"
+            :details="details.state.value" :period="publications.period" :notes="notes" :behind="behind"
+            @period="pickPeriod" @copy="copy" @changes="section = 'changes'" @open="openRequest" />
 
-          <section class="pane-settings">
-            <div class="changes-head"><span class="changes-title">{{ t('publications.settings') }}</span></div>
-            <PublicationFields :visibility="publications.visibility" :environment-ids="publications.environmentIds"
-              :environments="publications.environments" :disabled="disabled"
-              @visibility="publications.visibility = $event" @environment="publications.choose" />
-            <PublicationPassword v-if="publications.visibility === 'password'" :key="current.collectionId" v-model="publications.password" class="password-row" tools save :disabled="disabled"
-              :placeholder="t(current.visibility === 'password' ? 'publications.passwordUnavailable' : 'publications.newPassword')"
-              :save-disabled="!publications.passwordChanged || !passwordFits(publications.password)" @save="update" />
-            <span v-if="publications.password && !passwordOk" class="password-note">{{ t('publications.passwordLength', { min: PASSWORD.min, max: PASSWORD.max }) }}</span>
-            <PublicationOptions v-if="publications.options" :options="publications.options" :disabled="disabled" @choose="publications.chooseOption" />
+          <section v-else-if="section === 'changes'" class="pane narrow">
+            <div class="head">
+              <span class="head-title">{{ t('publications.changes') }}</span>
+              <span v-if="notes.length" class="head-warn">· {{ t('publications.notOnPage', { n: notes.length }) }}</span>
+            </div>
+            <PublicationChangeRows :notes="notes" />
+            <div v-if="!notes.length && !behind" class="quiet ok">
+              <Icon name="Check" :size="13" :stroke-width="2.6" class="mark-ok" />{{ t('publications.noChanges') }}
+            </div>
+            <div v-else-if="!notes.length" class="quiet">
+              <Icon name="TriangleAlert" :size="13" :stroke-width="2.2" class="mark-warn" />{{ t('publications.changesPending') }}
+            </div>
           </section>
 
-          <section class="pane-versions">
-            <div class="changes-head"><span class="changes-title" :title="t('publications.versionsHint')">{{ t('publications.versions') }}</span></div>
-            <Spinner v-if="details.loading.value" class="text-accent" />
-            <div v-for="version in details.state.value?.versions ?? []" :key="version.revision" class="version-row">
+          <section v-else-if="section === 'versions'" class="pane narrow">
+            <div class="head">
+              <span class="head-title" :title="t('publications.versionsHint')">{{ t('publications.versions') }}</span>
+              <span v-if="versions.length">· {{ versions.length }}</span>
+            </div>
+            <Spinner v-if="details.loading.value && !details.state.value" class="text-accent" />
+            <div v-for="version in versions" :key="version.revision" class="version">
               <span class="version-number">v{{ version.revision }}</span>
-              <span class="version-summary">
-                {{ formatAgo(version.publishedAt) }}
-                <span class="version-note">
-                  ·
-                  <template v-if="version.restoredFrom">{{ t('publications.restoredFrom', { n: version.restoredFrom }) }}</template>
-                  <template v-else>{{ t('publications.versionRequests', { n: version.requests }) }}<template v-if="version.environmentName"> · {{ version.environmentName }}</template></template>
-                </span>
-              </span>
+              <span class="version-text">{{ momentText(version.publishedAt) }}<span class="version-note"> · {{ versionNote(version) }}</span></span>
               <span v-if="version.revision === current.revision" class="version-current">{{ t('publications.onPage') }}</span>
               <button v-else-if="editable" type="button" class="link" :disabled="disabled" @click="restore(version.revision)">
                 {{ t(restoring === version.revision ? 'publications.restoring' : 'publications.restore') }}
               </button>
             </div>
-            <button v-if="!details.state.value && !details.loading.value" type="button" class="link" @click="readDetails">{{ t('publications.retryDetails') }}</button>
+            <button v-if="!details.state.value && !details.loading.value" type="button" class="link retry" @click="readDetails">
+              {{ t('publications.retryDetails') }}
+            </button>
           </section>
 
+          <section v-else-if="section === 'access'" class="pane slim">
+            <div class="head"><span class="head-title">{{ t('publications.whoSees') }}</span></div>
+            <PublicationFields part="visibility" :visibility="publications.visibility" :environment-ids="publications.environmentIds"
+              :environments="publications.environments" :disabled="disabled"
+              @visibility="publications.visibility = $event" @environment="publications.choose" />
+            <PublicationPassword v-if="publications.visibility === 'password'" :key="current.collectionId" v-model="publications.password"
+              class="password-row" save :disabled="disabled"
+              :placeholder="t(current.visibility === 'password' ? 'publications.passwordUnavailable' : 'publications.newPassword')"
+              :save-disabled="!publications.passwordChanged || !passwordFits(publications.password)" @save="update" />
+            <span v-if="publications.password && !passwordOk" class="password-note">{{ t('publications.passwordLength', { min: PASSWORD.min, max: PASSWORD.max }) }}</span>
+            <div class="head spaced"><span class="head-title">{{ t('publications.link') }}</span></div>
+            <PublicationLink :url="current.url ?? ''" :locked="current.visibility === 'password'" @copy="copy" />
+          </section>
+
+          <section v-else class="pane slim">
+            <div class="head"><span class="head-title">{{ t('publications.whatReaderSees') }}</span></div>
+            <PublicationFields part="environment" :visibility="publications.visibility" :environment-ids="publications.environmentIds"
+              :environments="publications.environments" :disabled="disabled"
+              @visibility="publications.visibility = $event" @environment="publications.choose" />
+            <PublicationOptions v-if="publications.options" :options="publications.options" :disabled="disabled" @choose="publications.chooseOption" />
+          </section>
         </div>
       </div>
-    </div>
+    </template>
   </div>
 </template>
 
@@ -315,23 +305,103 @@ async function update() {
 
 .pubs-head {
   @apply flex items-center flex-none;
-  height: 4rem;
+  height: 3.75rem;
   padding: 0 1.5rem;
   gap: 0.875rem;
-  border-bottom: 1px solid var(--border);
   box-sizing: border-box;
 }
 
-.pubs-title {
-  font-size: var(--text-17);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  flex: none;
+.pubs-head.lined {
+  height: 4rem;
+  border-bottom: 1px solid var(--border);
 }
 
-.pubs-count {
-  @apply min-w-0 truncate text-text-tertiary;
-  font-size: var(--text-13);
+.pubs-title {
+  @apply flex-none;
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.pubs-meta {
+  @apply flex-none whitespace-nowrap text-text-tertiary;
+  font-size: var(--text-12);
+}
+
+.pubs-gap {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.pending-link {
+  @apply flex items-center flex-none whitespace-nowrap border-0 bg-transparent p-0 text-text cursor-default;
+  gap: 0.4375rem;
+  font: inherit;
+}
+
+.pending-dot {
+  @apply flex-none rounded-full;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  background: var(--orange);
+}
+
+.open-page {
+  @apply flex-none whitespace-nowrap border-0 bg-transparent text-text cursor-pointer;
+  height: 2rem;
+  padding: 0 0.75rem;
+  border-radius: 0.5rem;
+  box-shadow: inset 0 0 0 1px var(--border);
+  font: inherit;
+}
+
+.open-page:hover {
+  background: var(--bg-hover);
+}
+
+.update {
+  @apply flex items-center flex-none whitespace-nowrap border-0 cursor-pointer;
+  height: 2rem;
+  padding: 0 0.875rem 0 0.6875rem;
+  gap: 0.4375rem;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+}
+
+.update:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.more-button {
+  @apply flex items-center justify-center flex-none border-0 bg-transparent text-text cursor-pointer;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border-radius: 0.5rem;
+}
+
+.more-button:hover,
+.more-button[data-state='open'] {
+  background: var(--bg-hover);
+}
+
+.pubs-tabs {
+  @apply flex flex-none;
+  height: 2.125rem;
+  padding: 0 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.pubs-strip {
+  @apply flex-1 items-end min-w-0;
+  gap: 1.25rem;
+}
+
+.pubs-strip :deep(.reading-tab) {
+  padding: 0 0 0.5625rem;
 }
 
 .pubs-empty {
@@ -340,230 +410,56 @@ async function update() {
 }
 
 .pubs-body {
-  @apply flex-1 min-h-0 flex;
+  @apply flex-1 min-h-0 overflow-auto;
+  padding: 1.25rem 1.5rem 1.5rem;
 }
 
-.pubs-rail {
-  @apply flex flex-col flex-none overflow-auto;
-  width: 16.25rem;
-  padding: 0.5rem;
-  gap: 0.125rem;
-  border-right: 1px solid var(--border);
-}
-
-.rail-row {
-  @apply flex items-center flex-none cursor-default text-left;
-  gap: 0.625rem;
-  padding: 0.5625rem 0.625rem;
-  border: 0;
-  border-radius: 0.5rem;
-  background: transparent;
-  color: var(--text);
-  font-family: inherit;
-  font-size: var(--text-13);
-}
-
-.rail-row:hover {
-  background: var(--bg-hover);
-}
-
-.rail-row.active {
-  background: var(--bg-hover);
-}
-
-.rail-dot {
-  @apply flex-none rounded-full;
-  width: 0.4375rem;
-  height: 0.4375rem;
-  background: var(--green);
-}
-
-.rail-dot.behind {
-  background: var(--orange);
-}
-
-.rail-text {
-  @apply flex flex-col flex-1 min-w-0;
-  gap: 0.125rem;
-}
-
-.rail-name {
-  @apply truncate font-medium;
-}
-
-.rail-meta {
-  @apply truncate text-text-tertiary;
-  font-size: var(--text-12);
-}
-
-.rail-badge {
-  @apply flex items-center justify-center flex-none text-orange;
-  box-sizing: border-box;
-  min-width: 1.125rem;
-  height: 1.125rem;
-  padding: 0 0.3125rem;
-  border-radius: 0.5625rem;
-  background: color-mix(in srgb, var(--orange) 14%, transparent);
-  font-size: var(--text-11);
-  font-weight: 600;
-}
-
-.pubs-pane {
-  @apply flex-1 min-w-0 overflow-auto;
-  padding: 1.5rem 1.75rem 2rem;
-}
-
-.pane-inner {
-  @apply flex flex-col;
-  max-width: 61.25rem;
-  gap: 1.75rem;
-}
-
-.pane-top {
-  @apply flex flex-col;
-  gap: 0.75rem;
-}
-
-.pane-head {
-  @apply flex flex-col;
-  gap: 0.25rem;
-}
-
-.pane-title-row {
-  @apply flex items-center flex-wrap;
-  gap: 0.5rem 0.625rem;
-}
-
-.pane-name {
-  @apply truncate;
-  flex: 1 1 8.75rem;
-  min-width: 7.5rem;
-  font-size: var(--text-20);
-  font-weight: 600;
-  letter-spacing: -0.015em;
-}
-
-.pane-meta {
-  @apply text-text-tertiary;
-}
-
-.link {
-  @apply flex items-center flex-none cursor-pointer border-0 whitespace-nowrap bg-transparent text-accent;
-  gap: 0.3125rem;
-  font-family: inherit;
-  font-size: var(--text-13);
-}
-
-.pane-url {
-  @apply flex;
-  gap: 0.3125rem;
-}
-
-.url-text {
-  @apply flex items-center flex-1 min-w-0;
-  gap: 0.5rem;
-  height: 2.125rem;
-  padding: 0 0.75rem;
-  border-radius: 0.5rem;
-  background: var(--bg-inset);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
-  font-family: var(--mono);
-  font-size: var(--text-13);
-}
-
-.url-address {
-  @apply flex-1 min-w-0 truncate;
-}
-
-.url-lock {
-  @apply flex items-center flex-none text-text-tertiary;
-}
-
-.copy-btn {
-  @apply flex items-center justify-center flex-none border-0 bg-transparent text-text-secondary cursor-pointer;
-  width: 1.625rem;
-  height: 1.625rem;
-  margin-right: -0.3125rem;
-  padding: 0;
-  border-radius: 0.3125rem;
-}
-
-.copy-btn:hover {
-  background: var(--bg-hover);
-}
-
-.pane-changes {
+.pane {
   @apply flex flex-col min-w-0;
 }
 
-.changes-head {
-  @apply flex items-center;
-  height: 1.875rem;
-  gap: 0.625rem;
+.pane.narrow {
+  max-width: 47.5rem;
 }
 
-.changes-title {
-  @apply text-text-tertiary;
+.pane.slim {
+  max-width: 32.5rem;
+}
+
+.pane :deep(.publication-field) {
+  height: 2.25rem;
+}
+
+.head {
+  @apply flex items-baseline text-text-tertiary;
+  height: 1.75rem;
+  gap: 0.375rem;
   font-size: var(--text-12);
+}
+
+.head.spaced {
+  height: auto;
+  padding-top: 0.875rem;
+  line-height: 1.75rem;
+}
+
+.head-title {
+  @apply text-text-secondary;
   font-weight: 600;
 }
 
-.update {
-  @apply flex items-center flex-none cursor-pointer border-0;
-  height: 1.875rem;
-  padding: 0 0.875rem 0 0.6875rem;
-  gap: 0.4375rem;
-  border-radius: 0.5rem;
-  background: var(--accent);
-  color: var(--accent-text);
-  font: inherit;
-  font-weight: 600;
-  white-space: nowrap;
+.head-warn {
+  @apply text-orange;
 }
 
-.update:hover {
-  filter: brightness(1.06);
-}
-
-.changes-none {
-  @apply flex items-center text-text-secondary;
+.quiet {
+  @apply flex items-center text-text-tertiary;
   height: 2.125rem;
   gap: 0.5rem;
-  border-top: 1px solid var(--line2);
-  font-size: var(--text-13);
 }
 
-.changes-none.loose {
-  @apply text-text-tertiary;
-  font-size: var(--text-13);
-}
-
-.chg-row {
-  @apply flex items-center;
-  min-height: 2.125rem;
-  gap: 0.625rem;
-  border-top: 1px solid var(--line2);
-  font-size: var(--text-13);
-}
-
-.chg-method {
-  @apply flex-none;
-  width: 3rem;
-  font-family: var(--mono);
-  font-size: var(--text-11);
-  font-weight: 700;
-}
-
-.chg-name {
-  @apply min-w-0 truncate;
-  flex: 1 1 5rem;
-}
-
-.chg-what {
-  @apply min-w-0 truncate text-text-tertiary;
-  flex: 0 1 auto;
-  font-size: var(--text-13);
-  overflow-wrap: anywhere;
+.quiet.ok {
+  @apply text-text-secondary;
 }
 
 .mark-ok {
@@ -574,19 +470,53 @@ async function update() {
   @apply flex-none text-orange;
 }
 
-.pane-settings {
-  @apply min-w-0;
+.version {
+  @apply flex items-baseline;
+  height: 2.125rem;
+  line-height: 2.125rem;
+  margin: 0 -0.625rem;
+  padding: 0 0.625rem;
+  gap: 0.75rem;
+  border-radius: 0.5rem;
+}
+
+.version:hover {
+  background: var(--bg-hover);
+}
+
+.version-number {
+  @apply flex-none text-text-secondary;
+  width: 1.625rem;
+  font-family: var(--mono);
+  font-size: var(--text-12);
+  font-weight: 600;
+}
+
+.version-text {
+  @apply flex-1 min-w-0 truncate;
+}
+
+.version-note {
+  @apply text-text-tertiary;
+}
+
+.version-current {
+  @apply flex-none text-text-tertiary;
   font-size: var(--text-13);
 }
 
-.pane-settings :deep(.publication-field) {
-  height: 2.5rem;
-  border-top: 1px solid var(--line2);
+.link {
+  @apply flex-none border-0 bg-transparent p-0 cursor-pointer whitespace-nowrap text-accent;
+  font: inherit;
+  font-size: var(--text-13);
+}
+
+.link.retry {
+  align-self: flex-start;
+  margin-top: 0.5rem;
 }
 
 .password-row {
-  @apply flex;
-  gap: 0.3125rem;
   padding: 0 0 0.5rem;
 }
 
@@ -596,56 +526,6 @@ async function update() {
 
 button:disabled {
   @apply cursor-default opacity-45;
-}
-
-.version-row {
-  @apply flex items-center;
-  min-height: 2.375rem;
-  gap: 0.75rem;
-  border-top: 1px solid var(--line2);
-  font-size: var(--text-13);
-}
-
-.version-number {
-  @apply flex-none font-semibold text-text-secondary;
-  width: 1.625rem;
-  font-family: var(--mono);
-  font-size: var(--text-12);
-}
-
-.version-summary {
-  @apply flex-1 min-w-0 truncate;
-}
-
-.version-note {
-  @apply text-text-tertiary;
-}
-
-.version-current {
-  @apply text-text-tertiary text-13;
-}
-
-.pane-actions {
-  @apply flex flex-none;
-  gap: 0.5rem;
-}
-
-.more-button {
-  @apply flex items-center justify-center flex-none border-0 text-text cursor-pointer;
-  width: 1.875rem;
-  height: 1.875rem;
-  padding: 0;
-  border-radius: 0.5rem;
-  background: var(--chip);
-}
-
-.more-button:hover {
-  background: var(--bg-hover);
-}
-
-.changes-count {
-  @apply text-orange text-12;
-  margin-left: 0.5rem;
 }
 
 :global(.menu.publication-actions-menu) {

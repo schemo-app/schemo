@@ -117,6 +117,8 @@ type fakePublicationServer struct {
 	pages            []domain.Publication
 	err              error
 	restoredDocument []byte
+	details          domain.PublicationDetails
+	periods          []domain.ActivityPeriod
 
 	sent   []domain.PublicationDraft
 	taken  []string
@@ -124,8 +126,9 @@ type fakePublicationServer struct {
 	listed []string
 }
 
-func (s *fakePublicationServer) Details(context.Context, domain.Caller, string) (domain.PublicationDetails, error) {
-	return domain.PublicationDetails{}, s.err
+func (s *fakePublicationServer) Details(_ context.Context, _ domain.Caller, _ string, period domain.ActivityPeriod) (domain.PublicationDetails, error) {
+	s.periods = append(s.periods, period)
+	return s.details, s.err
 }
 
 func (s *fakePublicationServer) Restore(context.Context, domain.Caller, string, int) (domain.Publication, []byte, error) {
@@ -975,6 +978,87 @@ func TestPublicationOptionsFilterTheDocumentAndPersistAfterRefresh(t *testing.T)
 				t.Errorf("hidden endpoint content survived: %+v", endpoint)
 			}
 		}
+	}
+}
+
+// A page that shows scripts carries them in run order without blank or switched-off halves; a page
+// that does not show them carries none and keeps its bytes.
+func TestPublishedScriptsFollowTheChainTheyRunIn(t *testing.T) {
+	store := newStore(t)
+	publications := newPublications(store, &fakePublicationServer{}, publicationCaller{})
+	tree := published()
+	tree.Scripts = &domain.Scripts{Pre: "sign(request)", Post: "audit(response)", PostOff: true}
+	tree.Children = []domain.Collection{{ID: "folder-1", Name: "Cart", Scripts: &domain.Scripts{Post: "  "},
+		Items: []domain.CollectionNode{{ID: "node-2", Name: "Add to cart", Method: "POST", URL: "{{baseUrl}}/v1/cart",
+			Scripts: &domain.Scripts{Pre: "stamp()", Post: "check(response)"}}}}}
+	publications.collections = fakeCollections{tree: tree}
+	without, _, err := publications.build(context.Background(), "space-1", "collection-1", []string{"env-1"}, "en", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, _, err := Encode(without)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(plain, []byte("scripts")) || bytes.Contains(plain, []byte("sign(request)")) {
+		t.Fatal("a page that does not show scripts carries them")
+	}
+	options := domain.PublicationOptions{Docs: true, Examples: true, Scripts: true}
+	snapshot, _, err := publications.build(context.Background(), "space-1", "collection-1", []string{"env-1"}, "en", &options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Options.Scripts == nil || !*snapshot.Options.Scripts || !optionsOf(snapshot).Scripts {
+		t.Fatalf("options = %+v", snapshot.Options)
+	}
+	var cart snapshotv1.Endpoint
+	for _, group := range snapshot.Collection.Groups {
+		for _, endpoint := range group.Endpoints {
+			if endpoint.Name == "Add to cart" {
+				cart = endpoint
+			}
+		}
+	}
+	want := []snapshotv1.Script{
+		{Scope: "collection", Name: "Example API", Phase: snapshotv1.Pre, Code: "sign(request)"},
+		{Scope: "request", Name: "Add to cart", Phase: snapshotv1.Pre, Code: "stamp()"},
+		{Scope: "request", Name: "Add to cart", Phase: snapshotv1.Post, Code: "check(response)"},
+	}
+	if !reflect.DeepEqual(cart.Scripts, want) {
+		t.Fatalf("scripts = %+v, want %+v", cart.Scripts, want)
+	}
+}
+
+// The most opened requests are named by the request this device holds, or by the page when only the
+// page still has it; a request known to neither is left out.
+func TestDetailsNameTheMostOpenedRequests(t *testing.T) {
+	store := newStore(t)
+	held := domain.Publication{CollectionID: "collection-1", WorkspaceID: "space-1", ID: "page-1",
+		Status: domain.PublicationActive, Outline: []domain.OutlineItem{{ID: "gone-endpoint", Method: "DELETE", Name: "Old request"}}}
+	store.put(held)
+	previous := int64(40)
+	server := &fakePublicationServer{details: domain.PublicationDetails{Activity: domain.PublicationActivity{
+		Views: 50, PreviousViews: &previous,
+		Top: []domain.OpenedRequest{
+			{EndpointID: PageID("collection-1", "node-1"), Opens: 9},
+			{EndpointID: "unknown", Opens: 5},
+			{EndpointID: "gone-endpoint", Opens: 2},
+		},
+	}}}
+	publications := newPublications(store, server, publicationCaller{})
+	details, err := publications.Details(context.Background(), "collection-1", domain.ActivityWeek)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []domain.OpenedRequest{
+		{EndpointID: PageID("collection-1", "node-1"), RequestID: "node-1", Method: "GET", Name: "List products", Opens: 9},
+		{EndpointID: "gone-endpoint", Method: "DELETE", Name: "Old request", Opens: 2},
+	}
+	if !reflect.DeepEqual(details.Activity.Top, want) || details.Activity.Views != 50 || *details.Activity.PreviousViews != 40 {
+		t.Fatalf("activity = %+v, want top %+v", details.Activity, want)
+	}
+	if !reflect.DeepEqual(server.periods, []domain.ActivityPeriod{domain.ActivityWeek}) {
+		t.Fatalf("periods asked = %v", server.periods)
 	}
 }
 

@@ -4,6 +4,7 @@
 export {
     Accent,
     Action,
+    ActivityPeriod,
     AuthType,
     BodyKind,
     BodySide,
@@ -93,6 +94,7 @@ export type {
     NodeView,
     Onboarding,
     Opened,
+    OpenedRequest,
     Option,
     OutlineItem,
     PageItem,
@@ -106,6 +108,7 @@ export type {
     ProxyProbe,
     ProxySettings,
     Publication,
+    PublicationActivity,
     PublicationDetails,
     PublicationOptions,
     PublicationVersion,

@@ -90,8 +90,12 @@ func (s *Publications) build(
 	}
 	hidden := hiddenNames(vars...)
 
-	walk := &page{collection: collectionID, hidden: hidden, base: baseOf(environment, collectionID)}
-	groups, err := walk.groups(tree, 0)
+	chosen := held.PageOptions()
+	if options != nil {
+		chosen = *options
+	}
+	walk := &page{collection: collectionID, hidden: hidden, base: baseOf(environment, collectionID), scripts: chosen.Scripts}
+	groups, err := walk.groups(tree, 0, nil)
 	if err != nil {
 		return snapshotv1.Snapshot{}, Report{}, err
 	}
@@ -140,10 +144,6 @@ func (s *Publications) build(
 
 	// What has moved at the page since it last went up travels with the document, so the digest covers
 	// it: a page whose changelog grew is a page that moved, and a device can say so while offline.
-	chosen := held.PageOptions()
-	if options != nil {
-		chosen = *options
-	}
 	applyOptions(&snapshot, chosen)
 	if !chosen.Examples {
 		walk.report.Examples = 0
@@ -179,10 +179,20 @@ type page struct {
 	base       string
 	hidden     map[string]domain.HiddenReason
 	report     Report
+	// scripts is whether the page shows the scripts that run around each request.
+	scripts bool
 }
 
-// groups flattens the tree: every level with requests becomes a heading under its own name.
-func (p *page) groups(level domain.Collection, depth int) ([]snapshotv1.Group, error) {
+// scriptLevel is one level a request's scripts come from: the collection, a folder, the request.
+type scriptLevel struct {
+	scope   string
+	name    string
+	scripts *domain.Scripts
+}
+
+// groups flattens the tree: every level with requests becomes a heading under its own name. above is
+// the levels over this one, whose scripts run around its requests too.
+func (p *page) groups(level domain.Collection, depth int, above []scriptLevel) ([]snapshotv1.Group, error) {
 	if depth > maxDepth {
 		return nil, domain.Refuse(domain.CodeFoldersTooDeep, domain.ErrNotAllowed,
 			domain.Args{"max": strconv.Itoa(maxDepth)})
@@ -197,11 +207,14 @@ func (p *page) groups(level domain.Collection, depth int) ([]snapshotv1.Group, e
 	}
 
 	group := snapshotv1.Group{ID: PageID(p.collection, level.ID), Name: shown}
+	scope := "collection"
 	if depth > 0 {
 		group.Description = p.cut(shown, level.Description, maxTextRunes)
+		scope = "folder"
 	}
+	levels := append(slices.Clip(above), scriptLevel{scope: scope, name: shown, scripts: level.Scripts})
 	for _, node := range level.Items {
-		endpoint, err := p.endpoint(node)
+		endpoint, err := p.endpoint(node, levels)
 		if err != nil {
 			return nil, err
 		}
@@ -213,7 +226,7 @@ func (p *page) groups(level domain.Collection, depth int) ([]snapshotv1.Group, e
 		out = append(out, group)
 	}
 	for _, child := range level.Children {
-		nested, err := p.groups(child, depth+1)
+		nested, err := p.groups(child, depth+1, levels)
 		if err != nil {
 			return nil, err
 		}
@@ -223,8 +236,8 @@ func (p *page) groups(level domain.Collection, depth int) ([]snapshotv1.Group, e
 }
 
 // endpoint is one request as a page shows it. Everything a page draws is written here and nothing
-// else: no header, no authorization, no script, no environment binding.
-func (p *page) endpoint(node domain.CollectionNode) (snapshotv1.Endpoint, error) {
+// else: no header, no authorization, no environment binding, and scripts only on a page that asks.
+func (p *page) endpoint(node domain.CollectionNode, above []scriptLevel) (snapshotv1.Endpoint, error) {
 	name := strings.TrimSpace(node.Name)
 	if name == "" {
 		name = domain.UntitledRequest
@@ -271,7 +284,27 @@ func (p *page) endpoint(node domain.CollectionNode) (snapshotv1.Endpoint, error)
 		Responses:   responses,
 	}
 	p.writeEndpointProtocol(&endpoint, node)
+	if p.scripts {
+		endpoint.Scripts = p.scriptsOf(append(slices.Clip(above), scriptLevel{scope: "request", name: shown, scripts: node.Scripts}))
+	}
 	return endpoint, nil
+}
+
+// scriptsOf is what runs around a request, in run order: each level's code before it from the
+// outermost in, then after the answer the same way; blank or switched-off halves are left out.
+func (p *page) scriptsOf(levels []scriptLevel) []snapshotv1.Script {
+	var out []snapshotv1.Script
+	for _, phase := range []domain.ScriptScope{domain.ScriptPre, domain.ScriptPost} {
+		for _, level := range levels {
+			code := level.scripts.Source(phase)
+			if code == "" {
+				continue
+			}
+			out = append(out, snapshotv1.Script{Scope: level.scope, Name: level.name,
+				Phase: snapshotv1.Phase(phase), Code: p.cut(level.name, code, maxTextRunes)})
+		}
+	}
+	return out
 }
 
 // parameters are the rows a request is written in terms of. A row named like a credential keeps its

@@ -499,7 +499,7 @@ test('opening publications waits for its editor and details and keeps content vi
   ports.workspaces = {activeId: 'workspace', canWrite: true}
   ports.tabs = {}
   ports.publications = reactive({
-    pages: [], selectedCollection: '', collection: '', loading: false, reading: false,
+    pages: [], selectedCollection: '', collection: '', loading: false, reading: false, section: 'access',
     visibility: 'unlisted', password: '', environments: [], changes: [], options: null,
     async load() { await listing.promise; this.pages = [page] },
     async refresh() {}, async markAll() {}, markOf() { return null }, closeShare() {},
@@ -517,7 +517,7 @@ test('opening publications waits for its editor and details and keeps content vi
   assert.equal(withClass(root, 'empty-card'), undefined)
   listing.resolve()
   await settle()
-  const pane = withClass(root, 'pane-inner')
+  const pane = withClass(root, 'pubs-content')
   assert.equal(pane.style.display, 'none')
   details.resolve({views: 17, imports: 3, versions: []})
   await settle()
@@ -530,7 +530,7 @@ test('opening publications waits for its editor and details and keeps content vi
   ports.services.Publications.Details = () => newer.promise
   ports.publications.pages = [{...page, revision: 2}]
   await settle()
-  assert.equal(withClass(root, 'pane-inner'), pane)
+  assert.equal(withClass(root, 'pubs-content'), pane)
   assert.notEqual(pane.style.display, 'none')
   assert.equal(edits, 1)
   newer.resolve({views: 19, imports: 4, versions: []})

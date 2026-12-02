@@ -124,7 +124,7 @@ type Environments interface {
 
 // PublicationServer is the publication API of the account.
 type PublicationServer interface {
-	Details(ctx context.Context, caller domain.Caller, publicationID string) (domain.PublicationDetails, error)
+	Details(ctx context.Context, caller domain.Caller, publicationID string, period domain.ActivityPeriod) (domain.PublicationDetails, error)
 	Restore(ctx context.Context, caller domain.Caller, publicationID string, revision int) (domain.Publication, []byte, error)
 	Publish(
 		ctx context.Context,
@@ -355,7 +355,8 @@ func (s *Publications) Replay(ctx context.Context) error {
 	return nil
 }
 
-func (s *Publications) Details(ctx context.Context, collectionID string) (domain.PublicationDetails, error) {
+// Details is a page's versions and what its readers did over a period: a week, a month or a year.
+func (s *Publications) Details(ctx context.Context, collectionID string, period domain.ActivityPeriod) (domain.PublicationDetails, error) {
 	page, known, err := s.store.Publication(ctx, collectionID)
 	if err != nil {
 		return domain.PublicationDetails{}, err
@@ -367,7 +368,59 @@ func (s *Publications) Details(ctx context.Context, collectionID string) (domain
 	if err != nil {
 		return domain.PublicationDetails{}, err
 	}
-	return s.server.Details(ctx, caller, page.ID)
+	details, err := s.server.Details(ctx, caller, page.ID, period)
+	if err != nil {
+		return domain.PublicationDetails{}, err
+	}
+	if len(details.Activity.Top) > 0 {
+		tree, err := s.collections.FullOf(ctx, page.WorkspaceID, collectionID)
+		if err != nil {
+			return domain.PublicationDetails{}, err
+		}
+		details.Activity.Top = namedTop(details.Activity.Top, collectionID, tree, page.Outline)
+	}
+	return details, nil
+}
+
+// mostOpened is how many of the most opened requests the page lists.
+const mostOpened = 5
+
+// namedTop names the requests readers opened: by the request as it is now when this device holds it,
+// else as the page last showed it. A request known to neither is left out.
+func namedTop(top []domain.OpenedRequest, collectionID string, tree domain.Collection, outline []domain.OutlineItem) []domain.OpenedRequest {
+	nodes := map[string]domain.CollectionNode{}
+	var walk func(level domain.Collection)
+	walk = func(level domain.Collection) {
+		for _, node := range level.Items {
+			nodes[PageID(collectionID, node.ID)] = node
+		}
+		for _, child := range level.Children {
+			walk(child)
+		}
+	}
+	walk(tree)
+	shown := map[string]domain.OutlineItem{}
+	for _, item := range outline {
+		shown[item.ID] = item
+	}
+	named := make([]domain.OpenedRequest, 0, mostOpened)
+	for _, one := range top {
+		if node, here := nodes[one.EndpointID]; here {
+			one.RequestID, one.Name = node.ID, strings.TrimSpace(node.Name)
+			if one.Name == "" {
+				one.Name = domain.UntitledRequest
+			}
+			one.Method, _ = methodOf(node.Protocol.HTTPMethod(node.Method))
+		} else if item, was := shown[one.EndpointID]; was && item.Method != "" {
+			one.Method, one.Name = item.Method, item.Name
+		} else {
+			continue
+		}
+		if named = append(named, one); len(named) == mostOpened {
+			break
+		}
+	}
+	return named
 }
 
 func (s *Publications) Restore(ctx context.Context, workspace, collectionID string, revision int) (domain.Publication, error) {
@@ -413,6 +466,10 @@ func (s *Publications) Restore(ctx context.Context, workspace, collectionID stri
 
 func applyOptions(snapshot *snapshotv1.Snapshot, options domain.PublicationOptions) {
 	snapshot.Options = snapshotv1.Options{Docs: options.Docs, Examples: options.Examples}
+	// Written only when on, so that a page without scripts keeps the bytes it had before they existed.
+	if options.Scripts {
+		snapshot.Options.Scripts = &options.Scripts
+	}
 	if !options.Docs {
 		snapshot.Collection.Description = ""
 		snapshot.Prose = snapshotv1.Prose{}
@@ -436,6 +493,9 @@ func applyOptions(snapshot *snapshotv1.Snapshot, options domain.PublicationOptio
 			}
 			if !options.Examples {
 				endpoint.Responses = nil
+			}
+			if !options.Scripts {
+				endpoint.Scripts = nil
 			}
 		}
 	}
@@ -580,15 +640,16 @@ func (c *Client) Publish(
 	return publicationOf(answer.GetPublication()), nil
 }
 
-func (c *Client) Details(ctx context.Context, caller domain.Caller, id string) (domain.PublicationDetails, error) {
+func (c *Client) Details(ctx context.Context, caller domain.Caller, id string, period domain.ActivityPeriod) (domain.PublicationDetails, error) {
 	answer, err := callServer(c, ctx, caller, func(ctx context.Context, conn *grpc.ClientConn) (*publicationv1.GetPublicationDetailsResponse, error) {
 		return publicationv1.NewPublicationServiceClient(conn).GetPublicationDetails(ctx,
-			publicationv1.GetPublicationDetailsRequest_builder{PublicationId: id}.Build())
+			publicationv1.GetPublicationDetailsRequest_builder{PublicationId: id, Period: activityPeriod(period)}.Build())
 	})
 	if err != nil {
 		return domain.PublicationDetails{}, err
 	}
-	details := domain.PublicationDetails{Views: answer.GetViews(), Imports: answer.GetImports()}
+	details := domain.PublicationDetails{Views: answer.GetViews(), Imports: answer.GetImports(),
+		Activity: activityOf(answer.GetActivity())}
 	for _, version := range answer.GetVersions() {
 		details.Versions = append(details.Versions, domain.PublicationVersion{
 			Revision:        int(version.GetRevision()),
@@ -599,6 +660,31 @@ func (c *Client) Details(ctx context.Context, caller domain.Caller, id string) (
 		})
 	}
 	return details, nil
+}
+
+func activityPeriod(period domain.ActivityPeriod) publicationv1.ActivityPeriod {
+	switch period {
+	case domain.ActivityWeek:
+		return publicationv1.ActivityPeriod_ACTIVITY_PERIOD_WEEK
+	case domain.ActivityYear:
+		return publicationv1.ActivityPeriod_ACTIVITY_PERIOD_YEAR
+	default:
+		return publicationv1.ActivityPeriod_ACTIVITY_PERIOD_MONTH
+	}
+}
+
+// activityOf reads the server's answer; a server too old to send one answers as a page nobody read.
+func activityOf(held *publicationv1.PublicationActivity) domain.PublicationActivity {
+	activity := domain.PublicationActivity{Series: held.GetSeries(), Views: held.GetViews(),
+		Imports: held.GetImports(), Opens: held.GetOpens(), Tries: held.GetTries(), Readers: held.GetReaders()}
+	if held.HasPreviousViews() {
+		previous := held.GetPreviousViews()
+		activity.PreviousViews = &previous
+	}
+	for _, one := range held.GetTop() {
+		activity.Top = append(activity.Top, domain.OpenedRequest{EndpointID: one.GetEndpointId(), Opens: one.GetOpens()})
+	}
+	return activity
 }
 
 func (c *Client) Restore(ctx context.Context, caller domain.Caller, id string, revision int) (domain.Publication, []byte, error) {

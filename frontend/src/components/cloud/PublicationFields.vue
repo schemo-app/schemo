@@ -9,12 +9,14 @@ import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
 import { DropdownMenuRoot as DropdownMenu, DropdownMenuTrigger, DropdownMenuCheckboxItem } from 'reka-ui'
 
-const { visibility, environmentIds, environments, disabled = false, accessOnly = false } = defineProps<{
+// accessOnly is the popover's one row with its icon; part draws one of the two rows as a page does.
+const { visibility, environmentIds, environments, disabled = false, accessOnly = false, part } = defineProps<{
   visibility: Visibility
   environmentIds: string[] | null
   environments: Choice[]
   disabled?: boolean
   accessOnly?: boolean
+  part?: 'visibility' | 'environment'
 }>()
 const emit = defineEmits<{
   visibility: [value: Visibility]
@@ -37,7 +39,7 @@ function toggleEnvironment(id: string) {
 </script>
 
 <template>
-  <div class="publication-field" :class="{ quick: accessOnly }">
+  <div v-if="part !== 'environment'" class="publication-field" :class="{ quick: accessOnly }">
     <span v-if="accessOnly" class="quick-icon"><Icon name="Globe" :size="15" /></span>
     <span class="field-label">{{ t('publications.visibility') }}</span>
     <DropdownMenu>
@@ -65,7 +67,7 @@ function toggleEnvironment(id: string) {
       </DropdownMenuContent>
     </DropdownMenu>
   </div>
-  <div v-if="!accessOnly" class="publication-field">
+  <div v-if="!accessOnly && part !== 'visibility'" class="publication-field">
     <span class="field-label">{{ t('publications.environment') }}</span>
     <DropdownMenu>
       <DropdownMenuTrigger as-child>

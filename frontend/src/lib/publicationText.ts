@@ -1,6 +1,6 @@
 import type { Collection, PageItem } from '../../bindings/schemo/internal/domain'
 import type { Problem } from '../../bindings/schemo/internal/cloud'
-import { t, te, currentLocale, type MessageKey } from '../i18n'
+import { daysAgo, formatClock, formatDate, t, te, currentLocale, type MessageKey } from '../i18n'
 import { findCollection } from './collectionTree'
 import { PASSWORD } from './layout'
 import type { Visibility } from '../stores/publications'
@@ -53,6 +53,16 @@ export function pageName(tree: Collection[], collectionId: string, slug?: string
 /** Whether the text a server answered with is one of the accesses this window draws. */
 export function isVisibility(held: string | undefined): held is Visibility {
   return held === 'unlisted' || held === 'public' || held === 'password'
+}
+
+/** When something happened to a page: today or yesterday with the time, an earlier day by its date. */
+export function momentText(ms: number): string {
+  if (!ms) return ''
+  const days = daysAgo(ms)
+  if (days === 0) return t('time.todayAt', { time: formatClock(ms) })
+  if (days === 1) return t('time.yesterdayAt', { time: formatClock(ms) })
+  const year = new Date(ms).getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
+  return formatDate(ms, { day: 'numeric', month: 'long', year })
 }
 
 /** Whether a password is one a page may stand behind: the same two numbers Go holds it to. */

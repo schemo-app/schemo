@@ -186,6 +186,7 @@ func optionsOf(snapshot snapshotv1.Snapshot) domain.PublicationOptions {
 	return domain.PublicationOptions{
 		Docs:     snapshot.Options.Docs,
 		Examples: snapshot.Options.Examples,
+		Scripts:  snapshot.Options.Scripts != nil && *snapshot.Options.Scripts,
 	}
 }
 

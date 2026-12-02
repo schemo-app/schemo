@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
-import type { Publication, PublicationOptions } from '../../bindings/schemo/internal/domain'
+import { ActivityPeriod, type Publication, type PublicationOptions } from '../../bindings/schemo/internal/domain'
 import {
   Publications,
   type Change,
@@ -18,6 +18,9 @@ import { useWorkspaceSnapshot } from '../composables/useWorkspaceSnapshot'
 
 /** The three accesses a page may have. The text the window shows for them is the catalogue's. */
 export type Visibility = 'unlisted' | 'public' | 'password'
+
+/** The tabs of the publications page. */
+export type PublicationSection = 'summary' | 'changes' | 'versions' | 'access' | 'look'
 
 /** Where a page is: the server issues the address, and the only host this window names is it. */
 export function hostOf(url: string): string {
@@ -51,6 +54,9 @@ export const usePublicationsStore = defineStore('publications', () => {
   // The page a person has asked to take down, asked about before it is.
   const asking = ref('')
   const selectedCollection = ref('')
+  // What the publications page shows, kept while its tab is away.
+  const section = ref<PublicationSection>('summary')
+  const period = ref<ActivityPeriod>(ActivityPeriod.ActivityMonth)
 
   // The popover: one at a time, on the collection it was opened from, holding what Preview said.
   const open = ref(false)
@@ -309,6 +315,7 @@ export const usePublicationsStore = defineStore('publications', () => {
     marking.clear()
     asking.value = ''
     selectedCollection.value = ''
+    section.value = 'summary'
     closeShare()
   }
 
@@ -322,6 +329,8 @@ export const usePublicationsStore = defineStore('publications', () => {
     hasChanges,
     asking,
     selectedCollection,
+    section,
+    period,
     open,
     collection,
     environmentIds,

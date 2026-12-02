@@ -33,7 +33,9 @@ const load = await vite({
   '/src/composables/usePlan.ts': 'export const usePlan = () => ({includes: () => true})',
   '/src/composables/useToast.ts': 'export const useToast = () => ({show() {}})',
   '/src/i18n/index.ts': `export const t = (key, args) => key + (args?.url ? ':' + args.url : '');
-    export const te = () => true; export const currentLocale = () => 'en'; export const formatAgo = () => 'today';`,
+    export const te = () => true; export const currentLocale = () => 'en'; export const formatAgo = () => 'today';
+    export const formatNumber = value => String(value); export const formatDate = () => 'a day';
+    export const formatClock = () => '18:40'; export const daysAgo = () => 3;`,
   '/ui/Icon.vue': '<script>export default {render() {return null}}</script>',
 }, {
   vue: true,
@@ -53,7 +55,7 @@ function setup(page = null, changes = []) {
     report: {hidden: [], problems: []}, visibility: page?.visibility ?? 'unlisted',
     password: '', busy: false, reading: false, behind: changes.length > 0, changes,
     edit() {}, closeShare() {}, mark() {},
-    selectedCollection: '',
+    selectedCollection: '', section: 'summary', period: 'month',
   })
 }
 const live = {url: 'https://share.example.com/page', visibility: 'unlisted', canManage: true, revision: 2, status: 'active'}
@@ -104,31 +106,50 @@ test('the draft has one access and environment form and the initial publish acti
   assert.doesNotMatch(html, /publications.showOnPage/)
 })
 
-test('the publications page shows changes, settings and versions in one column with two display options', async () => {
+// The page as each of its tabs draws it.
+async function renderPage(section) {
+  globalThis.publicationUi.section = section
+  return renderToString(createSSRApp(PublicationsPage))
+}
+
+test('the publications page reads one page at a time through its tabs', async () => {
   const page = {...live, collectionId: 'collection', status: 'active'}
-  setup(page)
+  setup(page, [{sign: '+', method: 'GET', name: 'New request'}])
   globalThis.publicationUi.pages = [page]
+  globalThis.collectionUi.tree = [{id: 'collection', name: 'Catalog'}]
   globalThis.publicationDetails = {views: 17, imports: 3, versions: [
     {revision: 2, publishedAt: 2, requests: 4, environmentName: 'Production', restoredFrom: 0},
     {revision: 1, publishedAt: 1, requests: 3, environmentName: 'Stage', restoredFrom: 0},
-  ]}
-  const html = await renderToString(createSSRApp(PublicationsPage))
-  assert.match(html, /publications.statistics/)
-  assert.match(html, /publications.settings/)
-  assert.match(html, /publications.versions/)
-  assert.match(html, /publications.onPage/)
-  assert.match(html, /publications.restore/)
-  assert.match(html, /Production|Stage/)
-  assert.equal((html.match(/class="publication-field"/g) ?? []).length, 2)
-  assert.equal((html.match(/class="(?:selected )?option-chip"/g) ?? []).length, 2)
-  assert.doesNotMatch(html, /publications.showTryIt|publications.showScripts/)
-  assert.doesNotMatch(html, /pane-columns/)
-  assert.ok(html.indexOf('class="pane-changes"') < html.indexOf('class="pane-settings"'))
-  assert.ok(html.indexOf('class="pane-settings"') < html.indexOf('class="pane-versions"'))
-  assert.match(html, /class="version-summary"/)
-  assert.match(html, /publications.actions/)
-  assert.match(html, /publications.copyLink/)
-  assert.doesNotMatch(html, /class="pane-foot"/)
+  ], activity: {series: [1, 2, 3], views: 6, imports: 1, opens: 4, tries: 2, readers: 3, previousViews: 3,
+    top: [{requestId: 'node', method: 'GET', name: 'List products', opens: 4}]}}
+
+  const summary = await renderPage('summary')
+  for (const key of ['sectionSummary', 'changes', 'versions', 'sectionAccess', 'sectionLook', 'viewsTitle',
+    'mostOpened', 'waiting', 'events', 'firstPublication', 'publishedVersion', 'factTries', 'factReaders']) {
+    assert.match(summary, new RegExp(`publications.${key}`))
+  }
+  assert.equal((summary.match(/class="(?:current )?bar(?: current)?"/g) ?? []).length, 30)
+  assert.match(summary, /List products/)
+  assert.match(summary, /New request/)
+  assert.match(summary, /class="(?:up delta|delta up)"/)
+  assert.match(summary, /class="update"/)
+  assert.doesNotMatch(summary, /class="publication-field"/)
+
+  const versions = await renderPage('versions')
+  assert.match(versions, /publications.onPage/)
+  assert.match(versions, /publications.restore/)
+  assert.match(versions, /Production|Stage/)
+
+  const access = await renderPage('access')
+  assert.equal((access.match(/class="publication-field"/g) ?? []).length, 1)
+  assert.match(access, /publications.whoSees/)
+  assert.match(access, /publications.copyLink/)
+
+  const look = await renderPage('look')
+  assert.equal((look.match(/class="publication-field"/g) ?? []).length, 1)
+  assert.match(look, /publications.environment/)
+  assert.equal((look.match(/class="(?:selected )?option-chip"/g) ?? []).length, 3)
+  assert.match(look, /publications.showScripts/)
 })
 
 test('publication settings open on the collection selected by the share popover', async () => {
@@ -144,11 +165,12 @@ test('publication settings open on the collection selected by the share popover'
 
 test('a reader sees publication settings and history without write actions', async () => {
   const page = {...live, collectionId: 'collection', status: 'active', canManage: false}
-  setup(page)
+  setup(page, [{sign: '~', method: 'GET', name: 'Changed'}])
   globalThis.publicationUi.pages = [page]
-  const html = await renderToString(createSSRApp(PublicationsPage))
-  assert.match(html, /class="field-value" disabled/)
-  assert.doesNotMatch(html, /publications.restore|publications.unpublish|class="update"/)
+  assert.match(await renderPage('access'), /class="field-value" disabled/)
+  for (const section of ['summary', 'versions', 'access', 'look']) {
+    assert.doesNotMatch(await renderPage(section), /publications.restore|publications.unpublish|class="update"/)
+  }
 })
 
 test('a locally queued takedown cannot offer version restoration', async () => {
@@ -157,7 +179,7 @@ test('a locally queued takedown cannot offer version restoration', async () => {
   globalThis.publicationUi.pages = [page]
   const html = await renderToString(createSSRApp(PublicationsPage))
   assert.match(html, /publications.emptyTitle/)
-  assert.doesNotMatch(html, /publications.restore|publications.settings/)
+  assert.doesNotMatch(html, /publications.restore|publications.sectionSummary/)
 })
 
 test('a live popover offers quick access and links to settings without duplicating the settings page', async () => {
@@ -184,19 +206,20 @@ test('an existing password page can update without retyping its password and off
   assert.match(html, /publications.showPassword/)
 })
 
-test('saved passwords are masked and offer copy controls in both publication editors', async () => {
+test('saved passwords are masked in both publication editors and the popover offers copying', async () => {
   const page = {...live, collectionId: 'collection', visibility: 'password'}
   setup(page)
   globalThis.publicationUi.pages = [page]
   globalThis.publicationUi.password = 'locally-saved-password'
   globalThis.publicationUi.passwordChanged = false
-  for (const html of [await render(), await renderToString(createSSRApp(PublicationsPage))]) {
+  const popover = await render()
+  for (const html of [popover, await renderPage('access')]) {
     const field = html.match(/<input[^>]*value="locally-saved-password"[^>]*>/)?.[0]
     assert.ok(field)
     assert.match(field, /type="password"/)
-    assert.match(html, /publications.copyPassword/)
     assert.match(html, /class="save-password" disabled/)
   }
+  assert.match(popover, /publications.copyPassword/)
 })
 
 test('a closed share popover cannot render the reset initial publication form', async () => {

@@ -43,6 +43,20 @@ export enum Action {
 };
 
 /**
+ * ActivityPeriod is how far back a page's activity is read, ending today.
+ */
+export enum ActivityPeriod {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ActivityWeek = "week",
+    ActivityMonth = "month",
+    ActivityYear = "year",
+};
+
+/**
  * Appearance is how the window is drawn. None of it reaches the wire: it is the window's clothes.
  */
 export interface Appearance {
@@ -964,6 +978,17 @@ export interface Opened {
     "kind": DocKind;
 }
 
+/**
+ * OpenedRequest is a request of a page with how often readers opened it. RequestID is the request in
+ * this workspace, empty when the device no longer holds it; EndpointID is its id on the page.
+ */
+export interface OpenedRequest {
+    "requestId": string;
+    "method": string;
+    "name": string;
+    "opens": number;
+}
+
 export interface Option {
     "value": string;
     "label": string;
@@ -1201,15 +1226,35 @@ export interface Publication {
     "changes"?: PageRelease[] | null;
 }
 
+/**
+ * PublicationActivity is what readers did over a period: views per day (per month for a year), oldest
+ * first; PreviousViews is nil without a whole period before. Readers count once a day each.
+ */
+export interface PublicationActivity {
+    "series": number[] | null;
+    "views": number;
+    "imports": number;
+    "opens": number;
+    "tries": number;
+    "readers": number;
+    "previousViews": number | null;
+    "top": OpenedRequest[] | null;
+}
+
 export interface PublicationDetails {
+    /**
+     * Views and imports over the last thirty days, whatever period the activity covers.
+     */
     "views": number;
     "imports": number;
     "versions": PublicationVersion[] | null;
+    "activity": PublicationActivity;
 }
 
 export interface PublicationOptions {
     "docs": boolean;
     "examples": boolean;
+    "scripts": boolean;
 }
 
 export interface PublicationVersion {

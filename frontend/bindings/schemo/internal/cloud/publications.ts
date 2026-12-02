@@ -27,8 +27,11 @@ export function Changes(workspace: string, collectionID: string): $CancellablePr
     return $Call.ByID(3958359540, workspace, collectionID);
 }
 
-export function Details(collectionID: string): $CancellablePromise<domain$0.PublicationDetails> {
-    return $Call.ByID(3395820395, collectionID);
+/**
+ * Details is a page's versions and what its readers did over a period: a week, a month or a year.
+ */
+export function Details(collectionID: string, period: domain$0.ActivityPeriod): $CancellablePromise<domain$0.PublicationDetails> {
+    return $Call.ByID(3395820395, collectionID, period);
 }
 
 /**

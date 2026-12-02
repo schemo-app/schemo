@@ -149,6 +149,17 @@ func (s *Scripts) Off(scope ScriptScope) bool {
 	return s.PostOff
 }
 
+// Source is the code a level runs for a scope: blank or switched-off code is none.
+func (s *Scripts) Source(scope ScriptScope) string {
+	if s == nil || s.Off(scope) {
+		return ""
+	}
+	if scope == ScriptPost {
+		return strings.TrimSpace(s.Post)
+	}
+	return strings.TrimSpace(s.Pre)
+}
+
 // Empty is the difference between a level that has nothing to say and one that says nothing.
 func (s *Scripts) Empty() bool {
 	if s == nil {
