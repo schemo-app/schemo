@@ -79,13 +79,13 @@ const events = computed(() => eventsOf(props.details?.versions, props.details?.i
 
 .summary {
   @apply flex flex-col;
-  max-width: 65rem;
   gap: 1.25rem;
 }
 
+/* Two columns at most, however wide the window: four blocks in one row would squeeze the chart. */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(340px, calc(50% - 1.25rem))), 1fr));
   gap: 1.5rem 2.5rem;
   align-items: start;
 }

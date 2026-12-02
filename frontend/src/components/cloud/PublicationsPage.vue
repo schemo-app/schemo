@@ -235,7 +235,7 @@ async function update() {
             :details="details.state.value" :period="publications.period" :notes="notes" :behind="behind"
             @period="pickPeriod" @copy="copy" @changes="section = 'changes'" @open="openRequest" />
 
-          <section v-else-if="section === 'changes'" class="pane narrow">
+          <section v-else-if="section === 'changes'" class="pane">
             <div class="head">
               <span class="head-title">{{ t('publications.changes') }}</span>
               <span v-if="notes.length" class="head-warn">· {{ t('publications.notOnPage', { n: notes.length }) }}</span>
@@ -249,7 +249,7 @@ async function update() {
             </div>
           </section>
 
-          <section v-else-if="section === 'versions'" class="pane narrow">
+          <section v-else-if="section === 'versions'" class="pane">
             <div class="head">
               <span class="head-title" :title="t('publications.versionsHint')">{{ t('publications.versions') }}</span>
               <span v-if="versions.length">· {{ versions.length }}</span>
@@ -416,10 +416,6 @@ async function update() {
 
 .pane {
   @apply flex flex-col min-w-0;
-}
-
-.pane.narrow {
-  max-width: 47.5rem;
 }
 
 .pane.slim {
