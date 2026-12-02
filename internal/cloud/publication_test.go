@@ -1190,7 +1190,7 @@ func TestDescriptionsTrackCollectionsAndNestedFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	document, err := AsDocument(packed)
+	document, err := AsDocument([]byte(expanded(t, packed)))
 	if err != nil {
 		t.Fatal(err)
 	}

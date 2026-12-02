@@ -37,11 +37,11 @@ func TestGeneratedSnapshotKeepsWriterDigestAndEndpointFingerprint(t *testing.T) 
 	if err != nil || len(outline) != 3 || outline[2].Fingerprint != "983a1894f8e9" {
 		t.Fatalf("endpoint fingerprint changed: %+v, %v", outline, err)
 	}
-	packed, got, err := Encode(held)
+	_, got, err := Encode(held)
 	if err != nil || got != digest {
 		t.Fatalf("Encode digest = %q, %v", got, err)
 	}
-	if _, err := AsDocument(packed); err != nil {
+	if _, err := AsDocument(encoded); err != nil {
 		t.Fatalf("generated writer cannot import its own v1 document: %v", err)
 	}
 }

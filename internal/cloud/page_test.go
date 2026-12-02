@@ -109,10 +109,11 @@ func TestNewProtocolsSurvivePublicationAndImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if document := expanded(t, packed); strings.Contains(document, "private") {
-		t.Fatalf("public document contains private request data: %s", document)
+	served := expanded(t, packed)
+	if strings.Contains(served, "private") {
+		t.Fatalf("public document contains private request data: %s", served)
 	}
-	document, err := AsDocument(packed)
+	document, err := AsDocument([]byte(served))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +150,7 @@ func TestPublicationImportRefusesAnInvalidProtocol(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AsDocument(packed); domain.CodeOf(err) != domain.CodeNotSchemo {
+	if _, err := AsDocument([]byte(expanded(t, packed))); domain.CodeOf(err) != domain.CodeNotSchemo {
 		t.Fatalf("AsDocument returned %v for a GraphQL endpoint with an invalid method", err)
 	}
 }
@@ -610,9 +611,8 @@ func TestAnOlderReleaseFallsOffTheEnd(t *testing.T) {
 	}
 }
 
-// shipped is a document as a page serves it: the writer's own bytes, because the reader is the
-// other half of the writer and a scenario that built its own bytes would be testing a shape
-// neither side writes.
+// shipped is a document as a page serves it: the writer's own bytes, expanded the way the server
+// answers with them, so the reader is never tested against a shape neither side sends.
 func shipped(t *testing.T, snapshot snapshotv1.Snapshot) []byte {
 	t.Helper()
 	snapshot.Format = snapshotv1.Format
@@ -621,22 +621,7 @@ func shipped(t *testing.T, snapshot snapshotv1.Snapshot) []byte {
 	if err != nil {
 		t.Fatalf("encoding the document: %v", err)
 	}
-	return data
-}
-
-// compressed is any bytes as a page serves them, for a document written by hand: the reader is
-// handed what travels, and what travels is compressed.
-func compressed(t *testing.T, raw string) []byte {
-	t.Helper()
-	var out bytes.Buffer
-	writer := gzip.NewWriter(&out)
-	if _, err := writer.Write([]byte(raw)); err != nil {
-		t.Fatalf("compressing the document: %v", err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatalf("compressing the document: %v", err)
-	}
-	return out.Bytes()
+	return []byte(expanded(t, data))
 }
 
 // What a page shows of a request is what an import has to hold: its address written against the
@@ -789,8 +774,8 @@ func TestTheAddressesOfAPageComeBackAsEnvironments(t *testing.T) {
 	}
 }
 
-// A page's document is refused when it is another version, not a document at all, or too large
-// packed or unpacked; a size refusal names the limit in MB.
+// A page's document is refused when it is another version, not a document at all, or too large; a
+// size refusal names the limit in MB.
 func TestADocumentThatCannotBeReadIsRefused(t *testing.T) {
 	for _, c := range []struct {
 		what  string
@@ -798,10 +783,9 @@ func TestADocumentThatCannotBeReadIsRefused(t *testing.T) {
 		code  domain.Code
 		limit string
 	}{
-		{"another version", compressed(t, `{"format":"schemo.collection-snapshot","version":2,"collection":{"name":"X"}}`), domain.CodeSnapshotVersion, ""},
+		{"another version", []byte(`{"format":"schemo.collection-snapshot","version":2,"collection":{"name":"X"}}`), domain.CodeSnapshotVersion, ""},
 		{"not a document", []byte("<!doctype html><html><body>Hello</body></html>"), domain.CodeNotSchemo, ""},
-		{"too large packed", make([]byte, maxPackedBytes+1), domain.CodeFileTooLarge, "4"},
-		{"too large unpacked", compressed(t, strings.Repeat("a", maxUnpackedBytes+1)), domain.CodeFileTooLarge, "16"},
+		{"too large", []byte(strings.Repeat("a", maxUnpackedBytes+1)), domain.CodeFileTooLarge, "16"},
 	} {
 		_, err := AsDocument(c.bytes)
 		failure := domain.AsFailure(err)

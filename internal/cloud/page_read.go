@@ -37,12 +37,11 @@ func DocumentAddress(page string) (string, error) {
 	return parsed.Scheme + "://" + parsed.Host + path, nil
 }
 
-// AsDocument reads a page's bytes as a collection to import: requests, folders, visible variables
-// and the environments its addresses were written against.
-func AsDocument(packed []byte) (domain.Document, error) {
-	held, err := expand(packed)
-	if err != nil {
-		return domain.Document{}, err
+// AsDocument reads a page's document as a collection to import. The page serves it as plain JSON:
+// only a publish carries it gzipped.
+func AsDocument(held []byte) (domain.Document, error) {
+	if len(held) > maxUnpackedBytes {
+		return domain.Document{}, tooLarge(maxUnpackedBytes)
 	}
 	snapshot, err := snapshotv1.UnmarshalSnapshot(held)
 	if err != nil {

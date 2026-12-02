@@ -14,7 +14,6 @@ import (
 
 	snapshotv1 "github.com/schemo-app/proto/snapshot/v1"
 
-	"schemo/internal/cloud"
 	"schemo/internal/convert/schemofile"
 	"schemo/internal/db"
 	"schemo/internal/db/dbtest"
@@ -246,11 +245,11 @@ func TestAPageIsReadAtTheDocumentBesideIt(t *testing.T) {
 	}
 }
 
-// pageDocument is a page's own bytes as a server serves them, written by the publish side: what
-// the import reads is what a publish writes, and a hand-made document would prove neither half.
+// pageDocument is a page's own bytes as a server serves them: the JSON a publish writes, which the
+// server keeps gzipped and answers with expanded.
 func pageDocument(t *testing.T) []byte {
 	t.Helper()
-	packed, _, err := cloud.Encode(snapshotv1.Snapshot{
+	served, err := json.Marshal(snapshotv1.Snapshot{
 		Format:  snapshotv1.Format,
 		Version: snapshotv1.Version,
 		Collection: snapshotv1.Collection{
@@ -266,7 +265,7 @@ func pageDocument(t *testing.T) []byte {
 	if err != nil {
 		t.Fatalf("encoding the page's document: %v", err)
 	}
-	return packed
+	return served
 }
 
 // Apply writes what the preview read and consumes the token: applying the same read twice would
