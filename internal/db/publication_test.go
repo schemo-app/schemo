@@ -62,7 +62,7 @@ func TestPublicationOptionsSurviveServerRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := domain.PublicationOptions{Docs: true, Examples: false}
-	if err := store.SavePublished(ctx, "col-1", nil, nil, options, []string{"Staging", "Production"}); err != nil {
+	if err := store.SavePublished(ctx, "col-1", "", nil, nil, options, []string{"Staging", "Production"}); err != nil {
 		t.Fatal(err)
 	}
 	refreshed := page("col-1", ws)

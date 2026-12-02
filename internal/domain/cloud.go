@@ -133,6 +133,10 @@ type Publication struct {
 	// Outline and Changes are local state (last published shape, changes since) with a save of their own.
 	Outline []OutlineItem `json:"outline,omitempty"`
 	Changes []PageRelease `json:"changes,omitempty"`
+
+	// NotedHash is the content hash of the document Outline, Changes and Options were read from. Once
+	// it is not ContentHash, the page was published elsewhere and they describe an older one.
+	NotedHash string `json:"-"`
 }
 
 type PublicationOptions struct {

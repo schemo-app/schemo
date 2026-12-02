@@ -132,11 +132,8 @@ type PublicationServer interface {
 		draft domain.PublicationDraft,
 	) (domain.Publication, error)
 	Unpublish(ctx context.Context, caller domain.Caller, publicationID string) error
-	Pages(
-		ctx context.Context,
-		caller domain.Caller,
-		collectionIDs []string,
-	) ([]domain.Publication, error)
+	// Document is the document a page shows now, gzipped, with the page it belongs to.
+	Document(ctx context.Context, caller domain.Caller, publicationID string) (domain.Publication, []byte, error)
 	Published(
 		ctx context.Context,
 		caller domain.Caller,
@@ -244,7 +241,7 @@ func (s *Publications) publish(ctx context.Context, request PublishRequest) (dom
 	if err := s.store.SavePublication(ctx, held); err != nil {
 		return domain.Publication{}, err
 	}
-	if err := s.notePublished(ctx, owner.Collection, snapshot); err != nil {
+	if err := s.notePublished(ctx, owner.Collection, digest, snapshot); err != nil {
 		return domain.Publication{}, err
 	}
 	return held, nil
@@ -288,18 +285,18 @@ func (s *Publications) firstRelease(snapshot snapshotv1.Snapshot) []snapshotv1.R
 	return snapshotChanges(appended(nil, []domain.PageItem{initial}, s.now(), 1))
 }
 
-// notePublished writes down what this publish put up and what it says has changed: this device's
-// own note, written after the row exists so that a first publish keeps it as well as a later one.
+// notePublished writes down what a page's document holds and what it says has changed, under the
+// document's hash: written after the row exists so that a first publish keeps it as well as a later one.
 func (s *Publications) notePublished(
 	ctx context.Context,
-	collectionID string,
+	collectionID, hash string,
 	snapshot snapshotv1.Snapshot,
 ) error {
 	outline, err := outlineOf(snapshot)
 	if err != nil {
 		return err
 	}
-	return s.store.SavePublished(ctx, collectionID, outline,
+	return s.store.SavePublished(ctx, collectionID, hash, outline,
 		storedChanges(snapshot.Changes), optionsOf(snapshot), environmentNames(snapshot))
 }
 
@@ -439,26 +436,15 @@ func (s *Publications) Restore(ctx context.Context, workspace, collectionID stri
 	if err != nil {
 		return domain.Publication{}, err
 	}
-	raw, err := expand(document)
+	snapshot, err := readDocument(document, page.ContentHash)
 	if err != nil {
 		return domain.Publication{}, err
-	}
-	digest, err := Digest(raw)
-	if err != nil {
-		return domain.Publication{}, err
-	}
-	if digest != page.ContentHash {
-		return domain.Publication{}, notAPage()
-	}
-	snapshot, err := snapshotv1.UnmarshalSnapshot(raw)
-	if err != nil {
-		return domain.Publication{}, notAPage()
 	}
 	page.WorkspaceID = workspace
 	if err := s.store.SavePublication(ctx, page); err != nil {
 		return domain.Publication{}, err
 	}
-	if err := s.notePublished(ctx, page.CollectionID, snapshot); err != nil {
+	if err := s.notePublished(ctx, page.CollectionID, page.ContentHash, snapshot); err != nil {
 		return domain.Publication{}, err
 	}
 	return page, nil
@@ -713,25 +699,15 @@ func (c *Client) Unpublish(
 	return err
 }
 
-// Pages is what the server holds for the named collections. A collection with no page is absent
-// from the answer rather than refused.
-func (c *Client) Pages(
-	ctx context.Context,
-	caller domain.Caller,
-	collectionIDs []string,
-) ([]domain.Publication, error) {
-	if len(collectionIDs) == 0 {
-		return nil, nil
-	}
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*publicationv1.GetPublicationsResponse, error) {
-			return publicationv1.NewPublicationServiceClient(conn).GetPublications(ctx,
-				publicationv1.GetPublicationsRequest_builder{CollectionIds: collectionIDs}.Build())
-		})
+func (c *Client) Document(ctx context.Context, caller domain.Caller, id string) (domain.Publication, []byte, error) {
+	answer, err := callServer(c, ctx, caller, func(ctx context.Context, conn *grpc.ClientConn) (*publicationv1.GetPublicationDocumentResponse, error) {
+		return publicationv1.NewPublicationServiceClient(conn).GetPublicationDocument(ctx,
+			publicationv1.GetPublicationDocumentRequest_builder{PublicationId: id}.Build())
+	})
 	if err != nil {
-		return nil, err
+		return domain.Publication{}, nil, err
 	}
-	return publicationsOf(answer.GetPublications()), nil
+	return publicationOf(answer.GetPublication()), answer.GetDocument(), nil
 }
 
 // Published is the pages of one workspace, newest first.

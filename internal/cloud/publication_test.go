@@ -63,7 +63,7 @@ func (f *fixture) put(pages ...domain.Publication) {
 			if page.Options != nil {
 				options = *page.Options
 			}
-			if err := f.db.SavePublished(ctx, page.CollectionID, page.Outline, page.Changes,
+			if err := f.db.SavePublished(ctx, page.CollectionID, page.NotedHash, page.Outline, page.Changes,
 				options, page.EnvironmentNames); err != nil {
 				f.t.Fatal(err)
 			}
@@ -119,11 +119,18 @@ type fakePublicationServer struct {
 	restoredDocument []byte
 	details          domain.PublicationDetails
 	periods          []domain.ActivityPeriod
+	// shown is the document each page shows, by publication id, with the page it belongs to.
+	shown map[string]shownPage
 
 	sent   []domain.PublicationDraft
 	taken  []string
-	asked  []string
+	read   []string
 	listed []string
+}
+
+type shownPage struct {
+	page     domain.Publication
+	document []byte
 }
 
 func (s *fakePublicationServer) Details(_ context.Context, _ domain.Caller, _ string, period domain.ActivityPeriod) (domain.PublicationDetails, error) {
@@ -169,16 +176,13 @@ func (s *fakePublicationServer) Unpublish(_ context.Context, _ domain.Caller, pu
 	return nil
 }
 
-func (s *fakePublicationServer) Pages(
-	_ context.Context,
-	_ domain.Caller,
-	collectionIDs []string,
-) ([]domain.Publication, error) {
-	if s.err != nil {
-		return nil, s.err
+func (s *fakePublicationServer) Document(_ context.Context, _ domain.Caller, id string) (domain.Publication, []byte, error) {
+	s.read = append(s.read, id)
+	shown, held := s.shown[id]
+	if !held {
+		return domain.Publication{}, nil, domain.Refuse(domain.CodeNotFound, domain.ErrNotFound, nil)
 	}
-	s.asked = append(s.asked, collectionIDs...)
-	return s.pages, nil
+	return shown.page, shown.document, nil
 }
 
 func (s *fakePublicationServer) Published(
@@ -521,48 +525,16 @@ func TestASignedOutDevicePlaysBackNothing(t *testing.T) {
 	}
 }
 
-// Refresh asks about the collections this device knows of and no others: a collection it has never
-// published is not one it may ask about, and a page of another workspace is not this workspace's answer.
-func TestRefreshAsksAboutWhatThisDeviceKnows(t *testing.T) {
+// Refresh lists the whole workspace: a page published on another device is the workspace's page as
+// much as one published here, and a page of another workspace is not this workspace's answer.
+func TestRefreshListsEveryPageOfTheWorkspace(t *testing.T) {
 	store := newStore(t, domain.Publication{CollectionID: "collection-1", WorkspaceID: "space-1", ID: "publication-1"},
-		domain.Publication{CollectionID: "collection-2", WorkspaceID: "space-1", ID: "publication-2"},
 		domain.Publication{CollectionID: "collection-9", WorkspaceID: "space-2", ID: "publication-9"})
-	server := &fakePublicationServer{pages: []domain.Publication{{
-		CollectionID: "collection-1", WorkspaceID: "remote-space-1", ID: "publication-1",
-		Revision: 4,
-	}}}
-	publications := newPublications(store, server, publicationCaller{})
-
-	held, err := publications.Refresh(context.Background(), "space-1")
-	if err != nil {
-		t.Fatalf("Refresh: %v", err)
-	}
-
-	if len(server.asked) != 2 {
-		t.Errorf("asked about %v, want the two collections of this workspace", server.asked)
-	}
-	if len(held) != 2 {
-		t.Fatalf("listed %d pages, want this workspace's two", len(held))
-	}
-	one, _ := store.find("collection-1")
-	if one.Revision != 4 {
-		t.Errorf("revision = %d, want the server's answer kept", one.Revision)
-	}
-	// The answer names the workspace by the account's id, and the row is this device's: kept as it came,
-	// the page would be listed under a workspace the window never asks about.
-	if one.WorkspaceID != "space-1" {
-		t.Errorf("workspace = %q, want the one this device holds the workspace by", one.WorkspaceID)
-	}
-}
-
-// A device that holds no page of a workspace asks the workspace itself: the pages of a workspace are the
-// workspace's, and a second device — or this one after its own table was cleared — has the same ones.
-func TestADeviceThatHoldsNoPageAsksTheWorkspace(t *testing.T) {
-	store := newStore(t)
-	server := &fakePublicationServer{pages: []domain.Publication{{
-		CollectionID: "collection-1", WorkspaceID: "remote-space-1", ID: "publication-1",
-		Slug: "example-api-3f9a2c10bd", Status: domain.PublicationActive,
-	}}}
+	server := &fakePublicationServer{pages: []domain.Publication{
+		{CollectionID: "collection-1", WorkspaceID: "remote-space-1", ID: "publication-1", Revision: 4},
+		{CollectionID: "collection-2", WorkspaceID: "remote-space-1", ID: "publication-2",
+			Slug: "example-api-3f9a2c10bd", Status: domain.PublicationActive},
+	}}
 	publications := newPublications(store, server, publicationCaller{})
 
 	held, err := publications.Refresh(context.Background(), "space-1")
@@ -573,14 +545,104 @@ func TestADeviceThatHoldsNoPageAsksTheWorkspace(t *testing.T) {
 	if len(server.listed) != 1 || server.listed[0] != "remote-space-1" {
 		t.Errorf("listed %v, want the workspace the account knows", server.listed)
 	}
-	if len(server.asked) != 0 {
-		t.Errorf("asked about %v, want no question about collections", server.asked)
+	if len(held) != 2 {
+		t.Fatalf("listed %d pages, want this workspace's two", len(held))
 	}
-	if len(held) != 1 || held[0].WorkspaceID != "space-1" {
-		t.Fatalf("held = %+v, want the page kept under this device's own workspace", held)
+	one, _ := store.find("collection-1")
+	if one.Revision != 4 {
+		t.Errorf("revision = %d, want the server's answer kept", one.Revision)
 	}
-	if held[0].Slug != "example-api-3f9a2c10bd" {
-		t.Errorf("slug = %q, want the address the server issued", held[0].Slug)
+	// The answer names the workspace by the account's id, and the row is this device's: kept as it came,
+	// the page would be listed under a workspace the window never asks about.
+	two, _ := store.find("collection-2")
+	if one.WorkspaceID != "space-1" || two.WorkspaceID != "space-1" {
+		t.Errorf("workspaces = %q, %q; want the one this device holds the workspace by", one.WorkspaceID, two.WorkspaceID)
+	}
+	if two.Slug != "example-api-3f9a2c10bd" {
+		t.Errorf("slug = %q, want the address the server issued", two.Slug)
+	}
+}
+
+// A page published again on another device is compared with what it shows and not with what this
+// device last put up: nothing is behind until the collection changes, and a publish from here carries
+// the page's changelog on rather than starting it over.
+func TestAPagePublishedElsewhereIsComparedWithTheDocumentItShows(t *testing.T) {
+	ctx := context.Background()
+	edited := published()
+	edited.Items[0].URL = "{{baseUrl}}/v2/products"
+
+	elsewhere := &fakePublicationServer{}
+	other := newPublications(newStore(t), elsewhere, publicationCaller{})
+	first, err := other.publish(ctx, publishing("collection-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	noted, _, _ := other.store.Publication(ctx, "collection-1")
+	other.collections = fakeCollections{tree: edited}
+	second, err := other.publish(ctx, publishing("collection-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second.WorkspaceID = "remote-space-1"
+
+	// This device last saw the first publish.
+	noted.WorkspaceID = "space-1"
+	store := newStore(t, noted)
+	server := &fakePublicationServer{pages: []domain.Publication{second}, shown: map[string]shownPage{
+		second.ID: {page: second, document: elsewhere.sent[1].Document},
+	}}
+	publications := newPublications(store, server, publicationCaller{})
+	publications.collections = fakeCollections{tree: edited}
+	if before, _ := publications.Changes(ctx, "space-1", "collection-1"); !before.Behind || len(before.Changes) == 0 {
+		t.Fatalf("before the refresh = %+v, want the stale note to differ", before)
+	}
+
+	for range 2 {
+		if _, err := publications.Refresh(ctx, "space-1"); err != nil {
+			t.Fatalf("Refresh: %v", err)
+		}
+	}
+	if len(server.read) != 1 {
+		t.Errorf("read documents %v, want the moved page read once", server.read)
+	}
+	change, err := publications.Changes(ctx, "space-1", "collection-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if change.Behind || len(change.Changes) != 0 || change.Page.Revision != second.Revision {
+		t.Errorf("change = %+v, want the page as it stands and nothing behind", change)
+	}
+
+	if _, err := publications.publish(ctx, publishing("collection-1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := publications.publish(ctx, publishing("collection-1")); err != nil {
+		t.Fatal(err)
+	}
+	sent := server.sent[len(server.sent)-1]
+	if sent.ContentHash != second.ContentHash {
+		t.Errorf("publishing nothing new changed the page: %q, want %q", sent.ContentHash, second.ContentHash)
+	}
+	if first.ContentHash == second.ContentHash {
+		t.Fatal("the edit did not move the page")
+	}
+}
+
+// A takedown made offline is this device's word until it reaches the server: a refresh in between
+// does not put the page back up.
+func TestARefreshKeepsATakedownThatHasNotBeenSent(t *testing.T) {
+	store := newStore(t, domain.Publication{CollectionID: "collection-1", WorkspaceID: "space-1", ID: "publication-1",
+		Status: domain.PublicationRevoked, PendingUnpublish: true})
+	server := &fakePublicationServer{pages: []domain.Publication{{CollectionID: "collection-1",
+		WorkspaceID: "remote-space-1", ID: "publication-1", Status: domain.PublicationActive}}}
+	publications := newPublications(store, server, publicationCaller{})
+
+	if _, err := publications.Refresh(context.Background(), "space-1"); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	held, _ := store.find("collection-1")
+	if !held.PendingUnpublish || held.Status != domain.PublicationRevoked {
+		t.Errorf("page = %+v, want the takedown still owed", held)
 	}
 }
 
@@ -603,9 +665,9 @@ func TestARefreshWithNoSessionAnswersWhatThisDeviceHolds(t *testing.T) {
 	if len(held) != 1 {
 		t.Errorf("held %d pages, want the one this device knows of", len(held))
 	}
-	if len(server.asked) != 0 || len(server.listed) != 0 {
-		t.Errorf("asked %v and listed %v, want nothing sent without a session",
-			server.asked, server.listed)
+	if len(server.read) != 0 || len(server.listed) != 0 {
+		t.Errorf("read %v and listed %v, want nothing sent without a session",
+			server.read, server.listed)
 	}
 }
 

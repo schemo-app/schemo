@@ -89,7 +89,7 @@ func (s *Store) Open(ctx context.Context) error {
 //go:embed schema.sql
 var schema string
 
-const schemaVersion = 5
+const schemaVersion = 6
 
 // Migrate creates the schema in a fresh database and brings one of a recent version up to date. It
 // reports the path an incompatible database was moved to, if it had to move one.
@@ -135,6 +135,7 @@ var upgrades = map[int]func(context.Context, *sql.Tx) error{
 		}
 		return markBinaryBodies(ctx, tx)
 	},
+	5: execUpgrade(`ALTER TABLE publications ADD COLUMN noted_hash TEXT NOT NULL DEFAULT ''`),
 }
 
 func (s *Store) upgrade(ctx context.Context, version int) error {

@@ -147,8 +147,7 @@ export const usePublicationsStore = defineStore('publications', () => {
     await callOrToast(pageSnapshot.take(Publications.List(workspace()), (list) => list ?? []), 'publications.readFailed')
   }
 
-  // Asking the server what it holds. What it answers about is the collections this device already
-  // knows of: a device may not invent a page, so the list is what limits the question.
+  // Asking the server for every page of the workspace, those published on other devices included.
   async function refresh(): Promise<void> {
     if (!workspace()) return
     await callOrToast(pageSnapshot.take(Publications.Refresh(workspace()), (list) => list ?? []), 'publications.readFailed')

@@ -10,12 +10,12 @@ import (
 	"schemo/internal/domain"
 )
 
-// This device's own record of what it published, not synced, so a window shows the state offline.
+// This device's record of the workspace's pages, not synced, so a window shows the state offline.
 
 const selectPublications = `
 	SELECT collection_id, workspace_id, publication_id, slug, public_url, visibility, status,
 	       revision, content_hash, environment_name, can_manage, pending_unpublish, updated_at,
-	       outline, changes, options
+	       outline, changes, options, noted_hash
 	FROM publications`
 
 // Publication is what is known about a collection's page, and whether anything is known at all. A
@@ -84,10 +84,11 @@ func (s *Store) SavePublication(ctx context.Context, held domain.Publication) er
 	return nil
 }
 
-// SavePublished stores what only this device knows: the last publish's outline and changes since.
+// SavePublished stores what a page's document says, kept here so a window reads it offline: its
+// outline, changelog and options, and the content hash of the document they were read from.
 func (s *Store) SavePublished(
 	ctx context.Context,
-	collectionID string,
+	collectionID, hash string,
 	outline []domain.OutlineItem,
 	changes []domain.PageRelease,
 	options domain.PublicationOptions,
@@ -107,11 +108,12 @@ func (s *Store) SavePublished(
 	}
 	_, err = s.db.ExecContext(ctx, `
 	UPDATE publications
-	SET outline = :outline, changes = :changes, options = :options
+	SET outline = :outline, changes = :changes, options = :options, noted_hash = :hash
 	WHERE collection_id = :collection`,
 		sql.Named("outline", string(encodedOutline)),
 		sql.Named("changes", string(encodedChanges)),
 		sql.Named("options", string(encodedOptions)),
+		sql.Named("hash", hash),
 		sql.Named("collection", collectionID))
 	if err != nil {
 		return fmt.Errorf("saving publication %s: %w", collectionID, err)
@@ -143,7 +145,8 @@ func scanPublication(row rowScanner) (domain.Publication, error) {
 	)
 	err := row.Scan(&held.CollectionID, &held.WorkspaceID, &held.ID, &held.Slug, &held.URL,
 		&held.Visibility, &held.Status, &held.Revision, &held.ContentHash, &held.EnvironmentName,
-		&held.CanManage, &held.PendingUnpublish, &held.UpdatedAt, &outline, &changes, &options)
+		&held.CanManage, &held.PendingUnpublish, &held.UpdatedAt, &outline, &changes, &options,
+		&held.NotedHash)
 	if err != nil {
 		return domain.Publication{}, err
 	}

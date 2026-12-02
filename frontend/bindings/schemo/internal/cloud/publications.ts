@@ -61,8 +61,9 @@ export function Publish(request: $models.PublishRequest): $CancellablePromise<$m
 }
 
 /**
- * Refresh asks the server what it holds and keeps the answer. There is nobody to ask on a device
- * with no session, and what such a device holds is still the list a window draws.
+ * Refresh asks the server for every page of the workspace and keeps the answer, pages published on
+ * another device included. There is nobody to ask on a device with no session, and what such a device
+ * holds is still the list a window draws.
  */
 export function Refresh(workspace: string): $CancellablePromise<domain$0.Publication[] | null> {
     return $Call.ByID(214255534, workspace);

@@ -244,7 +244,8 @@ CREATE TABLE publications (
     updated_at INTEGER NOT NULL,
     outline TEXT NOT NULL DEFAULT '',
     changes TEXT NOT NULL DEFAULT '',
-    options TEXT NOT NULL DEFAULT 'null'
+    options TEXT NOT NULL DEFAULT 'null',
+    noted_hash TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX publications_workspace

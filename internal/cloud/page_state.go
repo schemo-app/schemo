@@ -12,8 +12,9 @@ func (s *Publications) List(ctx context.Context, workspace string) ([]domain.Pub
 	return s.store.OfWorkspace(ctx, workspace)
 }
 
-// Refresh asks the server what it holds and keeps the answer. There is nobody to ask on a device
-// with no session, and what such a device holds is still the list a window draws.
+// Refresh asks the server for every page of the workspace and keeps the answer, pages published on
+// another device included. There is nobody to ask on a device with no session, and what such a device
+// holds is still the list a window draws.
 func (s *Publications) Refresh(ctx context.Context, workspace string) ([]domain.Publication, error) {
 	known, err := s.store.OfWorkspace(ctx, workspace)
 	if err != nil {
@@ -23,45 +24,82 @@ func (s *Publications) Refresh(ctx context.Context, workspace string) ([]domain.
 	if err != nil {
 		return known, nil
 	}
-
-	answered, err := s.askServerForPages(ctx, caller, workspace, known)
-	if err != nil {
-		return nil, err
-	}
-	for _, held := range answered {
-		// The answer names the workspace by the account's id, and the row is this device's: kept as it
-		// came, it would be a page under a workspace the window never asks about.
-		held.WorkspaceID = workspace
-		if err := s.store.SavePublication(ctx, held); err != nil {
-			return nil, err
-		}
-	}
-	return s.store.OfWorkspace(ctx, workspace)
-}
-
-// askServerForPages asks about the collections held here by id, or about the whole workspace when
-// none are held.
-func (s *Publications) askServerForPages(
-	ctx context.Context,
-	caller domain.Caller,
-	workspace string,
-	known []domain.Publication,
-) ([]domain.Publication, error) {
-	if len(known) > 0 {
-		ids := make([]string, 0, len(known))
-		for _, held := range known {
-			ids = append(ids, held.CollectionID)
-		}
-		return s.server.Pages(ctx, caller, ids)
-	}
 	row, err := s.store.Workspace(ctx, workspace)
 	if err != nil {
 		return nil, err
 	}
 	if row.RemoteID == "" {
-		return nil, nil
+		return known, nil
 	}
-	return s.server.Published(ctx, caller, row.RemoteID)
+	answered, err := s.server.Published(ctx, caller, row.RemoteID)
+	if err != nil {
+		return nil, err
+	}
+
+	held := make(map[string]domain.Publication, len(known))
+	for _, page := range known {
+		held[page.CollectionID] = page
+	}
+	for _, page := range answered {
+		before := held[page.CollectionID]
+		// A takedown that has not reached the server yet is this device's word, and stands over the
+		// server's until Replay sends it.
+		if before.PendingUnpublish {
+			continue
+		}
+		// The answer names the workspace by the account's id, and the row is this device's: kept as it
+		// came, it would be a page under a workspace the window never asks about.
+		page.WorkspaceID = workspace
+		if err := s.store.SavePublication(ctx, page); err != nil {
+			return nil, err
+		}
+		if page.Runnable() && page.ContentHash != before.NotedHash {
+			// The changes since are counted against the document the page shows, so they are read from
+			// it. One that cannot be read now is read on the next refresh.
+			if err := s.readShown(ctx, caller, page); ctx.Err() != nil {
+				return nil, err
+			}
+		}
+	}
+	return s.store.OfWorkspace(ctx, workspace)
+}
+
+// readShown takes a page's outline, changelog and options from the document it shows, so that a page
+// published on another device is compared, and published again, from where it stands.
+func (s *Publications) readShown(ctx context.Context, caller domain.Caller, page domain.Publication) error {
+	shown, document, err := s.server.Document(ctx, caller, page.ID)
+	if err != nil {
+		return err
+	}
+	snapshot, err := readDocument(document, shown.ContentHash)
+	if err != nil {
+		return err
+	}
+	shown.WorkspaceID = page.WorkspaceID
+	if err := s.store.SavePublication(ctx, shown); err != nil {
+		return err
+	}
+	return s.notePublished(ctx, shown.CollectionID, shown.ContentHash, snapshot)
+}
+
+// readDocument opens a page's document and refuses one whose content is not the hash it came with.
+func readDocument(document []byte, hash string) (snapshotv1.Snapshot, error) {
+	raw, err := expand(document)
+	if err != nil {
+		return snapshotv1.Snapshot{}, err
+	}
+	digest, err := Digest(raw)
+	if err != nil {
+		return snapshotv1.Snapshot{}, err
+	}
+	if digest != hash {
+		return snapshotv1.Snapshot{}, notAPage()
+	}
+	snapshot, err := snapshotv1.UnmarshalSnapshot(raw)
+	if err != nil {
+		return snapshotv1.Snapshot{}, notAPage()
+	}
+	return snapshot, nil
 }
 
 type Choice struct {

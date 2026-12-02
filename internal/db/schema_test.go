@@ -52,6 +52,7 @@ func TestProtocolUpgradeKeepsExistingRecords(t *testing.T) {
 	_, err := store.DB().ExecContext(ctx, `
 		ALTER TABLE records DROP COLUMN protocol_json;
         ALTER TABLE records DROP COLUMN sender_id;
+		ALTER TABLE publications DROP COLUMN noted_hash;
 		PRAGMA user_version = 2;
 		INSERT INTO records (id, workspace_id, source, method, url, started_at)
 		VALUES ('old', 'personal', 'manual', 'GET', 'https://example.test', 1)`)
@@ -294,7 +295,7 @@ func TestSenderUpgradeKeepsExistingHistory(t *testing.T) {
 	if err := store.SaveRecord(ctx, ws, sampleRecord("old-sender", domain.SourceManual)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(ctx, `ALTER TABLE records DROP COLUMN sender_id; PRAGMA user_version = 3`); err != nil {
+	if _, err := store.DB().ExecContext(ctx, `ALTER TABLE records DROP COLUMN sender_id; ALTER TABLE publications DROP COLUMN noted_hash; PRAGMA user_version = 3`); err != nil {
 		t.Fatal(err)
 	}
 	if moved, err := store.Migrate(ctx); moved != "" || err != nil {
@@ -328,6 +329,7 @@ func TestBodyUpgradeTellsBinaryBodiesFromTheirContent(t *testing.T) {
 		INSERT INTO version4 SELECT record_id, side, content, size, truncated FROM record_bodies;
 		DROP TABLE record_bodies;
 		ALTER TABLE version4 RENAME TO record_bodies;
+		ALTER TABLE publications DROP COLUMN noted_hash;
 		PRAGMA user_version = 4`); err != nil {
 		t.Fatal(err)
 	}
@@ -347,5 +349,24 @@ func TestBodyUpgradeTellsBinaryBodiesFromTheirContent(t *testing.T) {
 	}
 	if read, err := store.ReadBody(ctx, "old-bodies", domain.SideResponse); err != nil || read != video {
 		t.Errorf("ReadBody after upgrade = %d bytes, %v; want the %d bytes saved", len(read), err, len(video))
+	}
+}
+
+func TestNotedHashUpgradeKeepsPublicationsAndRereadsThem(t *testing.T) {
+	store := newMigratedStore(t)
+	ctx := t.Context()
+	if err := store.SavePublication(ctx, domain.Publication{CollectionID: "col-1", WorkspaceID: ws,
+		ID: "publication-1", ContentHash: "digest-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().ExecContext(ctx, `ALTER TABLE publications DROP COLUMN noted_hash; PRAGMA user_version = 5`); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := store.Migrate(ctx); moved != "" || err != nil {
+		t.Fatalf("Migrate = %q, %v", moved, err)
+	}
+	page, known, err := store.Publication(ctx, "col-1")
+	if err != nil || !known || page.ContentHash != "digest-1" || page.NotedHash != "" {
+		t.Fatalf("Publication after upgrade = %+v, %v, %v; want the row with nothing noted", page, known, err)
 	}
 }
