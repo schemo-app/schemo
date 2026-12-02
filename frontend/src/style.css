@@ -175,6 +175,10 @@
   --tabhover: rgba(255, 255, 255, 0.08);
 }
 
+:root.dark[data-mac] {
+  --bg: #1e1e1e;
+}
+
 html.window-translucent {
   --chrome: transparent;
   --winblur: blur(36px) saturate(190%);
@@ -188,6 +192,19 @@ html.window-translucent.dark {
   --winblur: blur(36px) saturate(180%);
   --winbg: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgb(24 24 24 / 30%) 38%), rgb(26 28 29 / 50%);
   --bg-hover: rgba(255, 255, 255, 0.1);
+}
+
+/* The design's veil assumes a bare blur beneath; the light system glass already brings the white. */
+html.window-translucent[data-mac] {
+  --winbg:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0) 38%),
+    rgba(236, 236, 240, 0.3);
+}
+
+html.window-translucent.dark[data-mac] {
+  --winbg:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 38%),
+    rgba(34, 34, 36, 0.52);
 }
 
 :root[data-accent='purple'] {
@@ -274,6 +291,15 @@ html.window-translucent body {
 
 html.window-translucent.dark body {
   background: rgb(0 0 0 / 40%);
+}
+
+/* Light macOS glass is milky on its own; the dark one takes half the tint to stay near the content. */
+html.window-translucent[data-mac] body {
+  background: transparent;
+}
+
+html.window-translucent.dark[data-mac] body {
+  background: rgb(0 0 0 / 20%);
 }
 
 .app {
