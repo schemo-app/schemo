@@ -118,13 +118,14 @@ const events = computed(() => eventsOf(props.details?.versions, props.details?.i
 
 .top {
   @apply flex items-baseline border-0 bg-transparent text-left text-text cursor-default;
+  /* The shorthand resets line-height, so it comes before it. */
+  font: inherit;
   height: 2rem;
   line-height: 2rem;
   margin: 0 -0.625rem;
   padding: 0 0.625rem;
   gap: 0.625rem;
   border-radius: 0.5rem;
-  font: inherit;
 }
 
 .top:hover:not(:disabled) {
