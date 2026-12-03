@@ -75,9 +75,5 @@ jobs:
         run: task "$PLATFORM:build" FRONTEND_PREBUILT=true
       - name: Test native integration
         env:
-          # The same minimum macOS the build uses (MACOS_MIN in Taskfile.yml), so cgo objects and the
-          # link agree and ld does not warn about every object file.
-          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.platform == 'darwin' && '12.0' || '' }}
-          CGO_CFLAGS: ${{ matrix.platform == 'darwin' && '-mmacosx-version-min=12.0' || '' }}
-          CGO_LDFLAGS: ${{ matrix.platform == 'darwin' && '-mmacosx-version-min=12.0 -Wl,-no_warn_duplicate_libraries' || '' }}
-        run: go test . ./internal/desktop ./internal/app
+          CGO_ENABLED: '0'
+        run: go test -tags purego . ./internal/desktop ./internal/app

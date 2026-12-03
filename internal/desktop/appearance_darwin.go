@@ -2,96 +2,52 @@
 
 package desktop
 
-/*
-#cgo CFLAGS: -mmacosx-version-min=12.0 -x objective-c -Wno-deprecated-declarations
-#cgo LDFLAGS: -framework Cocoa
-
-#import <Cocoa/Cocoa.h>
-
-// The material is an NSVisualEffectView, which macOS tints from the appearance of its window, so
-// moving the material means moving that appearance. No appearance at all follows the system.
-void setAppearance(void* nsWindow, int palette) {
-	NSWindow* window = (NSWindow*)nsWindow;
-	if (window == nil) {
-		return;
-	}
-
-	NSString* name = nil;
-	if (palette == 1) {
-		name = NSAppearanceNameDarkAqua;
-	} else if (palette == 2) {
-		name = NSAppearanceNameAqua;
-	}
-
-	[window setAppearance:(name == nil ? nil : [NSAppearance appearanceNamed:name])];
-}
-
-// Clearing the opaque flag lets the window composite with the desktop; otherwise the material is flat.
-void setWindowOpaque(void* nsWindow, bool opaque) {
-	NSWindow* window = (NSWindow*)nsWindow;
-	if (window == nil) {
-		return;
-	}
-
-	window.opaque = opaque;
-}
-
-// Only .light and .hudWindow let desktop hues through, as acrylic does on Windows. .light is
-// deprecated, but semantic materials look flatter, so its warning is silenced in CFLAGS.
-void setWindowMaterial(void* nsWindow, bool dark) {
-	NSWindow* window = (NSWindow*)nsWindow;
-	if (window == nil) {
-		return;
-	}
-
-	NSVisualEffectMaterial material = dark ? NSVisualEffectMaterialHUDWindow
-	                                       : NSVisualEffectMaterialLight;
-	for (NSView* view in [[window contentView] subviews]) {
-		if ([view isKindOfClass:[NSVisualEffectView class]]) {
-			((NSVisualEffectView*)view).material = material;
-		}
-	}
-}
-
-*/
-import "C"
-
 import (
 	"unsafe"
 
 	"schemo/internal/domain"
 )
 
-// The palettes the C side reads, in its order: zero is no appearance, which follows the system.
+// NSVisualEffectMaterial values. Only .light and .hudWindow let desktop hues through, as acrylic does
+// on Windows. .light is deprecated, but semantic materials look flatter.
 const (
-	paletteSystem = iota
-	paletteDark
-	paletteLight
+	materialLight     = 1
+	materialHUDWindow = 13
 )
 
-// Belongs on the main thread, which the caller's InvokeAsync provides.
+// setWindowAppearance moves the material: it is an NSVisualEffectView, which macOS tints from the
+// appearance of its window. No appearance at all follows the system. Belongs on the main thread,
+// which the caller's InvokeAsync provides.
 func setWindowAppearance(nsWindow unsafe.Pointer, theme domain.Theme) {
-	C.setAppearance(nsWindow, C.int(paletteOf(theme)))
+	var appearance object
+	switch theme {
+	case domain.ThemeDark:
+		appearance = class("NSAppearance").send("appearanceNamed:", nsString("NSAppearanceNameDarkAqua"))
+	case domain.ThemeLight:
+		appearance = class("NSAppearance").send("appearanceNamed:", nsString("NSAppearanceNameAqua"))
+	}
+	nativeObject(nsWindow).send("setAppearance:", appearance)
 }
 
 // clearWindowOpaque lets the material through: the window stops being a panel of its own and starts
 // compositing with the desktop behind it. Like setWindowAppearance it belongs on the main thread.
 func clearWindowOpaque(nsWindow unsafe.Pointer) {
-	C.setWindowOpaque(nsWindow, C.bool(false))
+	nativeObject(nsWindow).send("setOpaque:", false)
 }
 
-// setWindowMaterial swaps the default material (see the C side above). The theme it takes is already
-// resolved, so "follow the system" was answered before this call.
+// setWindowMaterial swaps the default material. The theme it takes is already resolved, so "follow
+// the system" was answered before this call.
 func setWindowMaterial(nsWindow unsafe.Pointer, appearance domain.Theme) {
-	C.setWindowMaterial(nsWindow, C.bool(appearance == domain.ThemeDark))
-}
-
-func paletteOf(theme domain.Theme) int {
-	switch theme {
-	case domain.ThemeDark:
-		return paletteDark
-	case domain.ThemeLight:
-		return paletteLight
+	material := materialLight
+	if appearance == domain.ThemeDark {
+		material = materialHUDWindow
 	}
-	return paletteSystem
+	effectView := class("NSVisualEffectView")
+	views := nativeObject(nsWindow).send("contentView").send("subviews")
+	for i := range sendFor[uint](views, "count") {
+		view := views.send("objectAtIndex:", i)
+		if sendFor[bool](view, "isKindOfClass:", effectView) {
+			view.send("setMaterial:", material)
+		}
+	}
 }

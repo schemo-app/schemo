@@ -9,45 +9,6 @@ import (
 	"schemo/internal/domain"
 )
 
-/*
-#cgo CFLAGS: -mmacosx-version-min=12.0 -x objective-c
-#cgo LDFLAGS: -framework Cocoa
-
-#import <Cocoa/Cocoa.h>
-#import <objc/runtime.h>
-
-#include "window_controls_darwin.h"
-
-void setWindowToolbar(void* nsWindow, bool use) {
-	NSWindow* window = (NSWindow*)nsWindow;
-	if (window == nil) {
-		return;
-	}
-
-	// Keep AppKit's inset chrome compact and transparent in both window states.
-	window.titlebarAppearsTransparent = YES;
-	window.toolbarStyle = NSWindowToolbarStyleUnifiedCompact;
-
-	static const void* toolbarKey = &toolbarKey;
-	NSToolbar* toolbar = [window toolbar];
-
-	if (use) {
-		toolbar = objc_getAssociatedObject(window, toolbarKey);
-		if (toolbar != nil) {
-			[window setToolbar:toolbar];
-			objc_setAssociatedObject(window, toolbarKey, nil, OBJC_ASSOCIATION_RETAIN);
-		}
-		return;
-	}
-
-	if (toolbar != nil) {
-		objc_setAssociatedObject(window, toolbarKey, toolbar, OBJC_ASSOCIATION_RETAIN);
-		[window setToolbar:nil];
-	}
-}
-*/
-import "C"
-
 // glassShows is the one question the build tag answers: platform_darwin_glass.go under
 // `private_mac_apis`, platform_darwin_opaque.go without it.
 
@@ -107,7 +68,7 @@ func hideToolbarInFullscreen(window *application.WebviewWindow) {
 func applyToolbar(window *application.WebviewWindow, use bool) {
 	application.InvokeAsync(func() {
 		if nsWindow := window.NativeWindow(); nsWindow != nil {
-			C.setWindowToolbar(nsWindow, C.bool(use))
+			setWindowToolbar(nativeObject(nsWindow), use)
 		}
 	})
 }
@@ -116,7 +77,26 @@ func applyToolbar(window *application.WebviewWindow, use bool) {
 func setWindowHeaderHeight(window *application.WebviewWindow, height float64) {
 	application.InvokeAsync(func() {
 		if nsWindow := window.NativeWindow(); nsWindow != nil {
-			C.schemoSetWindowHeaderHeight(nsWindow, C.double(height))
+			alignWindowControls(nativeObject(nsWindow), height)
 		}
 	})
+}
+
+// setWindowToolbar hides the toolbar for fullscreen and brings the same one back: the window keeps
+// it while it is away.
+func setWindowToolbar(window object, use bool) {
+	// Keep AppKit's inset chrome compact and transparent in both window states.
+	window.send("setTitlebarAppearsTransparent:", true)
+	window.send("setToolbarStyle:", toolbarUnifiedCompact)
+	if use {
+		if toolbar := window.associated(&toolbarKey); toolbar != 0 {
+			window.send("setToolbar:", toolbar)
+			window.associate(&toolbarKey, 0)
+		}
+		return
+	}
+	if toolbar := window.send("toolbar"); toolbar != 0 {
+		window.associate(&toolbarKey, toolbar)
+		window.send("setToolbar:", object(0))
+	}
 }

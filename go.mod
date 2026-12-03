@@ -6,6 +6,7 @@ require (
 	github.com/aws/smithy-go/aws-http-auth v1.2.2
 	github.com/bufbuild/protocompile v0.14.2-0.20260910151042-7436f7c76201
 	github.com/dop251/goja v0.0.0-20261121162556-79d6ad37b976
+	github.com/ebitengine/purego v0.11.3
 	github.com/ettle/strcase v0.2.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.6.0
@@ -25,7 +26,6 @@ require (
 
 require (
 	github.com/agnivade/levenshtein v1.2.2 // indirect
-	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/petermattis/goid v0.0.0-20261120131106-3f141f74aebc // indirect
 	golang.org/x/term v0.48.0 // indirect
 )

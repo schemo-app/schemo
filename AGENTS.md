@@ -12,9 +12,9 @@ task test                 # gofmt, vet, staticcheck, Go tests, frontend checks
 task generate:bindings    # after changing a bound Go method or type
 task web:test             # frontend regressions
 task translations:check   # catalogues
+task list               # shows the rest.
 ```
 
-`task --list` shows the rest. Go builds on Linux need `-tags gtk3`.
 
 ## Rules
 
