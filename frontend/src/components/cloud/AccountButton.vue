@@ -34,13 +34,13 @@ function openSettings(category = '') {
   <Popover v-model:open="accountOpen" @update:open="onAccountOpen">
     <PopoverTrigger as-child>
       <button class="foot-account" :class="{ compact }" :title="account?.email || t('account.signedOut')">
-        <Icon name="User" :size="16" :stroke-width="1.7" class="foot-icon" />
+        <Icon name="User" :size="16" class="foot-icon" />
         <span v-if="!compact" class="foot-email cap-line">{{ account?.email || t('account.signedOut') }}</span>
       </button>
     </PopoverTrigger>
     <PopoverContent class="account-menu" :side="compact ? 'right' : 'top'" :align="compact ? 'end' : 'start'" :side-offset="6">
       <div class="account-head">
-        <span class="account-face"><Icon name="User" :size="18" :stroke-width="1.7" /></span>
+        <span class="account-face"><Icon name="User" :size="16" /></span>
         <span class="account-who">
           <span class="account-name">{{ account?.email || t('account.signedOut') }}</span>
           <span class="account-meta">{{ accountMeta }}</span>
@@ -63,26 +63,26 @@ function openSettings(category = '') {
           :title="syncing ? t('account.trying') : t('account.retry')"
           @click="checkServer()"
         >
-          <Icon name="RotateCw" :size="14" :stroke-width="1.9" />
+          <Icon name="RotateCw" :size="14" />
         </button>
       </div>
 
       <PopoverClose as-child>
         <button class="account-row" @click="openSettings('account')">
-          <Icon name="User" :size="14" :stroke-width="1.7" />
+          <Icon name="User" :size="14" />
           <span class="cap-line">{{ t('settings.sec.account') }}</span>
         </button>
       </PopoverClose>
       <PopoverClose as-child>
         <button class="account-row" @click="openSettings()">
-          <Icon name="SlidersHorizontal" :size="14" :stroke-width="1.8" />
+          <Icon name="SlidersHorizontal" :size="14" />
           <span class="cap-line">{{ t('settings.title') }}</span>
         </button>
       </PopoverClose>
 
       <PopoverClose as-child>
         <button class="account-row" @click="workspaces.openSheet()">
-          <Icon name="AppWindow" :size="14" :stroke-width="1.8" />
+          <Icon name="AppWindow" :size="14" />
           <span class="cap-line">{{ t('workspaces.title') }}</span>
         </button>
       </PopoverClose>
@@ -91,13 +91,13 @@ function openSettings(category = '') {
 
       <PopoverClose v-if="signedIn" as-child>
         <button class="account-row bad" @click="openSignOut()">
-          <Icon name="LogOut" :size="14" :stroke-width="1.8" />
+          <Icon name="LogOut" :size="14" />
           <span class="cap-line">{{ t('account.signOut') }}</span>
         </button>
       </PopoverClose>
       <PopoverClose v-else as-child>
         <button class="account-row good" @click="openSignIn()">
-          <Icon name="User" :size="14" :stroke-width="1.7" />
+          <Icon name="User" :size="14" />
           <span class="cap-line">{{ t('account.signIn') }}</span>
         </button>
       </PopoverClose>
@@ -110,10 +110,10 @@ function openSettings(category = '') {
 
 .foot-account {
   @apply flex items-center gap-2 flex-1 min-w-0;
-  height: 1.875rem;
+  height: 2rem;
   padding: 0 0.5rem;
   border: 0;
-  border-radius: 0.4375rem;
+  border-radius: 0.5rem;
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
@@ -127,7 +127,7 @@ function openSettings(category = '') {
   flex: none;
   justify-content: center;
   width: 2.375rem;
-  height: 2.125rem;
+  height: 2rem;
   padding: 0;
   border-radius: 0.5rem;
 }
@@ -143,8 +143,6 @@ function openSettings(category = '') {
 }
 
 .foot-email {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  @apply fade-end;
 }
 </style>

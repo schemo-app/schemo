@@ -67,15 +67,15 @@ async function openCollection(id: string) {
       <DropdownMenuRoot>
         <DropdownMenuTrigger as-child>
           <button type="button" class="collection-vars">
-            <Icon name="Folder" :size="13" />
-            <span class="cap-line">{{ t('environments.collectionVariables') }}</span>
+            <Icon name="Folder" :size="14" />
+            <span class="label cap-line">{{ t('environments.collectionVariables') }}</span>
             <Icon name="ChevronRight" :size="10" :stroke-width="2.6" class="caret" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start">
           <div class="menu-options">
             <DropdownMenuItem v-for="collection in collections.tree" :key="collection.id" @select="openCollection(collection.id)">
-              <Icon name="Folder" :size="13" class="menu-mark" />
+              <Icon name="Folder" :size="14" class="menu-mark" />
               <span class="cap-line">{{ collection.name }}</span>
             </DropdownMenuItem>
           </div>
@@ -95,13 +95,17 @@ async function openCollection(id: string) {
 }
 
 .collection-vars {
-  @apply flex items-center w-full gap-2 h-7.5 px-2 border-0 rounded-md cursor-pointer bg-transparent
+  @apply flex items-center w-full gap-2 h-7 px-2 border-0 rounded-[0.4375rem] cursor-pointer bg-transparent
          text-text-secondary text-12;
   font-family: inherit;
 }
 
 .collection-vars:hover {
   @apply bg-bg-hover text-text;
+}
+
+.label {
+  @apply flex-1 min-w-0 fade-end;
 }
 
 .caret {

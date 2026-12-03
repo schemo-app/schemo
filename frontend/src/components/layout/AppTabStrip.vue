@@ -9,7 +9,6 @@ import { methodInkClass } from '../../lib/format'
 import { tabView } from '../../lib/tabView'
 import { findCollection } from '../../lib/collectionTree'
 import { useCommands } from '../../composables/useCommands'
-import { useSlotDrag } from '../../composables/useSlotDrag'
 import { useTabRow } from '../../composables/useTabRow'
 import { useInlineName } from '../../composables/useTreeEdits'
 import { saveRequest } from '../../lib/intents'
@@ -53,23 +52,34 @@ const ordered = computed(() => [
   ...tabs.tabs.filter(isCompactTab),
   ...tabs.tabs.filter((tab) => !isCompactTab(tab)),
 ])
+// What each tab shows, apart from the views below: the row sizes tabs by it, and the views read the row.
+const described = computed(() =>
+  ordered.value.map((tab) => {
+    const instance = contentOf(tab.id)
+    const draft =
+      instance && instance.kind === TabKind.TabKindRequest
+        ? { method: instance.draft.method.value, url: instance.draft.url.value, protocol: instance.draft.protocol.value }
+        : null
+    // A tab that was never shown has no draft yet; its record or kind stands in.
+    const view = tabView(tab, { tree: collections.tree, records: records.records, draft })
+    return { tab, instance, draft, view }
+  })
+)
+
 const stripEl = useTemplateRef<HTMLElement>('stripEl')
-const { tabW, tiny, compact, visibleIds, hiddenCount, hold, release } = useTabRow({
-  tabs: () => ordered.value.map((tab) => ({ id: tab.id, compact: isCompactTab(tab) })),
+const row = useTabRow({
+  tabs: () =>
+    described.value.map(({ tab, view }) => ({
+      id: tab.id,
+      compact: isCompactTab(tab),
+      title: view.title,
+      method: view.method,
+    })),
   activeId: () => tabs.activeId,
   strip: stripEl,
+  move: (id, onto) => tabs.move(id, onto),
 })
-const movable = computed(() => ordered.value.filter((tab) => !isCompactTab(tab) && visibleIds.value.has(tab.id)))
-
-const { drag, settle, noAnim, press, offsetOf } = useSlotDrag({
-  axis: 'x',
-  ids: () => movable.value.map((tab) => tab.id),
-  size: () => tabW.value + 2,
-  drop: async (id, to) => {
-    const onto = movable.value[to]?.id
-    if (onto) await tabs.move(id, onto)
-  },
-})
+const { visibleIds, hiddenCount, carried, settling, noAnim } = row
 
 // Renaming a tab renames its node, so the tree and the tab stay in step.
 interface Renaming {
@@ -100,38 +110,18 @@ function commitRename() {
   else cancelRename()
 }
 
-// Where a tab stands while another is carried: slid aside, lifted, or settling into its slot.
-function dragState(index: number, id: string) {
-  const off = offsetOf(index, id)
-  const settling = settle.value?.id === id
-  return {
-    transform: off !== 0 ? `translateX(${off}px)` : undefined,
-    lifted: drag.value?.idx === index && !settling,
-    settling,
-  }
-}
-
 const allViews = computed(() =>
-  ordered.value.map((tab, position) => {
-    const instance = contentOf(tab.id)
-    const draft =
-      instance && instance.kind === TabKind.TabKindRequest
-        ? { method: instance.draft.method.value, url: instance.draft.url.value, protocol: instance.draft.protocol.value }
-        : null
-    const view = tabView(tab, {
-      tree: collections.tree,
-      records: records.records,
-      // A tab that was never shown has no draft yet; its record or kind stands in.
-      draft,
-    })
+  described.value.map(({ tab, instance, draft, view }, position) => {
     const node = nodeOf(tab.id)
     const active = tab.id === tabs.activeId
-    const carried = drag.value
-    const over = hovered.value === tab.id && !carried
+    const carrying = !!carried.value
+    const over = hovered.value === tab.id && !carrying
     const dirty = instance?.kind === TabKind.TabKindRequest && instance.dirty.value
-    const closeOk = !carried && !tab.pinned && (active || (over && !compact.value))
     const fixed = isCompactTab(tab)
-    const lift = fixed ? null : dragState(movable.value.findIndex((one) => one.id === tab.id), tab.id)
+    const slot = fixed ? undefined : row.slotOf(tab.id)
+    const tiny = !!slot?.tiny
+    const closeOk = !carrying && !tab.pinned && (active || (over && !slot?.compact))
+    const off = slot ? row.offsetOf(tab.id) : 0
     return {
       tab,
       fixed,
@@ -142,13 +132,15 @@ const allViews = computed(() =>
       ...view,
       pinEnd: fixed && !isCompactTab(ordered.value[position + 1] ?? { pinned: false, kind: TabKind.TabKindRequest }),
       pill: over && !active,
-      showIcon: fixed || !(tiny.value && active),
-      showTitle: !fixed && !tiny.value,
+      tiny,
+      cut: !!slot?.cut,
+      showIcon: fixed || !(tiny && active),
+      showTitle: !fixed && !tiny,
       showX: !fixed && closeOk && !(dirty && !over),
-      showDot: !fixed && dirty && !(over && closeOk) && !(tiny.value && !active),
-      lifted: !!lift?.lifted,
-      settling: !!lift?.settling,
-      style: lift ? { width: `${tabW.value}px`, transform: lift.transform } : undefined,
+      showDot: !fixed && dirty && !(over && closeOk) && !(tiny && !active),
+      lifted: carried.value === tab.id && settling.value !== tab.id,
+      settling: settling.value === tab.id,
+      style: slot ? { width: `${slot.width}px`, transform: off ? `translateX(${off}px)` : undefined } : undefined,
     }
   })
 )
@@ -169,23 +161,24 @@ const switcherEntries = computed(() => allViews.value.map((entry) => ({
 function onTabDown(event: PointerEvent, id: string) {
   if (event.button !== 0 || event.ctrlKey) return
   void tabs.activate(id)
-  const at = movable.value.findIndex((tab) => tab.id === id)
-  if (at >= 0) press(event, id, at)
+  row.press(event, id)
 }
 
-// Widths are held until the pointer leaves, so closing a tab does not reflow the rest under it.
-function closeTab(id: string) {
-  hold()
-  void tabs.close(id)
+// A tab closed under a pointer that has not moved off it hands its room and the hover to the tab in
+// its place, so the next close button is right there; widths hold until the pointer leaves.
+async function closeTab(id: string) {
+  const hold = row.freeze(id)
+  await tabs.close(id)
+  if (hold && hovered.value === id && !tabs.tabs.some((tab) => tab.id === id)) hovered.value = hold()
 }
 
 function openTab() {
-  release()
+  row.release()
   void tabs.newTab()
 }
 
 function leaveStrip() {
-  if (!drag.value) release()
+  if (!carried.value) row.release()
   hovered.value = ''
 }
 
@@ -216,7 +209,7 @@ const closeHint = computed(() =>
 </script>
 
 <template>
-  <div ref="stripEl" class="tab-strip" :class="{ tiny, 'no-anim': noAnim }" @mouseleave="leaveStrip">
+  <div ref="stripEl" class="tab-strip" :class="{ 'no-anim': noAnim }" @mouseleave="leaveStrip">
     <div class="tab-scroll">
       <ContextMenu
         v-for="entry in views"
@@ -232,6 +225,8 @@ const closeHint = computed(() =>
               preview: entry.tab.preview,
               fixed: entry.fixed,
               'pin-end': entry.pinEnd,
+              tiny: entry.tiny,
+              cut: entry.cut,
               lifted: entry.lifted,
               settling: entry.settling,
             }"
@@ -245,7 +240,7 @@ const closeHint = computed(() =>
           >
             <span v-if="entry.pill" class="tab-pill"></span>
             <span v-if="entry.showIcon" class="tab-kind-slot">
-              <Icon v-if="entry.icon" :name="entry.icon" :size="14" class="tab-kind" />
+              <Icon v-if="entry.icon" :name="entry.icon" :size="16" class="tab-kind" />
               <span v-if="entry.method" class="tab-method cap-line" :class="methodInkClass(entry.method)">
                 {{ entry.method }}
               </span>
@@ -279,7 +274,7 @@ const closeHint = computed(() =>
               @pointerdown.stop
               @click.stop="closeTab(entry.tab.id)"
             >
-              <Icon name="X" :size="12" :stroke-width="2.8" />
+              <Icon name="X" :size="12" />
             </button>
           </div>
         </ContextMenuTrigger>
@@ -367,12 +362,14 @@ const closeHint = computed(() =>
   color: var(--text-secondary);
   font-size: var(--text-13);
   user-select: none;
-  transition: transform 0.2s cubic-bezier(.2, .8, .2, 1);
+  transition:
+    transform 0.2s cubic-bezier(.2, .8, .2, 1),
+    width 0.2s cubic-bezier(.2, .8, .2, 1);
   --wails-draggable: no-drag;
 }
 
 .tab.fixed,
-.tiny .tab {
+.tab.tiny {
   justify-content: center;
   padding: 0;
 }
@@ -468,13 +465,16 @@ const closeHint = computed(() =>
   @apply flex-none;
   font-family: var(--mono);
   font-size: var(--text-12);
-  font-weight: 600;
+  font-weight: 550;
 }
 
 .tab-title {
   @apply flex-1 min-w-0;
   overflow: hidden;
   white-space: nowrap;
+}
+
+.tab.cut .tab-title {
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
   mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
 }
@@ -482,7 +482,7 @@ const closeHint = computed(() =>
 .tab-rename {
   @apply flex-1 min-w-0;
   height: 1.375rem;
-  border-radius: 0.25rem;
+  border-radius: 0.375rem;
   border: 1px solid var(--accent);
   background: var(--bg-panel);
   color: var(--text);

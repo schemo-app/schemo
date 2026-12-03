@@ -93,7 +93,7 @@ function syncScroll(e: Event) {
   @apply w-full;
   height: 1.625rem;
   padding: 0 0.5rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
   font-size: var(--text-13);
 }
 

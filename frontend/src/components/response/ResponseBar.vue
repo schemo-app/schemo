@@ -47,7 +47,7 @@ const statusClass = computed(() => statusBadgeClass(record.status, {
       :hint="searchTitle"
       @click="$emit('toggleSearch')"
     >
-      <Icon name="Search" :size="16" :stroke-width="1.8" />
+      <Icon name="Search" :size="14" />
     </IconButton>
 
     <slot />
@@ -73,10 +73,10 @@ const statusClass = computed(() => statusBadgeClass(record.status, {
 
 .resp-status {
   @apply flex-none whitespace-nowrap font-semibold;
-  padding: 0.125rem 0.4375rem;
+  padding: 0.1875rem 0.5625rem;
   line-height: 1rem;
-  border-radius: 0.3125rem;
-  font-size: var(--text-12);
+  border-radius: 0.375rem;
+  font-size: var(--text-13);
 }
 
 .resp-div {

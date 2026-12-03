@@ -41,7 +41,7 @@ const emit = defineEmits<{ (e: 'close'): void }>()
         :title="t('common.close')"
         @click="emit('close')"
       >
-        <Icon name="X" :size="12" :stroke-width="2.4" />
+        <Icon name="X" :size="12" />
       </button>
     </div>
 
@@ -85,8 +85,8 @@ const emit = defineEmits<{ (e: 'close'): void }>()
 
 .close {
   @apply flex items-center justify-center flex-none border-0 cursor-pointer;
-  width: 1.625rem;
-  height: 1.625rem;
+  width: 1.75rem;
+  height: 1.75rem;
   border-radius: 0.4375rem;
   background: transparent;
   color: var(--text-tertiary);

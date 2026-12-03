@@ -29,7 +29,13 @@ const {
     <!-- An empty frame is not drawn. A workspace that has just been linked is one the account has not
     answered about yet, and a card with nothing in it says "nobody" where the truth is "not yet"; the
     line under it says which of the two it is. -->
-    <div v-if="team?.members?.length || team?.invites?.length || drafts.length" class="card">
+    <div v-if="asking && !team" class="card" :title="t('workspaces.membersLoading')">
+      <div v-for="width in [46, 34]" :key="width" class="member-skeleton">
+        <span class="sk" :style="{ width: `${width}%` }"></span>
+        <span class="sk member-skeleton-role"></span>
+      </div>
+    </div>
+    <div v-else-if="team?.members?.length || team?.invites?.length || drafts.length" class="card">
       <MemberRow
         v-for="one in team?.members ?? []"
         :key="one.userId"
@@ -38,7 +44,7 @@ const {
         :disabled="asking"
         @drop="drop(one.userId)"
       >
-        <span class="member-name">
+        <span class="member-name" data-fit-title>
           {{ one.name || one.email }}<span v-if="one.self" class="member-you"> · {{
             t('workspaces.you') }}</span>
         </span>
@@ -72,7 +78,7 @@ const {
         @drop="revoke(one.id)"
       >
         <span class="member-column">
-          <span class="member-name muted">{{ one.email || t('workspaces.inviteWaiting') }}</span>
+          <span class="member-name muted" data-fit-title>{{ one.email || t('workspaces.inviteWaiting') }}</span>
           <span v-if="one.createdAt" class="member-since">
             {{ t('workspaces.inviteSince', { ago: formatAgo(one.createdAt) }) }}
           </span>
@@ -111,11 +117,11 @@ const {
 @reference "../../style.css";
 
 .card {
-  @apply flex flex-col gap-px rounded-lg border border-border p-1;
+  @apply flex flex-col gap-px rounded-[0.625rem] border border-border p-1;
 }
 
 .member-name {
-  @apply min-w-0 text-12 overflow-hidden text-ellipsis whitespace-nowrap;
+  @apply flex-1 min-w-0 text-12 fade-end;
 }
 
 .member-name.muted {
@@ -127,11 +133,33 @@ const {
 }
 
 .member-column {
-  @apply flex flex-col min-w-0;
+  @apply flex flex-col flex-1 min-w-0;
 }
 
 .member-since {
   @apply text-10 text-text-tertiary;
+}
+
+.member-skeleton {
+  @apply flex items-center justify-between;
+  height: 2.5rem;
+  padding: 0 0.75rem;
+  gap: 0.625rem;
+}
+
+.member-skeleton + .member-skeleton {
+  border-top: 1px solid var(--line2);
+}
+
+.member-skeleton .sk {
+  height: 0.625rem;
+  border-radius: 0.3125rem;
+}
+
+.member-skeleton .member-skeleton-role {
+  width: 4rem;
+  height: 0.5rem;
+  border-radius: 0.25rem;
 }
 
 </style>

@@ -218,7 +218,7 @@ onMounted(async () => {
             <select :value="protocol" @change="pickProtocol(($event.target as HTMLSelectElement).value)">
               <option v-for="one in protocols" :key="one" :value="one">{{ one }}</option>
             </select>
-            <Icon name="ChevronDown" :size="8" :stroke-width="2.6" />
+            <Icon name="ChevronDown" :size="9" :stroke-width="2.6" />
           </span>
           <input
             v-model="host"

@@ -46,7 +46,7 @@ function keep() {
   <PopoverRoot v-if="canKeep" v-model:open="open">
     <PopoverTrigger as-child>
       <IconButton variant="bare" size="bar" class="row-mark" :hint="t('request.examples.toExamples')">
-        <Icon name="BookmarkPlus" :size="16" :stroke-width="1.8" />
+        <Icon name="BookmarkPlus" :size="16" />
       </IconButton>
     </PopoverTrigger>
     <PopoverContent class="ex-pop" align="end" @open-auto-focus.prevent="focusName">

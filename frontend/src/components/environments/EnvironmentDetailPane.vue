@@ -138,15 +138,15 @@ defineExpose({ cancelTop })
 
       <template #actions>
         <span v-if="readonly" class="badge" :title="t('environments.readonlyHint')">
-          <Icon name="Lock" :size="11" />{{ t('environments.readonly') }}
+          <Icon name="Lock" :size="14" />{{ t('environments.readonly') }}
         </span>
-        <span v-if="isActive" class="in-use"><Icon name="Check" :size="12" :stroke-width="2.4" />{{ t('environments.inUse') }}</span>
+        <span v-if="isActive" class="in-use"><Icon name="Check" :size="14" />{{ t('environments.inUse') }}</span>
         <button v-else-if="env" type="button" class="use" :title="t('environments.useHint')" @click="use">
           {{ t('environments.use') }}
         </button>
 
         <IconButton
-          size="lg"
+          size="bar"
           :class="{ on: textMode }"
           :hint="t('environments.textMode')"
           :aria-label="t('environments.textMode')"
@@ -158,7 +158,7 @@ defineExpose({ cancelTop })
 
         <DropdownMenuRoot>
           <DropdownMenuTrigger as-child>
-            <IconButton size="lg" :hint="t('common.options')" :aria-label="t('common.options')"><Icon name="Ellipsis" :size="14" /></IconButton>
+            <IconButton size="bar" :hint="t('common.options')" :aria-label="t('common.options')"><Icon name="Ellipsis" :size="14" /></IconButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <template v-if="env">
@@ -224,7 +224,7 @@ defineExpose({ cancelTop })
 }
 
 .name-input {
-  @apply min-w-0 h-7 px-2 rounded-md text-13 font-semibold text-text outline-none;
+  @apply min-w-0 h-8 px-2 rounded-lg text-13 font-semibold text-text outline-none;
   width: 14rem;
   font-family: inherit;
   background: var(--bg-inset);

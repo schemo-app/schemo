@@ -390,8 +390,8 @@ function useWholeWidth(target: MaybeRefOrGetter<HTMLElement | null | undefined>,
 
 .save-icon {
   @apply relative flex items-center justify-center border-0 bg-transparent cursor-default;
-  width: 2.375rem;
-  height: 2.375rem;
+  width: 2.25rem;
+  height: 2.25rem;
   border-radius: 0.5625rem;
   color: var(--text-tertiary);
 }

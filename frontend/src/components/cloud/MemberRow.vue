@@ -33,7 +33,7 @@ defineEmits<{ (e: 'drop'): void }>()
       :disabled
       @click="$emit('drop')"
     >
-      <Icon :name="dropIcon" :size="14" :stroke-width="1.8" />
+      <Icon :name="dropIcon" :size="14" />
     </IconButton>
     <span v-else></span>
   </div>

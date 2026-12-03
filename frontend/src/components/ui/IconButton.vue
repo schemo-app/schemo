@@ -109,13 +109,13 @@ const hintArmed = useHoverArrival(hintEl)
 .icon-btn--sm {
   width: 1.25rem;
   height: 1.25rem;
-  border-radius: 0.25rem;
+  border-radius: 0.3125rem;
 }
 
 .icon-btn--md {
   width: 1.5rem;
   height: 1.5rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
 }
 
 .icon-btn--lg {
@@ -125,21 +125,21 @@ const hintArmed = useHoverArrival(hintEl)
 }
 
 .icon-btn--xl {
-  width: 1.625rem;
-  height: 1.625rem;
-  border-radius: 0.3125rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.4375rem;
 }
 
 .icon-btn--bar {
   width: 1.75rem;
   height: 1.75rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.4375rem;
 }
 
 .icon-btn--tab {
   width: 1.875rem;
   height: 1.875rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.4375rem;
 }
 
 .icon-btn--outline {

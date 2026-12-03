@@ -92,13 +92,13 @@ function giveUp() {
           :hint="t('common.close')"
           @click="emit('close')"
         >
-          <Icon name="X" :size="14" :stroke-width="2.2" />
+          <Icon name="X" :size="14" />
         </IconButton>
       </header>
 
       <div v-if="step === 'start'" class="modal-body start">
         <span class="mark">
-          <Icon name="FileText" :size="24" :stroke-width="1.7" />
+          <Icon name="FileText" :size="24" />
         </span>
         <div class="titles">
           <span class="title">{{ t('account.dialog.startTitle') }}</span>
@@ -106,7 +106,7 @@ function giveUp() {
         </div>
 
         <button class="wide" @click="start">
-          <Icon name="AppWindow" :size="14" :stroke-width="1.9" />
+          <Icon name="AppWindow" :size="14" />
           <span class="cap-line">{{ t('account.dialog.browser') }}</span>
         </button>
 
@@ -153,7 +153,7 @@ function giveUp() {
 
       <div v-else class="modal-body start">
         <span class="mark" :class="{ bad: step === 'refused' }">
-          <Icon :name="step === 'done' ? 'Check' : 'X'" :size="24" :stroke-width="1.9" />
+          <Icon :name="step === 'done' ? 'Check' : 'X'" :size="24" />
         </span>
         <div class="titles">
           <span class="title">
@@ -236,7 +236,7 @@ function giveUp() {
 }
 
 .wide {
-  @apply w-full h-9 inline-flex items-center justify-center gap-2 rounded-lg border-0
+  @apply w-full h-9 inline-flex items-center justify-center gap-2 rounded-[0.5625rem] border-0
          bg-accent text-accent-text text-13 font-semibold cursor-pointer;
   font-family: inherit;
 }
@@ -285,13 +285,13 @@ function giveUp() {
 }
 
 .server-field {
-  @apply flex-1 min-w-0 h-7.5 px-2.5 border border-border-strong rounded-[0.3125rem] bg-bg-panel
+  @apply flex-1 min-w-0 h-7.5 px-2.5 border border-border-strong rounded-[0.4375rem] bg-bg-panel
          text-12 text-text-secondary;
   font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, monospace;
 }
 
 .server-apply {
-  @apply flex-none h-7.5 px-2.5 border border-border-strong rounded-[0.3125rem] bg-bg-panel
+  @apply flex-none h-7.5 px-2.5 border border-border-strong rounded-[0.4375rem] bg-bg-panel
          text-text text-13 cursor-pointer;
   font-family: inherit;
 }

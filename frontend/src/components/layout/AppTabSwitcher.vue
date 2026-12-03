@@ -113,14 +113,14 @@ useEventListener(window, 'keyup', (event: KeyboardEvent) => {
         <div v-for="(entry, i) in filtered" :id="`open-tab-${entry.id}`" :key="entry.id" class="navigation-popover-row switcher-row" role="option" :aria-selected="entry.id === selected?.id" :data-selected="entry.id === selected?.id" @mouseenter="index = i" @click="choose(entry)">
           <span class="switcher-mark">
             <span v-if="entry.method" class="switcher-method" :class="methodInkClass(entry.method)">{{ entry.method }}</span>
-            <Icon v-else-if="entry.icon" :name="entry.icon" :size="14" :stroke-width="1.8" />
+            <Icon v-else-if="entry.icon" :name="entry.icon" :size="14" />
           </span>
           <span class="switcher-title" :class="{ current: tabs.activeId === entry.id, preview: entry.preview }">{{ entry.title }}</span>
           <span v-if="entry.sub" class="switcher-sub">{{ entry.sub }}</span>
           <span class="switcher-slot">
             <button v-if="entry.id === selected?.id && !entry.pinned" type="button" class="switcher-close" :title="t('tabs.closeTab')" :aria-label="t('tabs.closeTab')" @click.stop="tabs.close(entry.id)"><Icon name="X" :size="10" /></button>
             <span v-else-if="entry.dirty" class="switcher-dirty" :title="t('tabs.unsavedClose')"></span>
-            <Icon v-else-if="entry.pinned" name="Pin" :size="11" />
+            <Icon v-else-if="entry.pinned" name="Pin" :size="12" />
           </span>
         </div>
         <div v-if="!filtered.length" class="navigation-popover-empty">{{ t('common.nothingFound') }}</div>
@@ -137,7 +137,7 @@ useEventListener(window, 'keyup', (event: KeyboardEvent) => {
 
 .tab-overflow {
   @apply flex items-center flex-none border-0 cursor-default;
-  height: 1.625rem;
+  height: 1.75rem;
   margin-left: 0.3125rem;
   padding: 0 0.3125rem 0 0.5rem;
   gap: 0.25rem;
@@ -172,11 +172,11 @@ useEventListener(window, 'keyup', (event: KeyboardEvent) => {
 .switcher-method {
   font-family: var(--mono);
   font-size: var(--text-12);
-  font-weight: 600;
+  font-weight: 550;
 }
 
 .switcher-title {
-  @apply flex-1 min-w-0 truncate;
+  @apply flex-1 min-w-0 fade-end;
 }
 
 .switcher-title.current {

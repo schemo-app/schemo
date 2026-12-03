@@ -35,6 +35,28 @@ test('a team that arrives after the workspace on screen has changed is not drawn
   assert.deepEqual(team.value, { members: [{ id: 'b' }] })
 })
 
+test('switching workspaces draws no team until the new one answers, so the skeleton stands in', async () => {
+  const answers = new Map()
+  globalThis.members.Team = (id) => new Promise((resolve) => answers.set(id, resolve))
+
+  const workspace = ref({ id: 'first', remoteId: 'r1' })
+  const { team, asking } = useWorkspaceTeam(workspace, ref('team'))
+  await nextTick()
+  answers.get('first')({ members: [{ id: 'a' }] })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(team.value, { members: [{ id: 'a' }] })
+
+  workspace.value = { id: 'second', remoteId: 'r2' }
+  await nextTick()
+  assert.equal(team.value, null)
+  assert.equal(asking.value, true)
+
+  answers.get('second')({ members: [{ id: 'b' }] })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(team.value, { members: [{ id: 'b' }] })
+  assert.equal(asking.value, false)
+})
+
 test('a committed removal is refreshed even when its response fails', async () => {
   let people = [{userId:'owner'}, {userId:'guest'}]
   globalThis.members.Team = async () => ({members:[...people]})

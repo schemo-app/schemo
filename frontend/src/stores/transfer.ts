@@ -60,7 +60,7 @@ export const useTransferStore = defineStore('transfer', () => {
   // would have been.
   function refusedReadOnly(): boolean {
     if (workspaces.canWrite) return false
-    toast.show(t('errors.codes.workspaceReadOnly'))
+    toast.show(t('errors.codes.workspaceReadOnly'), 'error')
     return true
   }
 

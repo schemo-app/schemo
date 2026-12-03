@@ -206,13 +206,13 @@ function addRequest() {
         <span class="cap-line">{{ runLabel }}</span>
       </button>
       <button type="button" class="col-btn col-new" :disabled="!workspaces.canWrite" @click="addRequest">
-        <Icon name="Plus" :size="12" :stroke-width="2.4" />
+        <Icon name="Plus" :size="14" />
         <span class="cap-line">{{ t('collections.requestShort') }}</span>
       </button>
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
           <button type="button" class="col-btn col-options" :aria-label="t('common.options')" :title="t('common.options')">
-            <Icon name="Ellipsis" :size="18" />
+            <Icon name="Ellipsis" :size="14" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent class="tree-menu" align="end">

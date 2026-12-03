@@ -9,7 +9,7 @@ defineProps<{ title: string; text: string; icon?: IconName }>()
 <template>
   <div class="empty">
     <div class="box">
-      <Icon v-if="icon" :name="icon" :size="28" :stroke-width="1.6" class="mark" />
+      <Icon v-if="icon" :name="icon" :size="24" class="mark" />
       <span class="title">{{ title }}</span>
       <span class="text">{{ text }}</span>
       <slot />

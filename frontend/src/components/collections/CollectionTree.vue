@@ -17,6 +17,8 @@ import {
 import { useCollectionsStore } from '../../stores/collections'
 import { usePublicationsStore } from '../../stores/publications'
 import { useWorkspacesStore } from '../../stores/workspaces'
+import { useSyncStore } from '../../stores/sync'
+import { SyncState } from '../../../bindings/schemo/internal/domain'
 import { filterTree } from '../../lib/collectionTree'
 import { rem } from '../../lib/units'
 import { NEW_REQUEST_METHOD, useTreeEdits } from '../../composables/useTreeEdits'
@@ -26,6 +28,19 @@ import { t } from '../../i18n'
 const collections = useCollectionsStore()
 const publications = usePublicationsStore()
 const workspaces = useWorkspacesStore()
+const sync = useSyncStore()
+
+// A linked workspace that has never come down has nothing local yet: its tree is still on the way.
+const firstSync = computed(() => {
+  const workspace = sync.workspaces.find((one) => one.id === workspaces.activeId)
+  return Boolean(workspace?.remoteId) && !workspace?.syncedAt &&
+    workspace?.state !== SyncState.SyncPaused && collections.tree.length === 0
+})
+
+// The design's placeholder rows: [indent, method bar or 0, name width in %].
+const SKELETON_ROWS = [
+  [0, 0, 55], [0.875, 0, 40], [1.75, 1, 52], [1.75, 1, 38], [1.75, 1, 46], [0, 0, 48], [0.875, 1, 42], [0.875, 1, 56],
+] as const
 
 const shown = computed(() => filterTree(collections.tree, collections.filter))
 const visible = computed(() => flattenTree(shown.value, (id) => !!collections.expanded[id]))
@@ -168,6 +183,12 @@ defineExpose({ cancelTop })
     </div>
 
     <div ref="treeEl" class="tree-scroll" :style="methodStyle" @click.capture="onClickCapture">
+      <div v-if="firstSync" class="tree-skeleton" :title="t('status.syncing')">
+        <div v-for="([indent, method, width], index) in SKELETON_ROWS" :key="index" class="tree-skeleton-row" :style="{ paddingLeft: `${0.5 + indent}rem` }">
+          <span v-if="method" class="sk tree-skeleton-method"></span>
+          <span class="sk tree-skeleton-name" :style="{ width: `${width}%` }"></span>
+        </div>
+      </div>
       <div v-for="row in visible" :key="row.id" class="tree-node">
         <ContextMenu @update:open="(open: boolean) => onMenuOpen(row, open)">
           <ContextMenuTrigger as-child>
@@ -226,7 +247,7 @@ defineExpose({ cancelTop })
                 @keydown="onRenameKeydown"
                 @blur="commitRenameFrom(row.id)"
               />
-              <span v-else class="panel-address" :title="row.name">{{ row.name }}</span>
+              <span v-else class="panel-address" data-fit-title>{{ row.name }}</span>
 
               <button
                 v-if="renamingId !== row.id"
@@ -309,7 +330,7 @@ defineExpose({ cancelTop })
 }
 
 .panel-head :deep(.panel-add) {
-  @apply w-[1.375rem] h-[1.375rem] rounded-[0.3125rem] text-text-tertiary;
+  @apply w-6 h-6 rounded-md text-text-tertiary;
 }
 
 .panel-head :deep(.panel-add:hover:not(:disabled)) {
@@ -378,6 +399,27 @@ defineExpose({ cancelTop })
 
 .row-creating {
   @apply cursor-default;
+}
+
+.tree-skeleton {
+  @apply flex flex-col gap-px;
+}
+
+.tree-skeleton-row {
+  @apply flex flex-none items-center;
+  height: 1.75rem;
+  gap: 0.5rem;
+}
+
+.tree-skeleton-method {
+  width: 1.875rem;
+  height: 0.5625rem;
+  border-radius: 0.25rem;
+}
+
+.tree-skeleton-name {
+  height: 0.625rem;
+  border-radius: 0.3125rem;
 }
 
 .no-results {

@@ -110,7 +110,7 @@ watch(() => collections.tree, (tree) => {
       :aria-label="item.label"
       @click="closePeek(); item.open()"
     >
-      <Icon :name="item.icon" :size="18" :stroke-width="1.7" />
+      <Icon :name="item.icon" :size="16" />
       <span v-if="item.mark" class="rail-dot" :class="item.mark"></span>
     </button>
     <span class="rail-divider"></span>
@@ -213,7 +213,7 @@ watch(() => collections.tree, (tree) => {
 .rail-btn {
   @apply flex items-center justify-center flex-none relative border-0 cursor-default;
   width: 2.375rem;
-  height: 2.125rem;
+  height: 2rem;
   padding: 0;
   border-radius: 0.5rem;
   background: transparent;
@@ -234,7 +234,7 @@ watch(() => collections.tree, (tree) => {
   @apply flex items-center justify-center;
   width: 1.375rem;
   height: 1.375rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
   background: color-mix(in srgb, var(--rail-ink) 20%, transparent);
   color: var(--rail-ink);
   font-size: var(--text-12);

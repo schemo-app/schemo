@@ -59,7 +59,7 @@ function add(names: string[]) {
         :class="{ open }"
         :title="t('counts.variablesMissing', missing.length)"
       >
-        <Icon name="TriangleAlert" :size="14" :stroke-width="2" />
+        <Icon name="TriangleAlert" :size="14" />
       </button>
     </PopoverTrigger>
     <PopoverContent class="var-help" align="end" :side-offset="6">
@@ -103,7 +103,7 @@ function add(names: string[]) {
 @reference "../../style.css";
 
 .var-mark {
-  @apply flex-none inline-flex items-center justify-center w-6 h-6 rounded-[0.25rem] cursor-pointer
+  @apply flex-none inline-flex items-center justify-center w-6 h-6 rounded-md cursor-pointer
          border-0 bg-transparent;
   margin: 0 0.5rem;
   color: var(--red-text);

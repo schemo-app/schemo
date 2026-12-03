@@ -228,7 +228,6 @@ async function commit() {
         <Icon
           :name="review.source.kind === SpecKind.SpecURL ? 'Link' : 'FileText'"
           :size="16"
-          :stroke-width="1.7"
           class="file-icon"
         />
         <div class="file-text">
@@ -275,11 +274,11 @@ async function commit() {
     <template #foot>
       <span v-if="choosing" class="foot-note">{{ t(via === 'url' ? 'spec.urlHint' : 'spec.fileHint') }}</span>
       <span v-else-if="review && !rows.length" class="foot-note">
-        <Icon name="Check" :size="13" :stroke-width="2.6" class="note-ok" />
+        <Icon name="Check" :size="12" class="note-ok" />
         {{ t('spec.nothing') }}
       </span>
       <span v-else-if="rows.length && unsaved.length" class="foot-note">
-        <Icon name="TriangleAlert" :size="13" :stroke-width="2.2" class="note-warn" />
+        <Icon name="TriangleAlert" :size="12" class="note-warn" />
         {{ t('spec.dirty', { names: unsaved.join(', ') }) }}
       </span>
       <DialogButton @click="transfer.closeTransfer()">{{ t('transfer.cancel') }}</DialogButton>
@@ -378,7 +377,7 @@ async function commit() {
   @apply flex-none border-0 cursor-pointer;
   height: 1.625rem;
   padding: 0 0.5rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
   background: transparent;
   color: var(--accent);
   font: inherit;

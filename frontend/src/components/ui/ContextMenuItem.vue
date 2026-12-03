@@ -10,7 +10,7 @@ const forwarded = useForwardProps(reactiveOmit(props, 'icon', 'shortcut'))
 <template>
   <ContextMenuItem v-bind="forwarded" class="menu-item">
     <template v-if="icon">
-      <span class="menu-mark"><Icon :name="icon" :size="14" :stroke-width="1.8" /></span>
+      <span class="menu-mark"><Icon :name="icon" :size="14" /></span>
       <span class="menu-label-text cap-line"><slot /></span>
     </template>
     <slot v-else />

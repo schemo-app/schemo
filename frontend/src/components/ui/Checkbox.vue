@@ -37,7 +37,7 @@ defineOptions({ inheritAttrs: false })
   @apply flex-none flex items-center justify-center cursor-pointer text-white;
   width: 1.125rem;
   height: 1.125rem;
-  border-radius: 0.25rem;
+  border-radius: 0.3125rem;
   border: 1px solid var(--border-strong);
   background: var(--bg-panel);
   transition: background-color 0.15s ease, border-color 0.15s ease;

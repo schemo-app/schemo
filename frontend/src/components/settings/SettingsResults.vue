@@ -43,7 +43,7 @@ const groups = computed(() => {
             </span>
             <span class="path">{{ group.name }} › {{ hit.group }}</span>
           </span>
-          <Icon name="ChevronRight" :size="12" :stroke-width="2.4" class="caret" />
+          <Icon name="ChevronRight" :size="12" class="caret" />
         </button>
       </div>
     </div>

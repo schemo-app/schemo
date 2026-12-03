@@ -155,7 +155,7 @@ watchEffect(() => (matches.value = rows.value.length))
         </PopoverContent>
       </Popover>
       <Button size="sm" :disabled="saving || !visible.length" @click="exportCSV">
-        <Icon name="Download" :size="13" />
+        <Icon name="Download" :size="12" />
         CSV
       </Button>
     </div>
@@ -187,7 +187,7 @@ watchEffect(() => (matches.value = rows.value.length))
                 @click="emit('inspect', row.path)"
               >
                 {{ row.number }}
-                <Icon name="ArrowUpRight" :size="11" />
+                <Icon name="ArrowUpRight" :size="12" />
               </button>
             </td>
             <td v-for="cell in row.cells" :key="cell.id" :title="cell.text">

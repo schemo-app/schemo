@@ -150,7 +150,7 @@ function confirmMove() {
   <div class="vars">
     <div class="tools">
       <div class="search">
-        <Icon name="Search" :size="13" />
+        <Icon name="Search" :size="12" />
         <Input v-model="query" variant="bare" size="sm" :placeholder="t('collections.varsSearch')" />
       </div>
       <DropdownMenuRoot v-if="hasBlocks">
@@ -186,7 +186,7 @@ function confirmMove() {
               <button type="button" class="scope" :class="{ all: !set }">
                 <span v-if="set" class="dot" :style="{ background: dotOf(environments.envOf(set)?.color ?? '') }"></span>
                 <span class="cap-line">{{ environments.envOf(set)?.name ?? t('collections.varsAll') }}</span>
-                <Icon v-if="locked(set)" name="Lock" :size="11" class="caret" />
+                <Icon v-if="locked(set)" name="Lock" :size="12" class="caret" />
               </button>
             </DropdownMenuTrigger>
             <EnvironmentMenu :selected="set" :none-label="t('collections.varsAllEnvironments')" writable-only :manage="false" align="start" @select="move(set, variable, $event)" />
@@ -292,7 +292,7 @@ function confirmMove() {
 }
 
 .scope {
-  height: 26px;
+  height: 28px;
   margin-left: -8px;
 }
 

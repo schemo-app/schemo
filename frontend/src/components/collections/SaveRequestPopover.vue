@@ -163,7 +163,7 @@ async function save() {
         <div class="head">{{ t('collections.saveCollection') }}</div>
 
         <label class="search">
-          <Icon name="Search" :size="14" :stroke-width="1.9" />
+          <Icon name="Search" :size="14" />
           <input
             ref="searchInput"
             v-model="query"
@@ -184,8 +184,8 @@ async function save() {
             @click="chosen = row.key"
           >
             <span class="place-mark">
-              <Icon v-if="row.key === chosen" name="Check" :size="14" :stroke-width="2.6" />
-              <Icon v-else-if="row.created" name="Plus" :size="14" :stroke-width="2.2" />
+              <Icon v-if="row.key === chosen" name="Check" :size="14" />
+              <Icon v-else-if="row.created" name="Plus" :size="14" />
             </span>
             <span class="place-text">
               <span class="place-name">{{ row.name }}</span>

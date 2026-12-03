@@ -16,7 +16,7 @@ const { open, groups } = useAppMenu()
       <button class="menu-btn" :class="{ open }" :title="t('appMenu.title')">
         <!-- The library stands the outer lines at 5 and 19 of 24, which at 16px is between pixels;
              drawn without smoothing they are three lines of one pixel, evenly apart. -->
-        <Icon name="Menu" :size="16" :stroke-width="1.8" class="menu-glyph" />
+        <Icon name="Menu" :size="16" class="menu-glyph" />
       </button>
     </DropdownMenuTrigger>
 
@@ -38,7 +38,7 @@ const { open, groups } = useAppMenu()
                 @select="row.run?.()"
               >
                 <span class="menu-mark">
-                  <Icon v-if="row.checked" name="Check" :size="12" :stroke-width="2.6" />
+                  <Icon v-if="row.checked" name="Check" :size="12" />
                 </span>
                 <span class="app-menu-item cap-line">{{ t(row.label) }}</span>
                 <span v-if="row.kbd" class="menu-key">{{ row.kbd }}</span>
@@ -59,7 +59,7 @@ const { open, groups } = useAppMenu()
   width: 2rem;
   height: 1.75rem;
   border: 0;
-  border-radius: 0.3125rem;
+  border-radius: 0.4375rem;
   background: transparent;
   color: var(--text-secondary);
   cursor: default;

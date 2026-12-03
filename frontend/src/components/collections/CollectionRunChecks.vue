@@ -13,7 +13,7 @@ const checks = computed(() => runs.value.flatMap(run => run.tests ?? []))
   <div class="run-checks">
     <p v-if="isLoading" class="px-2.5 py-1.5 text-text-tertiary">{{ t('response.scripts.loading') }}</p>
     <div v-for="(check, index) in checks" :key="index" class="run-check">
-      <Icon :name="check.passed ? 'Check' : 'X'" :size="13" :class="check.passed ? 'text-green' : 'text-red'" />
+      <Icon :name="check.passed ? 'Check' : 'X'" :size="12" :class="check.passed ? 'text-green' : 'text-red'" />
       <span class="min-w-0 break-words">
         {{ check.name }}
         <span v-if="check.error" class="block text-12 text-text-tertiary">{{ check.error }}</span>

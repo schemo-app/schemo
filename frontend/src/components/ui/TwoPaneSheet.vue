@@ -44,7 +44,7 @@ function onEscape(event: KeyboardEvent) {
               :title="`${t('common.close')} · Esc`"
               @click="emit('close')"
             >
-              <Icon name="X" :size="14" :stroke-width="2.5" />
+              <Icon name="X" :size="14" />
             </button>
           </div>
 

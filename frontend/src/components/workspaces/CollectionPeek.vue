@@ -71,7 +71,7 @@ function openFirst() {
   </div>
   <button type="button" class="navigation-popover-footer" @click="choose(collection.id)">
     <span class="peek-name">{{ t('collections.openNamed', { name: collection.name }) }}</span>
-    <Icon name="ArrowUpRight" :size="12" :stroke-width="2.2" />
+    <Icon name="ArrowUpRight" :size="12" />
   </button>
 </template>
 

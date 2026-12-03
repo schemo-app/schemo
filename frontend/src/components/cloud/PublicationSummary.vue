@@ -40,7 +40,7 @@ const events = computed(() => eventsOf(props.details?.versions, props.details?.i
         <button v-for="row in top" :key="row.requestId || row.name" type="button" class="top" :disabled="!row.requestId"
           @click="row.requestId && emit('open', row.requestId)">
           <span class="top-method" :class="methodInkClass(row.method)">{{ row.method }}</span>
-          <span class="top-name">{{ row.name }}</span>
+          <span class="top-name" data-fit-title>{{ row.name }}</span>
           <span class="top-track"><span class="top-fill" :style="{ width: row.share }"></span></span>
           <span class="top-n">{{ formatNumber(row.opens) }}</span>
         </button>
@@ -56,10 +56,10 @@ const events = computed(() => eventsOf(props.details?.versions, props.details?.i
         </div>
         <PublicationChangeRows :notes="waiting" />
         <div v-if="!props.notes.length && !props.behind" class="quiet ok">
-          <Icon name="Check" :size="13" :stroke-width="2.6" class="mark-ok" />{{ t('publications.noChanges') }}
+          <Icon name="Check" :size="12" class="mark-ok" />{{ t('publications.noChanges') }}
         </div>
         <div v-else-if="!props.notes.length" class="quiet">
-          <Icon name="TriangleAlert" :size="13" :stroke-width="2.2" class="mark-warn" />{{ t('publications.changesPending') }}
+          <Icon name="TriangleAlert" :size="12" class="mark-warn" />{{ t('publications.changesPending') }}
         </div>
       </section>
 
@@ -67,7 +67,7 @@ const events = computed(() => eventsOf(props.details?.versions, props.details?.i
         <div class="head"><span class="head-title">{{ t('publications.events') }}</span></div>
         <div v-for="(event, at) in events" :key="at" class="event">
           <span class="event-when">{{ event.when }}</span>
-          <span class="event-text">{{ event.text }}<span class="event-note"> · {{ event.note }}</span></span>
+          <span class="event-text" data-fit-title>{{ event.text }}<span class="event-note"> · {{ event.note }}</span></span>
         </div>
       </section>
     </div>
@@ -137,11 +137,11 @@ const events = computed(() => eventsOf(props.details?.versions, props.details?.i
   width: 3.25rem;
   font-family: var(--mono);
   font-size: var(--text-12);
-  font-weight: 700;
+  font-weight: 550;
 }
 
 .top-name {
-  @apply flex-1 min-w-0 truncate;
+  @apply flex-1 min-w-0 fade-end;
 }
 
 .top-track {
@@ -200,7 +200,7 @@ const events = computed(() => eventsOf(props.details?.versions, props.details?.i
 }
 
 .event-text {
-  @apply flex-1 min-w-0 truncate;
+  @apply flex-1 min-w-0 fade-end;
 }
 
 .event-note {

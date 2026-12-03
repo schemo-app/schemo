@@ -140,7 +140,7 @@ function patchValue(id: string, value: string) {
         :title="t(bulkEditing ? 'request.pane.backToTable' : 'request.pane.bulkEdit')"
         :aria-label="t(bulkEditing ? 'request.pane.backToTable' : 'request.pane.bulkEdit')"
         @click="pickMode(bulkEditing ? 'table' : 'text')"
-      ><Icon name="AlignLeft" :size="15" :stroke-width="1.9" /></button>
+      ><Icon name="AlignLeft" :size="14" /></button>
     </Teleport>
     <template v-if="pathRows.length">
       <div class="kv-group section-label">{{ t('request.pane.pathTitle') }}</div>
@@ -212,7 +212,7 @@ function patchValue(id: string, value: string) {
           :title="t('request.pane.autoTitle')"
         >
           <span class="header-auto-check">
-            <Icon name="Check" :size="11" :stroke-width="3.2" />
+            <Icon name="Check" :size="12" />
           </span>
           <span class="header-auto-name mono">
             <span class="truncate">{{ row.name }}</span>
@@ -245,7 +245,7 @@ function patchValue(id: string, value: string) {
           class="kv-row auto-row"
           :title="t('request.pane.autoTitle')"
         >
-          <Icon name="Lock" :size="12" :stroke-width="1.9" class="auto-lock" />
+          <Icon name="Lock" :size="12" class="auto-lock" />
           <span class="auto-name mono">{{ row.name }}</span>
           <span class="auto-value">
             <span class="auto-text mono">{{ row.value }}</span>
@@ -380,7 +380,7 @@ button.header-auto-badge:hover {
   height: 1.75rem;
   padding: 0 0.5rem 0 0.25rem;
   margin-left: -0.25rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.4375rem;
   background: transparent;
   font-family: inherit;
   font-size: var(--text-13);
@@ -438,7 +438,7 @@ button.header-auto-badge:hover {
   @apply flex-none cursor-pointer border-0 text-accent;
   height: 1.25rem;
   padding: 0 0.4375rem;
-  border-radius: 0.25rem;
+  border-radius: 0.3125rem;
   background: var(--accent-soft);
   font-family: inherit;
   font-size: var(--text-11);

@@ -280,7 +280,7 @@ defineExpose({
           :aria-label="t(editing ? 'request.docs.finishEditing' : 'request.docs.editDescription')"
           @click="toggleEditing"
         >
-          <Icon name="Pencil" :size="15" :stroke-width="1.9" />
+          <Icon name="Pencil" :size="14" />
         </button>
         <button
           v-if="editing"
@@ -292,7 +292,7 @@ defineExpose({
           :title="hint ? `${t('request.docs.source')} · ${hint}` : t('request.docs.source')"
           @click="toggleMarkdown"
         >
-          <Icon name="FileCode" :size="15" :stroke-width="1.9" />
+          <Icon name="FileCode" :size="14" />
         </button>
       </div>
     </Teleport>
@@ -308,7 +308,7 @@ defineExpose({
             @mousedown.prevent="toggleMenu('block')"
           >
             <span class="cap-line">{{ blockLabel }}</span>
-            <Icon name="ChevronDown" :size="8" :stroke-width="3" class="doc-blk-caret" />
+            <Icon name="ChevronDown" :size="9" :stroke-width="3" class="doc-blk-caret" />
           </IconButton>
           <div v-if="openMenu === 'block'" class="doc-pop doc-blk-pop">
             <button
@@ -324,7 +324,6 @@ defineExpose({
                 v-if="blankBlock === item.tag"
                 name="Check"
                 :size="12"
-                :stroke-width="2.8"
                 class="doc-check"
               />
             </button>
@@ -344,7 +343,7 @@ defineExpose({
             @mousedown.prevent="tool.run()"
           >
             <span v-if="tool.letter" class="doc-letter cap-line" :class="`doc-${tool.key}`">{{ tool.letter }}</span>
-            <Icon v-else-if="tool.icon" :name="tool.icon" :size="12" :stroke-width="1.8" />
+            <Icon v-else-if="tool.icon" :name="tool.icon" :size="14" />
           </IconButton>
         </template>
 
@@ -357,7 +356,7 @@ defineExpose({
             :hint="t('request.docs.moreTitle')"
             @mousedown.prevent="toggleMenu('more')"
           >
-            <Icon name="Ellipsis" :size="12" :stroke-width="1.8" />
+            <Icon name="Ellipsis" :size="12" />
           </IconButton>
           <div v-if="openMenu === 'more'" class="doc-pop doc-more-pop">
             <button
@@ -367,7 +366,7 @@ defineExpose({
               class="doc-more-item"
               @mousedown.prevent="runCommand(item.command)"
             >
-              <Icon :name="item.icon" :size="12" :stroke-width="1.8" />
+              <Icon :name="item.icon" :size="12" />
               <span class="cap-line">{{ t(item.label) }}</span>
             </button>
           </div>
@@ -487,7 +486,7 @@ defineExpose({
 .doc-tools :deep(.doc-tb) {
   min-width: 1.75rem;
   height: 1.75rem;
-  border-radius: 0.375rem;
+  border-radius: 0.4375rem;
 }
 
 .doc-letter {
@@ -549,7 +548,7 @@ defineExpose({
   @apply flex items-center justify-between cursor-pointer border-0 bg-transparent text-text;
   height: 2.125rem;
   padding: 0 0.625rem;
-  border-radius: 0.4375rem;
+  border-radius: 0.5rem;
   font-family: inherit;
 }
 
@@ -573,7 +572,7 @@ defineExpose({
   height: 2rem;
   gap: 0.625rem;
   padding: 0 0.625rem;
-  border-radius: 0.4375rem;
+  border-radius: 0.5rem;
   font-family: inherit;
   font-size: inherit;
 }
@@ -726,9 +725,9 @@ defineExpose({
 
 .doc-empty-start {
   @apply cursor-pointer border-0 font-semibold;
-  height: 1.875rem;
+  height: 2rem;
   padding: 0 0.875rem;
-  border-radius: 0.4375rem;
+  border-radius: 0.5rem;
   background: var(--accent);
   color: var(--accent-text);
   margin-top: 0.3125rem;

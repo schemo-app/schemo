@@ -55,7 +55,7 @@ export function useRequestSend(source: RequestSource) {
     const missingOperation = protocol.value.operationRequired?.(source.options)
     if (missingOperation) {
       void pickOperation.trigger()
-      toast.show(t(missingOperation))
+      toast.show(t(missingOperation), 'error')
       return
     }
     try {

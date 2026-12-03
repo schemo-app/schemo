@@ -42,7 +42,7 @@ function selectMessage(message: SavedMessage) {
 function saveMessage() {
   const message = { data: source.body.trim(), format: format.value }
   if (!message.data) {
-    toast.show(t('request.protocol.enterMessage'))
+    toast.show(t('request.protocol.enterMessage'), 'error')
     return
   }
   source.setOptions({ messages: [message, ...saved.value.filter(row => !sameMessage(row, message))].slice(0, 6) })
@@ -89,7 +89,7 @@ function oneLine(text: string) {
               variant="danger" :title="t('common.delete')" :aria-label="t('common.delete')"
               @pointerdown.stop @click.stop="removeMessage(message)"
             >
-              <Icon name="X" :size="12" :stroke-width="2.4" />
+              <Icon name="X" :size="12" />
             </IconButton>
           </DropdownMenuItem>
         </DropdownMenuContent>

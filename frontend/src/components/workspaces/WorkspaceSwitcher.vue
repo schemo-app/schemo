@@ -25,7 +25,7 @@ const workspaces = useWorkspacesStore()
       >
         <WorkspaceAvatar :workspace="workspaces.active" size="sm" />
         <span v-if="!compact" class="workspace-name">{{ workspaceName(workspaces.active) }}</span>
-        <Icon v-if="!compact" name="ChevronsUpDown" :size="12" :stroke-width="2.4" class="workspace-chevron" />
+        <Icon v-if="!compact" name="ChevronsUpDown" :size="12" class="workspace-chevron" />
       </button>
     </DropdownMenuTrigger>
     <WorkspaceMenu :side="compact ? 'right' : 'bottom'" />
@@ -61,7 +61,7 @@ const workspaces = useWorkspacesStore()
 }
 
 .workspace-name {
-  @apply flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap;
+  @apply flex-1 min-w-0 fade-end;
 }
 
 .workspace-chevron {

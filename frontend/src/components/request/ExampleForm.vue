@@ -186,7 +186,7 @@ async function addHeader(name: string, value: string): Promise<boolean> {
             :aria-label="t('request.examples.format')"
             @click="formatBody"
           >
-            <Icon name="AlignLeft" :size="16" :stroke-width="1.5" />
+            <Icon name="AlignLeft" :size="16" />
           </IconButton>
         </template>
         <IconButton
@@ -196,7 +196,7 @@ async function addHeader(name: string, value: string): Promise<boolean> {
           :aria-label="t('request.examples.deleteTitle')"
           @click="emit('remove')"
         >
-          <Icon name="Trash2" :size="16" :stroke-width="1.5" />
+          <Icon name="Trash2" :size="16" />
         </IconButton>
       </div>
     </div>

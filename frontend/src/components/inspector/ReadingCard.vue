@@ -59,7 +59,7 @@ const expired = (row: ReadingRow): boolean => row.key === 'exp' && Date.parse(ro
         :hint="copied ? t('common.copied') : t('common.copy')"
         @click="copy(reading.nested)"
       >
-        <Icon :name="copied ? 'Check' : 'Copy'" :size="12" :stroke-width="1.8" />
+        <Icon :name="copied ? 'Check' : 'Copy'" :size="12" />
       </IconButton>
     </header>
 

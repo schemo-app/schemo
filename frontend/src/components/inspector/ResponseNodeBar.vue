@@ -284,8 +284,8 @@ defineExpose({ openActions })
 
 .node-trigger {
   @apply inline-flex flex-none items-center justify-center cursor-pointer bg-transparent text-text-tertiary border-0;
-  width: 1.375rem;
-  height: 1.375rem;
+  width: 1.5rem;
+  height: 1.5rem;
   padding: 0;
   border-radius: 0.375rem;
 }

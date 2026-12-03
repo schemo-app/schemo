@@ -155,9 +155,9 @@ const head = computed(() =>
 
     <ContextMenuSub v-if="!isCollection">
       <ContextMenuSubTrigger class="menu-item" :disabled="!writable">
-        <span class="menu-mark"><Icon name="FolderInput" :size="14" :stroke-width="1.8" /></span>
+        <span class="menu-mark"><Icon name="FolderInput" :size="14" /></span>
         <span class="menu-label-text cap-line">{{ t('collections.moveTo') }}</span>
-        <Icon name="ChevronRight" :size="8" :stroke-width="2.8" class="menu-caret" />
+        <Icon name="ChevronRight" :size="9" :stroke-width="2.8" class="menu-caret" />
       </ContextMenuSubTrigger>
       <ContextMenuSubContent class="menu tree-submenu" :collision-padding="8">
         <div class="menu-options">

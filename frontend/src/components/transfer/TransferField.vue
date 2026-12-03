@@ -19,7 +19,7 @@ const model = defineModel<string>()
             {{ option.label }}
           </option>
         </select>
-        <Icon name="ChevronsUpDown" :size="10" :stroke-width="2.6" class="pick-arrow" />
+        <Icon name="ChevronsUpDown" :size="12" class="pick-arrow" />
       </div>
     </slot>
   </div>

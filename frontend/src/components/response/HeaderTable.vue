@@ -99,7 +99,7 @@ function capture(header: { name: string; value: string }) {
 .header-row :deep(.capture-btn) {
   width: 1.5rem;
   height: 1.5rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
   opacity: 0;
 }
 

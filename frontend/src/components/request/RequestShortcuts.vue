@@ -40,9 +40,11 @@ const shortcuts = computed(() => [
   color: var(--text-secondary);
 }
 
+/* Auto margins centre the list in the answer area and fall to zero when the window is too short. */
 .shortcut-list {
   @apply flex flex-col;
   gap: 0.25rem;
+  margin-block: auto;
 }
 
 .shortcut-row {

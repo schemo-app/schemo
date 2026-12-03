@@ -357,7 +357,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
               :hint="t('cookies.undo')"
               @click="undoCookies"
             >
-              <Icon name="Undo2" :size="16" />
+              <Icon name="Undo2" :size="14" />
             </IconButton>
             <IconButton
               variant="bare"
@@ -366,7 +366,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
               :hint="t('response.cookies.manager')"
               @click="openCookieManager"
             >
-              <Icon name="Cookie" :size="16" :stroke-width="1.8" />
+              <Icon name="Cookie" :size="14" />
             </IconButton>
           </template>
           <DropdownMenu v-else-if="copyIsMenu">
@@ -379,8 +379,8 @@ useEventListener(window, 'keydown', onWindowKeydown)
                 :title="t('common.copy')"
                 :aria-label="t('common.copy')"
               >
-                <Icon :name="copied ? 'Check' : 'Copy'" :size="16" :stroke-width="1.8" />
-                <Icon name="ChevronDown" :size="8" :stroke-width="3" class="row-action-caret" />
+                <Icon :name="copied ? 'Check' : 'Copy'" :size="14" />
+                <Icon name="ChevronDown" :size="9" :stroke-width="3" class="row-action-caret" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent class="copy-menu" :side-offset="4">
@@ -402,7 +402,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
             :hint="copied ? t('common.copied') : t('common.copy')"
             @click="copy(copyText)"
           >
-            <Icon :name="copied ? 'Check' : 'Copy'" :size="16" :stroke-width="1.8" />
+            <Icon :name="copied ? 'Check' : 'Copy'" :size="14" />
           </IconButton>
           <IconButton
             v-else-if="activeTab === 'body' && record.responseBinary"
@@ -413,7 +413,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
             :aria-label="t('response.binary.saveTitle')"
             @click="saveResponseBody"
           >
-            <Icon name="Download" :size="16" :stroke-width="1.8" />
+            <Icon name="Download" :size="14" />
           </IconButton>
           <IconButton
             v-if="canFormat"
@@ -427,13 +427,13 @@ useEventListener(window, 'keydown', onWindowKeydown)
             :disabled="formatting"
             @click="toggleFormatting"
           >
-            <Icon name="AlignLeft" :size="16" :stroke-width="1.8" />
+            <Icon name="AlignLeft" :size="14" />
           </IconButton>
         </ResponseBar>
       </div>
 
       <div v-if="searching" class="resp-search">
-        <Icon name="Search" :size="12" :stroke-width="2" class="resp-search-mark" />
+        <Icon name="Search" :size="12" class="resp-search-mark" />
         <input
           ref="searchField"
           v-model="query"
@@ -480,7 +480,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
                 :hint="t('response.expandAll')"
                 @click="expandAll"
               >
-                <Icon name="ChevronsUpDown" :size="14" :stroke-width="1.9" />
+                <Icon name="ChevronsUpDown" :size="14" />
               </IconButton>
               <IconButton
                 variant="bare"
@@ -488,7 +488,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
                 :hint="t('response.collapseAll')"
                 @click="collapseTree"
               >
-                <Icon name="ChevronsDownUp" :size="14" :stroke-width="1.9" />
+                <Icon name="ChevronsDownUp" :size="14" />
               </IconButton>
             </template>
           </ResponseBodyBar>
@@ -622,7 +622,6 @@ useEventListener(window, 'keydown', onWindowKeydown)
   box-sizing: content-box;
   height: 2.625rem;
   padding: 0 0.75rem;
-  border-bottom: 1px solid var(--line2);
 }
 
 .tabs-row :deep(.reading-strip) {
@@ -670,9 +669,9 @@ useEventListener(window, 'keydown', onWindowKeydown)
 
 .resp-search-close {
   @apply flex flex-none items-center justify-center cursor-pointer border-0 p-0 text-text-tertiary;
-  width: 1.375rem;
-  height: 1.375rem;
-  border-radius: 0.3125rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.375rem;
   background: transparent;
 }
 
@@ -686,7 +685,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
   @apply inline-flex flex-none items-center justify-center gap-1 cursor-pointer border-0 text-text-secondary;
   height: 1.75rem;
   padding: 0 0.3125rem 0 0.4375rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.4375rem;
   background: transparent;
   --wails-draggable: no-drag;
 }

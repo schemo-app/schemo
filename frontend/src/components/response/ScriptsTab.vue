@@ -74,7 +74,7 @@ function msOf(test: { durationUs: number }): string {
           <div v-for="(test, i) in run.tests" :key="i" class="test-wrap">
             <div class="test">
               <span class="test-mark" :class="test.passed ? 'ok' : 'bad'">
-                <Icon :name="test.passed ? 'Check' : 'X'" :size="8" :stroke-width="4" />
+                <Icon :name="test.passed ? 'Check' : 'X'" :size="9" :stroke-width="4" />
               </span>
               <span class="test-name cap-line">{{ test.name }}</span>
               <span class="test-src">{{ srcOf(run) }}</span>

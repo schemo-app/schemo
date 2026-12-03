@@ -1,12 +1,18 @@
 <script setup lang="ts">
+import Icon, { type IconName } from '../ui/Icon.vue'
+import logoUrl from '../../assets/logo.svg'
+
 // A line of a transfer's list: a tile with the format's mark, its name, and what it says of itself.
 // What stands at the end — the tick of the chosen one — is the caller's.
-defineProps<{ mono: string; name: string; hint: string; active?: boolean }>()
+defineProps<{ mark: IconName | 'logo'; name: string; hint: string; active?: boolean }>()
 </script>
 
 <template>
   <div class="row" :class="{ active }">
-    <span class="tile">{{ mono }}</span>
+    <span class="tile">
+      <img v-if="mark === 'logo'" class="logo" :src="logoUrl" alt="" draggable="false" />
+      <Icon v-else :name="mark" :size="20" />
+    </span>
     <span class="name">{{ name }}</span>
     <span class="hint">{{ hint }}</span>
     <slot />
@@ -35,10 +41,13 @@ defineProps<{ mono: string; name: string; hint: string; active?: boolean }>()
   @apply flex items-center justify-center flex-none;
   width: 1.625rem;
   height: 1.625rem;
-  border-radius: 0.3125rem;
-  background: var(--chip);
   color: var(--text-secondary);
-  font: 700 0.625rem var(--mono);
+}
+
+/* The asset leaves room around its square for a shadow: at this size the square is the design's 18px. */
+.logo {
+  width: 1.375rem;
+  height: 1.375rem;
 }
 
 .name {

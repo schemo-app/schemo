@@ -42,7 +42,7 @@ defineProps<{ notes: ChangeNote[] }>()
   width: 3rem;
   font-family: var(--mono);
   font-size: var(--text-12);
-  font-weight: 700;
+  font-weight: 550;
 }
 
 .change-name {

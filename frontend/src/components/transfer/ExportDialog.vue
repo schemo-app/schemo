@@ -13,11 +13,11 @@ import { t } from '../../i18n'
 import type { Collection } from '../../../bindings/schemo/internal/domain'
 
 const FORMATS = [
-  { id: 'schemo', mono: 'S' },
-  { id: 'postman', mono: 'PM' },
-  { id: 'openapi', mono: 'OA' },
-  { id: 'insomnia', mono: 'IN' },
-  { id: 'curl', mono: '$_' },
+  { id: 'schemo', mark: 'logo' },
+  { id: 'postman', mark: 'FileText' },
+  { id: 'openapi', mark: 'FileText' },
+  { id: 'insomnia', mark: 'FileText' },
+  { id: 'curl', mark: 'SquareCode' },
 ] as const
 
 type ExportFormat = (typeof FORMATS)[number]['id']
@@ -103,14 +103,14 @@ async function primary() {
         <TransferRow
           v-for="row in FORMATS"
           :key="row.id"
-          :mono="row.mono"
+          :mark="row.mark"
           :name="formatName(row.id)"
           :hint="formatHint(row.id)"
           :active="row.id === format"
           @click="format = row.id"
         >
           <span class="slot">
-            <Icon v-if="row.id === format" name="Check" :size="12" :stroke-width="2.8" />
+            <Icon v-if="row.id === format" name="Check" :size="12" />
           </span>
         </TransferRow>
       </div>

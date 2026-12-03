@@ -40,7 +40,7 @@ function toggleEnvironment(id: string) {
 
 <template>
   <div v-if="part !== 'environment'" class="publication-field" :class="{ quick: accessOnly }">
-    <span v-if="accessOnly" class="quick-icon"><Icon name="Globe" :size="15" /></span>
+    <span v-if="accessOnly" class="quick-icon"><Icon name="Globe" :size="14" /></span>
     <span class="field-label">{{ t('publications.visibility') }}</span>
     <DropdownMenu>
       <DropdownMenuTrigger as-child>
@@ -57,7 +57,7 @@ function toggleEnvironment(id: string) {
           @select="emit('visibility', option.value as Visibility)"
         >
           <span class="option-mark">
-            <Icon v-if="visibility === option.value" name="Check" :size="12" :stroke-width="2.8" />
+            <Icon v-if="visibility === option.value" name="Check" :size="12" />
           </span>
           <span class="option-text">
             <span>{{ option.label }}</span>
@@ -82,7 +82,7 @@ function toggleEnvironment(id: string) {
           :disabled="disabled || (environmentIds?.length === 1 && environmentIds.includes(choice.id))"
           @select.prevent="toggleEnvironment(choice.id)">
           <span class="option-mark">
-            <Icon v-if="environmentIds?.includes(choice.id)" name="Check" :size="12" :stroke-width="2.8" />
+            <Icon v-if="environmentIds?.includes(choice.id)" name="Check" :size="12" />
           </span>
           <span class="option-text">
             <span>{{ choice.name }}</span>
@@ -148,7 +148,7 @@ function toggleEnvironment(id: string) {
   font-size: var(--text-13);
   line-height: normal;
   padding: 0.3125rem;
-  border-radius: 0.625rem;
+  border-radius: 0.75rem;
 }
 
 .field-option {

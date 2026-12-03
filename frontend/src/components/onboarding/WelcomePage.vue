@@ -112,7 +112,7 @@ function start(): void {
 
 .welcome-start {
   @apply flex-none cursor-pointer;
-  height: 2.125rem;
+  height: 2rem;
   padding: 0 1.125rem;
   border: 0;
   border-radius: 0.5rem;

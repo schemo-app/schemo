@@ -13,6 +13,7 @@ import RequestBuilder from '../request/RequestBuilder.vue'
 import RequestShortcuts from '../request/RequestShortcuts.vue'
 import CapturedRequestBar from '../response/CapturedRequestBar.vue'
 import ResponseViewer from '../response/ResponseViewer.vue'
+import ResponseSkeleton from '../response/ResponseSkeleton.vue'
 import StreamLog from '../response/StreamLog.vue'
 import { isLiveProtocol } from '../../lib/protocol'
 import Spinner from '../ui/Spinner.vue'
@@ -88,7 +89,8 @@ async function openCapturedInRequest() {
         :source="tabs.pane"
         :expanded="requestExpanded"
       />
-      <template v-if="!requestExpanded">
+      <div v-if="!requestExpanded" class="resp-zone">
+        <div v-if="tabs.pane?.loading && !showStream" class="send-bar"><span></span></div>
         <StreamLog
           v-if="tabs.pane && showStream"
           :key="tabs.activeId"
@@ -98,17 +100,13 @@ async function openCapturedInRequest() {
           :loading="tabs.pane.loading"
           @disconnect="tabs.pane.cancel()"
         />
-        <template v-else-if="response">
-          <ResponseViewer :record="response" :source="responseSource" :pane="tabs.pane" />
-        </template>
-        <div
-          v-else-if="!tabs.pane || tabs.pane.loading || awaiting"
-          class="empty"
-        >
+        <ResponseViewer v-else-if="response" :record="response" :source="responseSource" :pane="tabs.pane" />
+        <ResponseSkeleton v-else-if="tabs.pane?.loading" />
+        <div v-else-if="!tabs.pane || awaiting" class="empty">
           <Spinner class="text-accent" />
         </div>
         <RequestShortcuts v-else :protocol="tabs.pane?.protocol" />
-      </template>
+      </div>
     </template>
     <div v-else class="work-empty">
       <div class="work-empty-actions">
@@ -143,8 +141,37 @@ async function openCapturedInRequest() {
   min-height: 0;
   max-height: 80%;
   max-height: round(down, 80%, 1px);
-  border-bottom: 1px solid var(--border);
 }
+
+/* The answer sits on its own surface; inside it the page colour is that surface, so the views it
+   holds (sticky heads, the raw text, timings) paint the same. */
+.resp-zone {
+  @apply relative flex flex-col min-h-0;
+  --bg: var(--answer);
+  background: var(--answer);
+}
+
+.resp-zone > :not(.send-bar) {
+  @apply flex-1 min-h-0;
+}
+
+.send-bar {
+  @apply absolute inset-x-0 top-0 overflow-hidden pointer-events-none;
+  height: 2px;
+  z-index: 2;
+}
+
+.send-bar span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 34%;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: busy-bar 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 
 .work-area > .request-block-protocol:not(.request-block-expanded):has(.req-pane-wrap) {
   max-height: min(80%, calc(42% + 5.75rem));

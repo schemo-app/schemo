@@ -32,13 +32,13 @@ const listed = computed(() => {
 <template>
   <DropdownMenuContent class="environment-menu" @close-auto-focus="query = ''">
     <div v-if="searchable" class="search" @keydown.stop>
-      <Icon name="Search" :size="13" />
+      <Icon name="Search" :size="12" />
       <Input v-model="query" variant="bare" size="sm" :placeholder="t('common.search')" />
     </div>
     <DropdownMenuItem class="option" @select="emit('select', null)">
       <span class="dot none"></span>
       <span class="label">{{ noneLabel }}</span>
-      <span class="check"><Icon v-if="!selected" name="Check" :size="13" :stroke-width="2.6" /></span>
+      <span class="check"><Icon v-if="!selected" name="Check" :size="12" /></span>
     </DropdownMenuItem>
     <DropdownMenuSeparator />
     <DropdownMenuGroup class="options">
@@ -46,7 +46,7 @@ const listed = computed(() => {
         <span class="dot" :style="{ background: dotOf(env.color ?? '') }"></span>
         <span class="label">{{ env.name }}</span>
         <Icon v-if="env.readonly" name="Lock" :size="12" class="lock" />
-        <span class="check"><Icon v-if="env.id === selected" name="Check" :size="13" :stroke-width="2.6" /></span>
+        <span class="check"><Icon v-if="env.id === selected" name="Check" :size="12" /></span>
       </DropdownMenuItem>
       <span v-if="query && !listed.length" class="empty">{{ t('common.nothingFound') }}</span>
     </DropdownMenuGroup>
@@ -74,7 +74,7 @@ const listed = computed(() => {
 
 .option {
   gap: 9px;
-  height: 30px;
+  height: 28px;
   padding: 0 8px;
   border-radius: 7px;
   font-size: var(--text-13);
@@ -92,11 +92,9 @@ const listed = computed(() => {
 }
 
 .label {
+  @apply fade-end;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .check {

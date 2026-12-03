@@ -69,6 +69,8 @@ export function useWorkspaceTeam(workspace: Ref<Workspace | null>, kind: Ref<str
   watch(
     () => [workspace.value?.id, workspace.value?.remoteId, kind.value, linked.value].join('|'),
     () => {
+      // The team on screen is another workspace's until this one answers: a skeleton stands in.
+      team.value = null
       clearDrafts()
       void ask()
     },

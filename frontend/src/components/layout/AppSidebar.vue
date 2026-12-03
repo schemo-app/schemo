@@ -128,7 +128,6 @@ function openSettings() {
         <Icon
           :name="item.icon"
           :size="16"
-          :stroke-width="1.7"
           class="nav-icon"
           :class="{ accent: item.active }"
         />
@@ -147,7 +146,7 @@ function openSettings() {
       <AccountButton />
 
       <button class="foot-btn" :title="t('settings.title')" @click="openSettings()">
-        <Icon name="SlidersHorizontal" :size="16" :stroke-width="1.8" />
+        <Icon name="SlidersHorizontal" :size="16" />
       </button>
     </div>
   </aside>
@@ -231,12 +230,12 @@ function openSettings() {
 .nav-row {
   @apply flex items-center relative;
   gap: 0.5625rem;
-  height: 1.875rem;
+  height: 1.75rem;
   padding: 0 0.5rem;
   border: 0;
   border-radius: 0.4375rem;
   background: transparent;
-  color: var(--text);
+  color: var(--sideink);
   font-size: var(--text-13);
   cursor: default;
   text-align: left;
@@ -245,10 +244,12 @@ function openSettings() {
 
 .nav-row:hover {
   background: var(--bg-hover);
+  color: var(--text);
 }
 
 .nav-row.active {
   background: var(--bg-hover);
+  color: var(--text);
   font-weight: 500;
 }
 
@@ -261,7 +262,7 @@ function openSettings() {
 }
 
 .nav-label {
-  @apply flex-1 min-w-0 truncate;
+  @apply flex-1 min-w-0 fade-end;
 }
 
 .nav-kbd {
@@ -286,7 +287,12 @@ function openSettings() {
 .sidebar-foot {
   @apply flex items-center gap-0.5 flex-none;
   padding: 0.5rem;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line2);
+}
+
+.foot-btn {
+  width: 2rem;
+  height: 2rem;
 }
 
 </style>

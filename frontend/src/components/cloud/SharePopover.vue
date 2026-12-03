@@ -79,7 +79,7 @@ function selectAddress(event: FocusEvent) {
     <PopoverTrigger as-child>
       <button type="button" class="share-btn" :class="{ open }" :title="mark?.page?.url || t('publications.shareTitle')">
         <span v-if="live" class="share-dot" :class="behind ? 'behind' : 'live'"></span>
-        <Icon v-else name="Radio" :size="15" />
+        <Icon v-else name="Radio" :size="14" />
         <span class="cap-line">{{ label }}</span>
       </button>
     </PopoverTrigger>
@@ -99,14 +99,14 @@ function selectAddress(event: FocusEvent) {
         </div>
         <div class="pop-frame">
           <div class="frame-line">
-            <Icon name="Shield" :size="15" class="text-green" />
+            <Icon name="Shield" :size="14" class="text-green" />
             <span v-if="hidden.length">{{ t('publications.hiddenHead') }} <code>{{ hidden.map(item => item.name).join(', ') }}</code></span>
             <span v-else>{{ t('publications.hiddenNothing') }}</span>
           </div>
           <div v-for="(problem, index) in problems" :key="index" class="frame-line">
-            <Icon name="TriangleAlert" :size="15" class="text-orange" /><span>{{ problem }}</span>
+            <Icon name="TriangleAlert" :size="14" class="text-orange" /><span>{{ problem }}</span>
           </div>
-          <div v-if="refusal" class="frame-line"><Icon name="TriangleAlert" :size="15" class="text-orange" /><span>{{ refusal }}</span></div>
+          <div v-if="refusal" class="frame-line"><Icon name="TriangleAlert" :size="14" class="text-orange" /><span>{{ refusal }}</span></div>
         </div>
         <div class="pop-go">
           <button type="button" class="primary" :disabled="!canPublish" @click="publish">{{ t(publications.busy ? 'publications.publishing' : 'publications.publish') }}</button>
@@ -121,9 +121,9 @@ function selectAddress(event: FocusEvent) {
           </div>
         </div>
         <div class="quick-actions">
-          <button type="button" class="action-row" @click="openPage"><Icon name="ExternalLink" :size="15" /><span>{{ t('publications.openPage') }}</span></button>
+          <button type="button" class="action-row" @click="openPage"><Icon name="ExternalLink" :size="14" /><span>{{ t('publications.openPage') }}</span></button>
           <button v-if="pending && !readOnly" type="button" class="action-row update" :disabled="!canPublish" @click="publish">
-            <Icon name="ArrowUp" :size="15" /><span>{{ t(publications.busy ? 'publications.updating' : 'publications.updatePage') }}</span><span class="pending-dot"></span>
+            <Icon name="ArrowUp" :size="14" /><span>{{ t(publications.busy ? 'publications.updating' : 'publications.updatePage') }}</span><span class="pending-dot"></span>
           </button>
         </div>
         <div class="divider"></div>
@@ -139,7 +139,7 @@ function selectAddress(event: FocusEvent) {
         </div>
         <div class="divider"></div>
         <div class="quick-actions last">
-          <button type="button" class="action-row" @click="settings"><Icon name="Settings2" :size="15" /><span>{{ t('publications.publicationSettings') }}</span></button>
+          <button type="button" class="action-row" @click="settings"><Icon name="Settings2" :size="14" /><span>{{ t('publications.publicationSettings') }}</span></button>
         </div>
       </template>
     </PopoverContent>
@@ -253,7 +253,7 @@ function selectAddress(event: FocusEvent) {
 
 .primary {
   @apply w-full border-0 cursor-pointer font-semibold;
-  height: 2.125rem;
+  height: 2rem;
   border-radius: 0.5rem;
   background: var(--accent);
   color: var(--accent-text);
@@ -287,9 +287,9 @@ function selectAddress(event: FocusEvent) {
 
 .icon-button {
   @apply flex items-center justify-center flex-none border-0 bg-transparent text-text-secondary cursor-pointer;
-  width: 1.625rem;
-  height: 1.625rem;
-  border-radius: 0.3125rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.4375rem;
 }
 
 .icon-button:hover,
@@ -308,9 +308,9 @@ function selectAddress(event: FocusEvent) {
 
 .action-row {
   @apply flex items-center w-full border-0 bg-transparent text-text cursor-pointer text-left;
-  height: 2.125rem;
+  height: 2rem;
   padding: 0 0.625rem;
-  border-radius: 0.4375rem;
+  border-radius: 0.5rem;
   gap: 0.625rem;
   font: inherit;
 }

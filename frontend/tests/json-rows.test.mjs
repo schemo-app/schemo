@@ -106,7 +106,7 @@ for (const [component, className] of [[JsonTree, 'tree-row'], [JsonMap, 'map-row
         assert.ok(rendered().length < 60)
 
         const [viewport] = findAll(root, element => element.props.class === 'json-rows')
-        viewport.scrollTop = 30000 * (className === 'tree-row' ? 26 : 32) - viewport.clientHeight
+        viewport.scrollTop = 30000 * (className === 'tree-row' ? 28 : 32) - viewport.clientHeight
         viewport.props.onScroll()
         await nextTick()
         assert.ok(rendered().length < 60)

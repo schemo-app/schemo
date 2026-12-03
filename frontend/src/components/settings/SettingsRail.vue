@@ -116,7 +116,7 @@ onMounted(() => {
           :title="t('settings.search.clear')"
           @click="clear"
         >
-          <Icon name="X" :size="8" :stroke-width="3.4" />
+          <Icon name="X" :size="9" :stroke-width="3.4" />
         </button>
       </label>
     </div>
@@ -134,7 +134,7 @@ onMounted(() => {
         @click="emit('select', category.id)"
       >
         <span class="tile" :style="{ background: category.tile }">
-          <Icon :name="category.icon" :size="14" :stroke-width="1.9" />
+          <Icon :name="category.icon" :size="14" />
         </span>
         <span class="lines">
           <span class="name">{{ t(nameKey(category.id)) }}</span>

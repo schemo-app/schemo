@@ -141,9 +141,9 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <Button variant="primary" size="lg">
-                <Icon name="Download" :size="12" :stroke-width="2.2" />
+                <Icon name="Download" :size="12" />
                 <span>{{ t('capture.install') }}</span>
-                <Icon name="ChevronDown" :size="12" :stroke-width="2.2" />
+                <Icon name="ChevronDown" :size="12" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
@@ -166,7 +166,7 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
       <div class="cap-head">
         <div class="cap-filters">
           <label class="cap-search">
-            <Icon name="Search" :size="13" :stroke-width="1.5" />
+            <Icon name="Search" :size="12" />
             <input v-model="query" :aria-label="t('common.search')" :placeholder="t('history.filterPlaceholder')" spellcheck="false" />
           </label>
           <button type="button" class="cap-chip cap-quick" :class="{ selected: errorsOnly, quiet: !errorCount && !errorsOnly }" :aria-pressed="errorsOnly" @click="errorsOnly = !errorsOnly">
@@ -182,7 +182,7 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
           </span>
           <span class="cap-count" :title="status">{{ t('history.requestsN', { n: rows.length }) }}</span>
           <button type="button" class="cap-history" :title="t('capture.showHistory')" :aria-label="t('capture.showHistory')" @click="showHistory">
-            <Icon name="History" :size="16" :stroke-width="1.5" />
+            <Icon name="History" :size="16" />
           </button>
           <Button
             size="field"
@@ -200,7 +200,7 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
               :aria-label="recording ? t('capture.pauseAll') : t('capture.resumeAll')"
               @click="capture.toggle()"
             >
-              <Icon v-if="recording" name="Pause" :size="12" :stroke-width="1.5" />
+              <Icon v-if="recording" name="Pause" :size="12" />
               <span v-else class="record-dot"></span>
               <span class="truncate">{{ recording ? t('capture.pauseAll') : t('capture.resumeAll') }}</span>
             </button>
@@ -213,7 +213,7 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
                   :title="t('capture.chooseTabs')"
                   :aria-label="t('capture.chooseTabs')"
                 >
-                  <Icon name="ChevronDown" :size="11" :stroke-width="1.5" />
+                  <Icon name="ChevronDown" :size="12" />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent class="cap-menu">
@@ -438,7 +438,7 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
 .cap-toggle,
 .cap-toggle-menu {
   @apply flex items-center justify-center cursor-pointer border-none bg-transparent text-inherit;
-  height: 1.875rem;
+  height: 2rem;
   font-weight: 500;
 }
 
@@ -554,7 +554,7 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
   @apply grid items-center min-w-0 w-full rounded-lg border-0 bg-transparent text-text text-left cursor-pointer;
   grid-template-columns: 3.25rem minmax(0, 1fr) 3.5rem minmax(4.25rem, 9.375rem) 1.625rem 2.875rem;
   column-gap: 0.5rem;
-  height: 2.125rem;
+  height: 2rem;
   padding: 0 0.75rem;
 }
 
@@ -603,7 +603,8 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
 }
 
 .cap-method {
-  @apply font-mono text-11 font-bold;
+  @apply font-mono text-11;
+  font-weight: 550;
 }
 
 .cap-address {

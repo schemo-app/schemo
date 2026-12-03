@@ -106,7 +106,7 @@ function overview(): void {
   padding: 0 0.5rem;
   gap: 0.5625rem;
   border: 0;
-  border-radius: 0.3125rem;
+  border-radius: 0.4375rem;
   background: transparent;
   color: var(--text);
   font-family: inherit;
@@ -140,7 +140,7 @@ function overview(): void {
 }
 
 .gs-label {
-  @apply flex-1 min-w-0 truncate;
+  @apply flex-1 min-w-0 fade-end;
 }
 
 .gs-link {

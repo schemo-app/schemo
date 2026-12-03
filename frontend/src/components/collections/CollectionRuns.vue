@@ -145,7 +145,7 @@ function open(result: CollectionRunResult) {
     </div>
 
     <div v-for="{ result, method, name, failed, protocol, statusText } in visible" :key="result.position" class="run-row" @click="open(result)">
-      <span class="font-mono text-12 font-bold" :class="methodInkClass(method)">{{ method }}</span>
+      <span class="font-mono text-12 font-[550]" :class="methodInkClass(method)">{{ method }}</span>
       <button type="button" class="run-request" :title="name" @click.stop="open(result)">{{ name }}</button>
       <span class="run-tests">
         <PopoverRoot v-if="failed && (result.recordId || result.error)">
@@ -208,7 +208,6 @@ function open(result: CollectionRunResult) {
 .run-repeat,
 .run-errors {
   @apply inline-flex flex-none items-center min-w-0 gap-2 border-0 bg-transparent text-text cursor-pointer;
-  height: 1.875rem;
   padding: 0 0.625rem;
   border-radius: 0.4375rem;
   box-shadow: inset 0 0 0 1px var(--border);
@@ -217,6 +216,11 @@ function open(result: CollectionRunResult) {
 
 .run-select {
   flex-shrink: 1;
+  height: 1.75rem;
+}
+
+.run-repeat {
+  height: 2rem;
 }
 
 .run-repeat:disabled {

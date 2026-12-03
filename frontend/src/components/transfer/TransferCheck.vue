@@ -6,7 +6,7 @@ defineProps<{ on: boolean }>()
 
 <template>
   <span class="box" :class="{ on }">
-    <Icon v-if="on" name="Check" :size="8" :stroke-width="4" />
+    <Icon v-if="on" name="Check" :size="9" :stroke-width="4" />
   </span>
 </template>
 

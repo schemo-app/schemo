@@ -19,6 +19,7 @@ import type { StartupStatus, MenuGroup as NativeMenu } from '../bindings/schemo/
 import { t, te } from './i18n'
 import { usePlan } from './composables/usePlan'
 import { useSidebarToggle } from './composables/useSidebarToggle'
+import { useTitleTips } from './composables/useTitleTips'
 import AppSidebar from './components/layout/AppSidebar.vue'
 import AppSidebarRail from './components/layout/AppSidebarRail.vue'
 import AppHeader from './components/layout/AppHeader.vue'
@@ -59,6 +60,7 @@ const cookies = useCookiesStore()
 const { available: updateAvailable, latest: updateVersion } = useUpdateCheck()
 const availableVersion = computed(() => (updateAvailable.value ? updateVersion.value : ''))
 const { hidden: sidebarHidden } = useSidebarToggle()
+useTitleTips()
 const {
   state: accountState,
   signInOpen,

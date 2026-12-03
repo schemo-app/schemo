@@ -13,7 +13,7 @@ const address = computed(() => props.url.replace(/^https?:\/\//, ''))
   <div class="address">
     <span class="address-text" :title="props.url">{{ address }}</span>
     <span v-if="props.locked" class="address-lock" :title="t('publications.visPassword')">
-      <Icon name="Lock" :size="12" :stroke-width="1.9" />
+      <Icon name="Lock" :size="12" />
     </span>
     <button type="button" class="address-copy" :title="t('publications.copyLink')" :aria-label="t('publications.copyLink')"
       @click="$emit('copy')"><Icon name="Copy" :size="14" /></button>
@@ -46,11 +46,11 @@ const address = computed(() => props.url.replace(/^https?:\/\//, ''))
 
 .address-copy {
   @apply flex items-center justify-center flex-none border-0 bg-transparent text-text-secondary cursor-pointer;
-  width: 1.625rem;
-  height: 1.625rem;
+  width: 1.75rem;
+  height: 1.75rem;
   margin-right: -0.375rem;
   padding: 0;
-  border-radius: 0.375rem;
+  border-radius: 0.4375rem;
 }
 
 .address-copy:hover {

@@ -20,7 +20,7 @@ const choices = computed(() => [
       <button v-for="choice in choices" :key="choice.key" type="button" class="option-chip"
         :class="{ selected: options[choice.key] }" :aria-pressed="options[choice.key]"
         :disabled="disabled" @click="$emit('choose', choice.key)">
-        <Icon v-if="options[choice.key]" name="Check" :size="11" :stroke-width="2.8" />
+        <Icon v-if="options[choice.key]" name="Check" :size="12" />
         {{ choice.label }}
       </button>
     </div>

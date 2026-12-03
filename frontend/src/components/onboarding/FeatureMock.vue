@@ -95,7 +95,7 @@ const people = [
       </div>
       <div class="row wide">
         <span class="kbd">
-          <Icon name="MousePointer2" :size="11" />
+          <Icon name="MousePointer2" :size="12" />
           {{ t('counts.clicks', 2) }}
         </span>
         <Icon name="ArrowRight" :size="14" class="arrow" />
@@ -113,13 +113,13 @@ const people = [
       <div class="box tree">
         <div class="treehead">
           <Icon name="ChevronDown" :size="9" :stroke-width="3" class="faint" />
-          <Icon name="Folder" :size="13" class="folder" />
+          <Icon name="Folder" :size="12" class="folder" />
           <span>Example API</span>
         </div>
         <div v-for="row in colRows" :key="row.name" class="treerow">
           <span class="verb" :class="methodInkClass(row.method)">{{ row.method }}</span>
           <span class="ell">{{ t(row.name) }}</span>
-          <Icon name="Check" :size="11" :stroke-width="3" class="tick" />
+          <Icon name="Check" :size="12" class="tick" />
         </div>
       </div>
       <div class="row wide">
@@ -186,7 +186,7 @@ const people = [
         </div>
         <Icon name="ArrowRight" :size="16" class="arrow" />
         <div class="box target">
-          <Icon name="Folder" :size="18" class="folder-mark" />
+          <Icon name="Folder" :size="16" class="folder-mark" />
           <span class="targetname">Example API</span>
           <span class="muted">{{ t('counts.requests', 24) }}</span>
         </div>

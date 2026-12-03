@@ -59,9 +59,9 @@ const open = defineModel<boolean>('open')
   background: var(--glass-overlay);
   backdrop-filter: var(--blur-overlay);
   border: 1px solid var(--glass-overlay-border);
-  border-radius: 0.75rem;
+  border-radius: 0.875rem;
   box-shadow: var(--glass-overlay-shadow);
-  animation: dialog-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: dialog-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .dialog.system {
@@ -104,9 +104,7 @@ const open = defineModel<boolean>('open')
 @keyframes dialog-in {
   from {
     opacity: 0;
-  }
-  to {
-    opacity: 1;
+    scale: 0.97;
   }
 }
 

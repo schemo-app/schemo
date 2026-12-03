@@ -196,7 +196,7 @@ watch(() => records.workspaceId, collapseRepeats)
   <div class="history-page" :class="{ 'with-sender': showSender }">
     <div class="hist-bar">
       <div class="hist-search">
-        <Icon name="Search" :size="13" :stroke-width="2" class="shrink-0" />
+        <Icon name="Search" :size="12" class="shrink-0" />
         <input
             v-model="records.historyQuery"
             class="hist-search-input"
@@ -208,7 +208,7 @@ watch(() => records.workspaceId, collapseRepeats)
 
       <Segment
           class="hist-seg"
-          size="sm"
+          size="md"
           variant="toolbar"
           :grow="false"
           :options="sources"
@@ -255,7 +255,7 @@ watch(() => records.workspaceId, collapseRepeats)
                 :title="t('history.clearTitle')"
                 :aria-label="t('history.clearTitle')"
             >
-              <Icon name="Trash2" :size="15" :stroke-width="1.7" />
+              <Icon name="Trash2" :size="14" />
             </button>
           </DropdownMenuTrigger>
 
@@ -302,7 +302,7 @@ watch(() => records.workspaceId, collapseRepeats)
             :aria-label="t('history.session', { title: sessionTitle })"
             @click="records.clearSession()"
           >
-            <Icon name="X" :size="8" :stroke-width="3" />
+            <Icon name="X" :size="9" :stroke-width="3" />
           </button>
         </span>
       </div>
@@ -554,11 +554,11 @@ watch(() => records.workspaceId, collapseRepeats)
 
 .hist-clear {
   @apply flex items-center justify-center flex-none cursor-pointer;
-  width: 1.875rem;
-  height: 1.875rem;
+  width: 2rem;
+  height: 2rem;
   border: 0;
   border-radius: 0.5rem;
-  background: var(--chip);
+  background: transparent;
   color: var(--text-secondary);
   font: inherit;
 }
@@ -590,7 +590,7 @@ watch(() => records.workspaceId, collapseRepeats)
   height: 1.75rem;
   gap: 0.625rem;
   padding: 0 0.5rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.4375rem;
   color: var(--text);
   font-size: var(--text-13);
 }
@@ -653,15 +653,15 @@ watch(() => records.workspaceId, collapseRepeats)
 }
 
 .hist-rec-line {
-  @apply flex-1 min-w-0 truncate text-text-secondary;
+  @apply flex-1 min-w-0 fade-end text-text-secondary;
 }
 
 .hist-rec-btn {
   @apply flex-none;
-  height: 1.875rem;
+  height: 2rem;
   padding: 0 0.75rem;
   border: 0;
-  border-radius: 0.4375rem;
+  border-radius: 0.5rem;
   background: var(--bg-panel);
   color: var(--text);
   font: inherit;
@@ -683,7 +683,7 @@ watch(() => records.workspaceId, collapseRepeats)
   @apply grid w-full items-center border-0 bg-transparent text-left cursor-pointer;
   grid-template-columns: 3.25rem minmax(0, 1fr) 3.5rem min(9.375rem, 25%) 1.625rem var(--clock-width);
   column-gap: 0.5rem;
-  height: 2.125rem;
+  height: 2rem;
   padding: 0 0.75rem;
   border-radius: 0.5rem;
   color: var(--text);
@@ -726,7 +726,7 @@ watch(() => records.workspaceId, collapseRepeats)
   @apply truncate;
   font-family: var(--mono);
   font-size: var(--text-12);
-  font-weight: 700;
+  font-weight: 550;
 }
 
 .hist-addr {

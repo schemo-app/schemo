@@ -59,7 +59,7 @@ const describedBy = computed(() => (sub ? {} : { 'aria-describedby': undefined }
               <DialogDescription v-if="sub" class="sheet-sub">{{ sub }}</DialogDescription>
             </div>
             <button class="sheet-close" :title="t('common.close')" @click="emit('close')">
-              <Icon name="X" :size="14" :stroke-width="2.2" />
+              <Icon name="X" :size="14" />
             </button>
           </div>
 
@@ -103,7 +103,7 @@ const describedBy = computed(() => (sub ? {} : { 'aria-describedby': undefined }
 }
 
 .sheet {
-  @apply relative max-w-[92vw] w-140 flex flex-col rounded-xl pointer-events-auto;
+  @apply relative max-w-[92vw] w-140 flex flex-col rounded-[0.875rem] pointer-events-auto;
   max-height: calc(100vh - 6rem);
   padding: 1.125rem;
   gap: 1rem;
@@ -130,7 +130,7 @@ const describedBy = computed(() => (sub ? {} : { 'aria-describedby': undefined }
 }
 
 .sheet-close {
-  @apply flex-none inline-flex items-center justify-center w-7 h-7 rounded-[0.3125rem] border-0
+  @apply flex-none inline-flex items-center justify-center w-7 h-7 rounded-[0.4375rem] border-0
          bg-transparent text-text-tertiary cursor-pointer;
   --wails-draggable: no-drag;
 }

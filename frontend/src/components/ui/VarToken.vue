@@ -99,6 +99,6 @@ const open = computed(() => root.value !== null && hoveredVar.value === root.val
 
 .var-tip-meta {
   @apply text-12;
-  color: color-mix(in srgb, var(--tip-text) 60%, transparent);
+  color: color-mix(in srgb, var(--tipink) 60%, transparent);
 }
 </style>

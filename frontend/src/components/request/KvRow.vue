@@ -43,7 +43,7 @@ const emit = defineEmits<{
         :title="t('request.pane.reorder')"
         @pointerdown="emit('grab', $event)"
       >
-        <Icon name="GripVertical" :size="12" :stroke-width="1.9" />
+        <Icon name="GripVertical" :size="12" />
       </button>
     </span>
     <Checkbox
@@ -74,7 +74,7 @@ const emit = defineEmits<{
         :title="t('request.pane.remove')"
         @click="emit('remove')"
       >
-        <Icon name="X" :size="12" :stroke-width="2.2" />
+        <Icon name="X" :size="12" />
       </button>
     </span>
   </div>

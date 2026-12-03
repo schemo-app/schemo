@@ -47,7 +47,7 @@ function pick(id: string) {
     </PopoverTrigger>
     <PopoverContent v-if="open" class="pub-switch" align="start" :side-offset="6">
       <label class="find">
-        <Icon name="Search" :size="13" :stroke-width="2" />
+        <Icon name="Search" :size="12" />
         <input v-model="query" :placeholder="t('publications.findCollection')" autofocus />
       </label>
       <div class="rows">

@@ -35,7 +35,6 @@ async function choose(id: string) {
         v-if="workspace.id === workspaces.activeId"
         name="Check"
         :size="12"
-        :stroke-width="2.6"
         class="ws-check"
       />
     </DropdownMenuItem>
@@ -47,13 +46,13 @@ async function choose(id: string) {
 
     <DropdownMenuItem as-child @select="workspaces.openCreate()">
       <button type="button" class="ws-row">
-        <span class="ws-mark"><Icon name="Plus" :size="14" :stroke-width="1.9" /></span>
+        <span class="ws-mark"><Icon name="Plus" :size="14" /></span>
         <span class="ws-name cap-line">{{ t('workspaces.createMenu') }}</span>
       </button>
     </DropdownMenuItem>
     <DropdownMenuItem as-child @select="workspaces.openSheet()">
       <button type="button" class="ws-row">
-        <span class="ws-mark"><Icon name="SlidersHorizontal" :size="14" :stroke-width="1.8" /></span>
+        <span class="ws-mark"><Icon name="SlidersHorizontal" :size="14" /></span>
         <span class="ws-name cap-line">{{ t('workspaces.configure') }}</span>
       </button>
     </DropdownMenuItem>
@@ -66,7 +65,7 @@ async function choose(id: string) {
 .ws-row {
   @apply flex items-center w-full border-none bg-transparent text-text text-left cursor-pointer;
   gap: 0.5625rem;
-  height: 1.875rem;
+  height: 1.75rem;
   padding: 0 0.5rem;
   border-radius: 0.4375rem;
   font: inherit;
@@ -90,7 +89,7 @@ async function choose(id: string) {
 }
 
 .ws-name {
-  @apply flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-13;
+  @apply flex-1 min-w-0 fade-end text-13;
 }
 
 .ws-row.active .ws-name {

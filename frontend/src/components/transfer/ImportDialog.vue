@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useFocus, useTimeoutFn } from '@vueuse/core'
-import Icon from '../ui/Icon.vue'
+import Icon, { type IconName } from '../ui/Icon.vue'
 import FileDrop from '../ui/FileDrop.vue'
 import Segment from '../ui/Segment.vue'
 import DialogButton from '../ui/DialogButton.vue'
@@ -20,15 +20,15 @@ import type { Preview } from '../../../bindings/schemo/internal/convert'
 type Source = TransferFormat | 'ws'
 type Via = 'file' | 'url' | 'paste'
 
-const SOURCES: { id: Source; mono: string; vias: Via[] }[] = [
-  { id: 'ws', mono: '⇄', vias: [] },
-  { id: 'page', mono: 'WEB', vias: ['url'] },
-  { id: 'schemo', mono: 'S', vias: ['file'] },
-  { id: 'postman', mono: 'PM', vias: ['file', 'url'] },
-  { id: 'insomnia', mono: 'IN', vias: ['file'] },
-  { id: 'openapi', mono: 'OA', vias: ['file', 'url'] },
-  { id: 'har', mono: 'HAR', vias: ['file'] },
-  { id: 'curl', mono: '$_', vias: ['paste'] },
+const SOURCES: { id: Source; mark: IconName | 'logo'; vias: Via[] }[] = [
+  { id: 'ws', mark: 'Copy', vias: [] },
+  { id: 'page', mark: 'Globe', vias: ['url'] },
+  { id: 'schemo', mark: 'logo', vias: ['file'] },
+  { id: 'postman', mark: 'FileText', vias: ['file', 'url'] },
+  { id: 'insomnia', mark: 'FileText', vias: ['file'] },
+  { id: 'openapi', mark: 'FileText', vias: ['file', 'url'] },
+  { id: 'har', mark: 'FileText', vias: ['file'] },
+  { id: 'curl', mark: 'SquareCode', vias: ['paste'] },
 ]
 
 const transfer = useTransferStore()
@@ -101,6 +101,16 @@ const found = computed(() => {
     : ''
   return `${formatBytes(read.size)} · ${t('counts.requests', read.requests)}${folders}`
 })
+
+// Go names a link's preview by its address, which stands in the field above: the card keeps the last part.
+const linkName = computed(() => {
+  const address = preview.value?.file?.trim() ?? ''
+  return address.replace(/[?#].*$/, '').split('/').filter(Boolean).pop() || address
+})
+
+// Nothing but an address read and the import itself is in flight on this screen, so the store's
+// count says the address is still being read.
+const readingUrl = computed(() => via.value === 'url' && transfer.busy && !importing.value)
 
 const urlPlaceholder = computed(() => {
   if (source.value === 'openapi') return 'https://api.example.com/openapi.yaml'
@@ -287,7 +297,7 @@ async function commit() {
   <Modal :open="transfer.importOpen" :title @close="transfer.closeTransfer()">
     <template v-if="source" #lead>
       <button type="button" class="back" :title="t('transfer.back')" @click="back">
-        <Icon name="ChevronLeft" :size="14" :stroke-width="2.4" />
+        <Icon name="ChevronLeft" :size="14" />
       </button>
     </template>
 
@@ -295,7 +305,7 @@ async function commit() {
       <TransferRow
         v-for="row in SOURCES"
         :key="row.id"
-        :mono="row.mono"
+        :mark="row.mark"
         :name="nameOf(row.id)"
         :hint="hintOf(row.id)"
         @click="open(row)"
@@ -331,7 +341,6 @@ async function commit() {
     <template v-else>
       <Segment
         v-if="vias.length > 1"
-        size="sm"
         :options="viaOptions"
         :value="via"
         @pick="pickVia($event as Via)"
@@ -353,7 +362,7 @@ async function commit() {
           <span class="drop-hint">{{ accept }}</span>
         </FileDrop>
         <div v-else class="file">
-          <Icon name="FileText" :size="16" :stroke-width="1.7" class="file-icon" />
+          <Icon name="FileText" :size="16" class="file-icon" />
           <div class="file-text">
             <span class="file-name">{{ preview.file }}</span>
             <span class="file-meta">{{ found }}</span>
@@ -364,16 +373,31 @@ async function commit() {
         </div>
       </template>
 
-      <input
-        v-else-if="via === 'url'"
-        v-model="url"
-        ref="field"
-        class="url"
-        spellcheck="false"
-        :placeholder="urlPlaceholder"
-        @input="preview = null"
-        @keydown.enter="readUrl"
-      />
+      <template v-else-if="via === 'url'">
+        <input
+          v-model="url"
+          ref="field"
+          class="url"
+          spellcheck="false"
+          :placeholder="urlPlaceholder"
+          @input="preview = null"
+          @keydown.enter="readUrl"
+        />
+        <div v-if="readingUrl" class="file linked" :title="t('transfer.loadingFile')">
+          <span class="sk sk-icon"></span>
+          <div class="sk-lines">
+            <span class="sk sk-name"></span>
+            <span class="sk sk-meta"></span>
+          </div>
+        </div>
+        <div v-else-if="preview" class="file linked">
+          <Icon name="FileText" :size="16" class="file-icon" />
+          <div class="file-text">
+            <span class="file-name">{{ linkName }}</span>
+            <span class="file-meta">{{ found }}</span>
+          </div>
+        </div>
+      </template>
 
       <textarea
         v-else
@@ -409,8 +433,8 @@ async function commit() {
 
 .back {
   @apply flex items-center justify-center flex-none border-0 cursor-pointer;
-  width: 1.625rem;
-  height: 1.625rem;
+  width: 1.75rem;
+  height: 1.75rem;
   margin-left: -0.5rem;
   border-radius: 0.4375rem;
   background: transparent;
@@ -426,7 +450,7 @@ async function commit() {
   height: 2.25rem;
   gap: 0.625rem;
   padding: 0 0.625rem;
-  border-radius: 0.5rem;
+  border-radius: 0.5625rem;
   cursor: default;
 }
 
@@ -490,11 +514,38 @@ async function commit() {
   font-size: var(--text-12);
 }
 
+.file.linked {
+  padding-right: 0.75rem;
+}
+
+.sk-icon {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 0.25rem;
+}
+
+.sk-lines {
+  @apply flex flex-col flex-1 min-w-0;
+  gap: 0.375rem;
+}
+
+.sk-name {
+  width: 42%;
+  height: 0.625rem;
+  border-radius: 0.3125rem;
+}
+
+.sk-meta {
+  width: 28%;
+  height: 0.5rem;
+  border-radius: 0.25rem;
+}
+
 .replace {
   @apply flex-none border-0 cursor-pointer;
-  height: 1.625rem;
+  height: 1.75rem;
   padding: 0 0.5rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.4375rem;
   background: transparent;
   color: var(--accent);
   font: inherit;

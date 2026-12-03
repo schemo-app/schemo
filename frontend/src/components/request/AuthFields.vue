@@ -312,7 +312,7 @@ function onInput(field: Field, event: Event) {
   margin-block: auto;
   width: 1.25rem;
   height: 1.25rem;
-  border-radius: 0.25rem;
+  border-radius: 0.3125rem;
   padding: 0;
 }
 

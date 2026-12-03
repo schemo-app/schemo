@@ -66,7 +66,7 @@ async function copyValue() {
     <div class="inspector-head">
       <span class="inspector-title">{{ t('inspector.details') }}</span>
       <IconButton :hint="t('common.close')" @click="emit('close')">
-        <Icon name="X" :size="14" :stroke-width="2.2" />
+        <Icon name="X" :size="14" />
       </IconButton>
     </div>
 
@@ -106,7 +106,7 @@ async function copyValue() {
               :hint="copied ? t('common.copied') : t('inspector.copyValue')"
               @click="copyValue"
             >
-              <Icon :name="copied ? 'Check' : 'Copy'" :size="12" :stroke-width="1.8" />
+              <Icon :name="copied ? 'Check' : 'Copy'" :size="12" />
             </IconButton>
           </template>
           <pre v-if="!isContainer(node)" class="value" :class="{ quiet: emptyString }">{{
@@ -170,7 +170,7 @@ async function copyValue() {
 .inspector-head :deep(button.icon-btn) {
   width: 1.625rem;
   height: 1.625rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
 }
 
 .inspector-body {

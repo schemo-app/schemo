@@ -80,7 +80,7 @@ function press() {
           {{ shortMethod(item.method) }}
         </span>
         <span v-else class="method glyph">
-          <Icon :name="kind === 'env' ? 'Globe' : 'Settings2'" :size="13" />
+          <Icon :name="kind === 'env' ? 'Globe' : 'Settings2'" :size="12" />
         </span>
         <span class="name" :title="item.folder?.join(' / ')">{{ name }}</span>
       </span>

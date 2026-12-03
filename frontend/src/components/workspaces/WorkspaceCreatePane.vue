@@ -235,7 +235,7 @@ function cancel() {
 }
 
 .input {
-  @apply w-full h-8.5 px-2.5 rounded-lg text-13 text-text outline-none;
+  @apply w-full h-8 px-2.5 rounded-lg text-13 text-text outline-none;
   font-family: inherit;
   background: var(--bg-panel);
   border: 1px solid var(--accent);

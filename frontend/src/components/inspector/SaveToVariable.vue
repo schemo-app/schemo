@@ -154,7 +154,7 @@ async function undo() {
 <template>
   <div class="save" @keydown.esc="emit('cancel')">
     <div v-if="saved" class="done">
-      <Icon name="Check" :size="14" :stroke-width="2.6" class="done-icon" />
+      <Icon name="Check" :size="14" class="done-icon" />
       <span class="done-text">{{ t('inspector.saved', { name: saved.name }) }}</span>
       <button type="button" class="undo" @click="undo">{{ t('inspector.undo') }}</button>
     </div>

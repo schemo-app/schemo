@@ -18,6 +18,7 @@ import PublicationLink from './PublicationLink.vue'
 import PublicationFields from './PublicationFields.vue'
 import PublicationOptions from './PublicationOptions.vue'
 import PublicationPassword from './PublicationPassword.vue'
+import PublicationSkeleton from './PublicationSkeleton.vue'
 import type { ActivityPeriod, PublicationDetails } from '../../../bindings/schemo/internal/domain'
 import { Publications } from '../../../bindings/schemo/internal/cloud'
 import { usePublicationsStore, type PublicationSection } from '../../stores/publications'
@@ -199,18 +200,18 @@ async function update() {
         </button>
         <button type="button" class="open-page" @click="openPage">{{ t('publications.openPage') }}</button>
         <button v-if="pending && editable" type="button" class="update" :disabled="disabled || !passwordOk" @click="update">
-          <Icon name="ArrowUp" :size="14" :stroke-width="2.2" />{{ updateLabel }}
+          <Icon name="ArrowUp" :size="14" />{{ updateLabel }}
         </button>
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
             <button type="button" class="more-button" :title="t('publications.actions')" :aria-label="t('publications.actions')"><Icon name="Ellipsis" :size="16" /></button>
           </DropdownMenuTrigger>
           <DropdownMenuContent class="publication-actions-menu" align="end" :side-offset="6">
-            <DropdownMenuItem @select="openPage"><Icon name="ExternalLink" :size="15" />{{ t('publications.openPage') }}</DropdownMenuItem>
-            <DropdownMenuItem @select="openCollection"><Icon name="Folder" :size="15" />{{ t('publications.openCollection') }}</DropdownMenuItem>
+            <DropdownMenuItem @select="openPage"><Icon name="ExternalLink" :size="14" />{{ t('publications.openPage') }}</DropdownMenuItem>
+            <DropdownMenuItem @select="openCollection"><Icon name="Folder" :size="14" />{{ t('publications.openCollection') }}</DropdownMenuItem>
             <template v-if="editable">
               <DropdownMenuSeparator />
-              <DropdownMenuItem class="bad" @select="publications.askUnpublish(current.collectionId)"><Icon name="Link2Off" :size="15" />{{ t('publications.unpublish') }}</DropdownMenuItem>
+              <DropdownMenuItem class="bad" @select="publications.askUnpublish(current.collectionId)"><Icon name="Link2Off" :size="14" />{{ t('publications.unpublish') }}</DropdownMenuItem>
             </template>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -228,7 +229,7 @@ async function update() {
       </Tabs>
 
       <div class="pubs-body">
-        <Spinner v-if="opening || initializing" class="text-accent" />
+        <PublicationSkeleton v-if="opening || initializing" :summary="section === 'summary'" />
         <!-- Kept mounted while a page reopens, so a refresh of the same page does not blink. -->
         <div v-show="!opening && !initializing" class="pubs-content">
           <PublicationSummary v-if="section === 'summary'" :url="current.url ?? ''" :locked="current.visibility === 'password'"
@@ -242,10 +243,10 @@ async function update() {
             </div>
             <PublicationChangeRows :notes="notes" />
             <div v-if="!notes.length && !behind" class="quiet ok">
-              <Icon name="Check" :size="13" :stroke-width="2.6" class="mark-ok" />{{ t('publications.noChanges') }}
+              <Icon name="Check" :size="12" class="mark-ok" />{{ t('publications.noChanges') }}
             </div>
             <div v-else-if="!notes.length" class="quiet">
-              <Icon name="TriangleAlert" :size="13" :stroke-width="2.2" class="mark-warn" />{{ t('publications.changesPending') }}
+              <Icon name="TriangleAlert" :size="12" class="mark-warn" />{{ t('publications.changesPending') }}
             </div>
           </section>
 
@@ -257,7 +258,7 @@ async function update() {
             <Spinner v-if="details.loading.value && !details.state.value" class="text-accent" />
             <div v-for="version in versions" :key="version.revision" class="version">
               <span class="version-number">v{{ version.revision }}</span>
-              <span class="version-text">{{ momentText(version.publishedAt) }}<span class="version-note"> · {{ versionNote(version) }}</span></span>
+              <span class="version-text" data-fit-title>{{ momentText(version.publishedAt) }}<span class="version-note"> · {{ versionNote(version) }}</span></span>
               <span v-if="version.revision === current.revision" class="version-current">{{ t('publications.onPage') }}</span>
               <button v-else-if="editable" type="button" class="link" :disabled="disabled" @click="restore(version.revision)">
                 {{ t(restoring === version.revision ? 'publications.restoring' : 'publications.restore') }}
@@ -489,7 +490,7 @@ async function update() {
 }
 
 .version-text {
-  @apply flex-1 min-w-0 truncate;
+  @apply flex-1 min-w-0 fade-end;
 }
 
 .version-note {
@@ -528,14 +529,14 @@ button:disabled {
   width: 196px;
   min-width: 176px;
   padding: 0.3125rem;
-  border-radius: 0.625rem;
+  border-radius: 0.75rem;
 }
 
 :global(.publication-actions-menu .menu-item) {
   height: 2rem;
   padding: 0 0.625rem;
   gap: 0.625rem;
-  border-radius: 0.4375rem;
+  border-radius: 0.5rem;
 }
 
 :global(.publication-actions-menu .menu-item svg) {

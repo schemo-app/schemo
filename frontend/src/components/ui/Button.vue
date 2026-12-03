@@ -44,7 +44,7 @@ const { variant = 'outline', size = 'md' } = defineProps<{
   gap: 0.3125rem;
   height: 1.625rem;
   padding: 0 0.75rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
   font-size: var(--text-12);
 }
 
@@ -52,7 +52,7 @@ const { variant = 'outline', size = 'md' } = defineProps<{
   gap: 0.25rem;
   height: 1.5rem;
   padding: 0 0.5625rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
   font-size: var(--text-12);
 }
 
@@ -129,7 +129,7 @@ const { variant = 'outline', size = 'md' } = defineProps<{
   gap: 0.3125rem;
   height: 1.75rem;
   padding: 0 0.625rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.4375rem;
   font-size: var(--text-12);
   font-weight: 500;
   background: var(--bg-inset);
@@ -141,7 +141,7 @@ const { variant = 'outline', size = 'md' } = defineProps<{
   gap: 0.3125rem;
   height: 1.875rem;
   padding: 0 0.75rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.4375rem;
   font-size: var(--text-13);
   font-weight: 500;
   box-shadow: none;

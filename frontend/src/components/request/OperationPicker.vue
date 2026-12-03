@@ -79,7 +79,7 @@ function toSchema() {
     </PopoverTrigger>
     <PopoverContent class="operation-popover" align="end" :side-offset="4" :aria-label="placeholder" @close-auto-focus.prevent>
       <label class="navigation-popover-search">
-        <Icon name="Search" :size="13" />
+        <Icon name="Search" :size="12" />
         <input
           v-model="query" :placeholder="searchLabel" :aria-label="searchLabel" spellcheck="false"
           @keydown.enter.prevent="chooseFirst"
@@ -112,7 +112,7 @@ function toSchema() {
       </div>
       <button type="button" class="navigation-popover-footer" @click="toSchema">
         <span class="picker-name">{{ t(loaded ? 'request.protocol.showSchema' : 'request.protocol.loadSchema') }}</span>
-        <Icon name="ArrowUpRight" :size="12" :stroke-width="2.2" />
+        <Icon name="ArrowUpRight" :size="12" />
       </button>
     </PopoverContent>
   </PopoverRoot>
@@ -123,10 +123,10 @@ function toSchema() {
 
 .operation-trigger {
   @apply flex items-center min-w-0 w-full whitespace-nowrap text-12 font-medium cursor-pointer;
-  height: 1.625rem;
+  height: 1.75rem;
   gap: 0.375rem;
   padding: 0 0.375rem 0 0.5625rem;
-  border-radius: 0.375rem;
+  border-radius: 0.4375rem;
   font-family: var(--font-sans);
   color: var(--text-tertiary);
 }

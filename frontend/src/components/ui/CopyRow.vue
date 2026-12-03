@@ -12,7 +12,7 @@ const { copied, copy } = useCopyFeedback()
   <button type="button" class="copy-row" :title="t('common.copy')" @click="copy(text)">
     <span v-if="label" class="row-label">{{ label }}</span>
     <span class="row-text" :class="{ mono }"><slot>{{ text }}</slot></span>
-    <Icon class="row-mark" :name="copied ? 'Check' : 'Copy'" :size="13" :stroke-width="1.8" />
+    <Icon class="row-mark" :name="copied ? 'Check' : 'Copy'" :size="12" />
   </button>
 </template>
 

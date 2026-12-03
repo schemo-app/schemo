@@ -93,9 +93,10 @@
     "captureIdle": "Capture · waiting for the extension",
     "pauseCapture": "Pause capture",
     "resumeCapture": "Resume capture",
-    "syncSynced": "{name} · synced",
-    "syncLocal": "{name} · local only",
-    "historyCount": "History · {n}",
+    "syncSynced": "Synced",
+    "syncLocal": "Local only",
+    "syncing": "Syncing…",
+    "syncTitle": "Workspace “{name}”",
     "mcpOff": "MCP is off",
     "mcpAgents": "MCP · {agents}",
     "mcpAgentCount": "{n} agent | {n} agents",
@@ -103,7 +104,8 @@
     "proxySystem": "Proxy · system",
     "proxyCustom": "Proxy · custom",
     "proxyAddress": "Proxy · {address}",
-    "proxySettings": "Proxy settings…"
+    "proxySettings": "Proxy settings…",
+    "sidebar": "Sidebar"
   },
   "workspaces": {
     "title": "Workspaces",
@@ -127,7 +129,7 @@
     "colorGrey": "Grey",
     "membersLabel": "Members · {count}",
     "membersTeam": "Members",
-    "membersLoading": "Refreshing…",
+    "membersLoading": "Loading members…",
     "you": "You",
     "inviteEmail": "Email",
     "inviteAdd": "+ Add invitation",
@@ -275,7 +277,8 @@
       "savedMessages": "Saved messages",
       "saveMessageHint": "Save the message to send it again",
       "enterMessage": "Type a message",
-      "messageSaved": "Message saved"
+      "messageSaved": "Message saved",
+      "loadingSchema": "Loading the schema…"
     },
     "chips": {
       "schema": "Schema",
@@ -721,7 +724,8 @@
       "open": "Inspect {path}",
       "empty": "No rows to display",
       "count": "{shown} of {total} rows"
-    }
+    },
+    "waiting": "Waiting for the answer…"
   },
   "cookies": {
     "title": "Cookies",
@@ -1425,6 +1429,8 @@
     "views": "{n} view | {n} views",
     "restoreFailed": "Could not restore the version: {error}",
     "retryDetails": "Reload version history",
+    "loadingStats": "Loading statistics…",
+    "loading": "Loading…",
     "changeParameter": "parameter {name} ({location})",
     "changeResponse": "response example {status} {name}",
     "changeSectionNew": "new section",
@@ -1739,6 +1745,7 @@
     "save": "Save…",
     "fromCurl": "Imported from cURL",
     "readFailed": "The source could not be read: {error}",
+    "loadingFile": "Loading the file…",
     "importFailed": "The import failed: {error}",
     "exportFailed": "The export failed: {error}",
     "imported": "Imported {n} into “{name}”",

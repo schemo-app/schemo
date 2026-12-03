@@ -7,7 +7,7 @@ defineProps<{ icon: IconName; title: string; text: string }>()
 
 <template>
   <div class="intro">
-    <span class="tile"><Icon :name="icon" :size="24" :stroke-width="1.5" /></span>
+    <span class="tile"><Icon :name="icon" :size="24" /></span>
     <span class="text">
       <span class="title">{{ title }}</span>
       <span class="note">{{ text }}</span>

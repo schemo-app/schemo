@@ -45,10 +45,10 @@ const pageLabel = computed(() => {
     <!-- The four steps as one control in a groove of its own: one thing the reader moves through,
          not four things to press. -->
     <div v-if="hasPagination" class="pager">
-      <button type="button" class="pager-btn pager-edge" :disabled="!pagination.first || !pagination.prev" :title="t('response.first')" @click="$emit('follow', pagination.first)"><Icon name="ChevronsLeft" :size="16" :stroke-width="1.9" /></button>
-      <button type="button" class="pager-btn" :disabled="!pagination.prev" :title="t('response.previous')" @click="$emit('follow', pagination.prev)"><Icon name="ChevronLeft" :size="16" :stroke-width="1.9" /></button>
-      <button type="button" class="pager-btn" :disabled="!pagination.next" :title="t('response.next')" @click="$emit('follow', pagination.next)"><Icon name="ChevronRight" :size="16" :stroke-width="1.9" /></button>
-      <button type="button" class="pager-btn pager-edge" :disabled="!pagination.last || !pagination.next" :title="t('response.last')" @click="$emit('follow', pagination.last)"><Icon name="ChevronsRight" :size="16" :stroke-width="1.9" /></button>
+      <button type="button" class="pager-btn pager-edge" :disabled="!pagination.first || !pagination.prev" :title="t('response.first')" @click="$emit('follow', pagination.first)"><Icon name="ChevronsLeft" :size="16" /></button>
+      <button type="button" class="pager-btn" :disabled="!pagination.prev" :title="t('response.previous')" @click="$emit('follow', pagination.prev)"><Icon name="ChevronLeft" :size="16" /></button>
+      <button type="button" class="pager-btn" :disabled="!pagination.next" :title="t('response.next')" @click="$emit('follow', pagination.next)"><Icon name="ChevronRight" :size="16" /></button>
+      <button type="button" class="pager-btn pager-edge" :disabled="!pagination.last || !pagination.next" :title="t('response.last')" @click="$emit('follow', pagination.last)"><Icon name="ChevronsRight" :size="16" /></button>
     </div>
     <span v-if="version" class="jsonapi-tag mono">jsonapi <span class="jsonapi-ver">v{{ version }}</span></span>
     <span class="head-spacer"></span>
@@ -64,7 +64,7 @@ const pageLabel = computed(() => {
 }
 
 .pager-btn {
-  @apply inline-flex items-center justify-center w-8 h-7 rounded-md border-0 bg-transparent
+  @apply inline-flex items-center justify-center w-8 h-7 rounded-[0.4375rem] border-0 bg-transparent
          cursor-pointer text-text-secondary;
   padding: 0;
   --wails-draggable: no-drag;

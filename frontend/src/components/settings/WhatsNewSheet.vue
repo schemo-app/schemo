@@ -26,7 +26,7 @@ const emit = defineEmits<{ (e: 'close'): void }>()
           <span class="sub">{{ line }}</span>
         </span>
         <IconButton variant="bare" size="tab" :hint="t('common.close')" @click="emit('close')">
-          <Icon name="X" :size="12" :stroke-width="2.4" />
+          <Icon name="X" :size="12" />
         </IconButton>
       </header>
 

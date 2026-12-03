@@ -68,7 +68,7 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
             @pointerdown="at === 1 && grab($event, row, index)"
             @click="emit('select', row.id)"
           >
-            <Icon v-if="row.icon" :name="row.icon" :size="13" class="side-icon" />
+            <Icon v-if="row.icon" :name="row.icon" :size="14" class="side-icon" />
             <span v-else-if="row.dot" class="side-dot" :style="{ background: row.dot }"></span>
             <span v-else class="avatar" :style="{ background: row.tint }">{{ row.initial }}</span>
             <span class="side-text">
@@ -76,7 +76,7 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
               <span v-if="row.meta" class="side-meta">{{ row.meta }}</span>
             </span>
             <Icon v-if="row.readonly" name="Lock" :size="12" class="side-lock" />
-            <Icon v-if="row.checked" name="Check" :size="12" :stroke-width="2.6" class="side-check" />
+            <Icon v-if="row.checked" name="Check" :size="12" class="side-check" />
             <span v-if="row.count !== undefined" class="side-count">{{ row.count }}</span>
           </button>
         </div>
@@ -85,7 +85,7 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
 
     <div v-if="canCreate" class="side-create">
       <button type="button" class="side-new" @click="emit('create')">
-        <span class="side-new-mark"><Icon name="Plus" :size="14" :stroke-width="2.2" /></span>
+        <span class="side-new-mark"><Icon name="Plus" :size="12" /></span>
         <span class="cap-line">{{ newLabel }}</span>
       </button>
     </div>
@@ -127,7 +127,7 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
 }
 
 .headed .side-new {
-  height: 30px;
+  height: 28px;
   border-radius: 7px;
   color: var(--text-secondary);
   font-weight: 400;
@@ -160,7 +160,7 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
 .side-row {
   @apply flex items-center w-full text-left border-0 bg-transparent cursor-pointer text-text;
   gap: 0.5625rem;
-  min-height: 1.875rem;
+  min-height: 1.75rem;
   padding: 0 0.5rem;
   border-radius: 0.4375rem;
   font-family: inherit;
@@ -205,7 +205,7 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
 }
 
 .side-name {
-  @apply text-13 overflow-hidden text-ellipsis whitespace-nowrap;
+  @apply text-13 fade-end;
 }
 
 .side-row.active .side-name {
@@ -237,7 +237,7 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
 }
 
 .side-new {
-  @apply flex items-center w-full gap-[0.5625rem] h-7 px-2 border-0 rounded-md cursor-pointer
+  @apply flex items-center w-full gap-[0.5625rem] h-7 px-2 border-0 rounded-[0.4375rem] cursor-pointer
          bg-transparent text-accent;
   font-family: inherit;
   font-size: var(--text-13);

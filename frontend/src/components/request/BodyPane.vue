@@ -170,7 +170,7 @@ async function pickBody() {
           @keydown.esc="findOpen = false"
         />
         <button v-if="canFormat" type="button" class="tool" @click="format">
-          <Icon name="List" :size="14" :stroke-width="1.75" />
+          <Icon name="List" :size="14" />
           <span class="cap-line">{{ t('request.body.format') }}</span>
         </button>
         <IconButton
@@ -181,7 +181,7 @@ async function pickBody() {
           :hint="t('request.body.findInBody')"
           @click="toggleFind"
         >
-          <Icon name="Search" :size="14" :stroke-width="1.75" />
+          <Icon name="Search" :size="14" />
         </IconButton>
       </div>
     </div>
@@ -231,7 +231,7 @@ async function pickBody() {
           @files="([path]) => patch(row.id, { src: path, file: true })"
           @click="pickFile(row)"
         >
-          <Icon name="Download" :size="12" :stroke-width="2" />
+          <Icon name="Download" :size="12" />
           <span>{{ row.src ? fileName(row.src) : t('request.body.chooseFile') }}</span>
         </FileDrop>
         <TokenField
@@ -251,7 +251,7 @@ async function pickBody() {
             :hint="row.file ? t('request.body.makeTextField') : t('request.body.makeFileField')"
             @click="patch(row.id, { file: !row.file })"
           >
-            <Icon name="Paperclip" :size="14" :stroke-width="1.75" />
+            <Icon name="Paperclip" :size="14" />
           </IconButton>
         </template>
       </KvRow>
@@ -268,7 +268,7 @@ async function pickBody() {
     </div>
 
     <FileDrop v-else class="drop" @files="([path]) => source.setBodyFile(path)">
-      <Icon name="Download" :size="24" :stroke-width="1.5" />
+      <Icon name="Download" :size="24" />
       <span class="drop-name">{{ source.bodyFile ? fileName(source.bodyFile) : t('request.body.noFileChosen') }}</span>
       <button type="button" class="drop-btn" @click="pickBody">{{ t('request.body.chooseFile') }}</button>
     </FileDrop>
@@ -309,7 +309,7 @@ async function pickBody() {
   @apply flex items-center gap-2 cursor-pointer border-0;
   height: 1.75rem;
   padding: 0 0.5rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.4375rem;
   background: transparent;
   color: inherit;
   font-family: inherit;
@@ -332,7 +332,7 @@ async function pickBody() {
   margin-right: 0.25rem;
   padding: 0 0.5rem;
   border: 1px solid var(--border-strong);
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
   background: var(--bg-inset);
   color: var(--text);
   font-size: var(--text-13);
@@ -380,7 +380,7 @@ async function pickBody() {
   @apply inline-flex items-center gap-2 cursor-pointer min-w-0 text-text-tertiary;
   height: 1.625rem;
   padding: 0 0.5rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
   border: 1px dashed var(--border-strong);
   background: transparent;
   font-size: var(--text-13);

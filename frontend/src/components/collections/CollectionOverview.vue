@@ -132,7 +132,7 @@ function toggleMethod(method: string, checked: boolean) {
     <div class="table">
       <div class="overview-filters">
         <label class="overview-search">
-          <Icon name="Search" :size="13" :stroke-width="1.5" />
+          <Icon name="Search" :size="12" />
           <input v-model="query" :aria-label="t('collections.filterPlaceholder')" :placeholder="t('collections.filterPlaceholder')" spellcheck="false" />
         </label>
         <DropdownMenuRoot>
@@ -256,7 +256,6 @@ function toggleMethod(method: string, checked: boolean) {
 .overview-search,
 .overview-methods {
   @apply flex items-center gap-1.5 min-w-0 bg-transparent border-0;
-  height: 1.875rem;
   padding: 0 0.625rem;
   border-radius: 0.4375rem;
   box-shadow: inset 0 0 0 1px var(--border);
@@ -266,6 +265,7 @@ function toggleMethod(method: string, checked: boolean) {
   @apply text-text-tertiary;
   flex: 0 1 17.5rem;
   min-width: 8.75rem;
+  height: 1.875rem;
 }
 
 .overview-search input {
@@ -280,6 +280,7 @@ function toggleMethod(method: string, checked: boolean) {
 
 .overview-methods {
   @apply text-text cursor-pointer;
+  height: 2rem;
   font: inherit;
 }
 
@@ -345,7 +346,7 @@ function toggleMethod(method: string, checked: boolean) {
 .row {
   height: 2.25rem;
   border: 0;
-  border-radius: 0.5rem;
+  border-radius: 0.5625rem;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -360,7 +361,7 @@ function toggleMethod(method: string, checked: boolean) {
 .method {
   font-family: var(--mono);
   font-size: var(--text-12);
-  font-weight: 700;
+  font-weight: 550;
 }
 
 .name {

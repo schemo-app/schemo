@@ -42,17 +42,17 @@ const remove = (rule: Capture) => write(source.captures.filter((one) => one.id !
       <span class="name mono">{{ rule.name }}</span>
       <span class="from mono" :title="from(rule)">← {{ from(rule) }}</span>
       <span class="place">{{ placeOf(rule) }}</span>
-      <Icon v-if="rule.secret" class="Lock" name="Lock" :size="12" :stroke-width="1.9" />
+      <Icon v-if="rule.secret" class="Lock" name="Lock" :size="12" />
       <IconButton
         variant="bare"
         size="sm"
         :hint="rule.off ? t('captures.enable') : t('captures.disable')"
         @click="toggle(rule)"
       >
-        <Icon :name="rule.off ? 'Play' : 'Pause'" :size="12" :stroke-width="1.8" />
+        <Icon :name="rule.off ? 'Play' : 'Pause'" :size="12" />
       </IconButton>
       <IconButton variant="bare" size="sm" :hint="t('captures.remove')" @click="remove(rule)">
-        <Icon name="X" :size="12" :stroke-width="2" />
+        <Icon name="X" :size="12" />
       </IconButton>
     </div>
   </div>

@@ -199,7 +199,7 @@ export const usePublicationsStore = defineStore('publications', () => {
 
   function openShare(collectionID: string) {
     if (!workspaces.canWrite) {
-      toast.show(t('errors.codes.workspaceReadOnly'))
+      toast.show(t('errors.codes.workspaceReadOnly'), 'error')
       return
     }
     edit(collectionID)

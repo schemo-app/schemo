@@ -140,13 +140,13 @@ function pick(message: StreamMessage) {
           v-if="!activeId && current && count" class="stream-tool" variant="bare" size="bar"
           :hint="t('request.protocol.clearLog')" :aria-label="t('request.protocol.clearLog')" @click="clearLog"
         >
-          <Icon name="Trash2" :size="15" />
+          <Icon name="Trash2" :size="14" />
         </IconButton>
       </div>
     </div>
 
     <div v-if="searching" class="stream-search">
-      <Icon name="Search" :size="13" />
+      <Icon name="Search" :size="12" />
       <input
         ref="searchInput" v-model="query" spellcheck="false" :aria-label="t('request.protocol.logSearch')"
         :placeholder="stream ? t(stream.search) : ''"
@@ -171,7 +171,7 @@ function pick(message: StreamMessage) {
         class="stream-row" :aria-pressed="selected?.sequence === message.sequence" @click="pick(message)"
       >
         <Icon
-          :name="message.direction === 'in' ? 'ArrowDown' : 'ArrowUp'" :size="13" :stroke-width="2.2"
+          :name="message.direction === 'in' ? 'ArrowDown' : 'ArrowUp'" :size="12"
           :class="message.direction === 'in' ? 'stream-in' : 'text-accent'"
         />
         <span class="stream-summary">
@@ -202,7 +202,6 @@ function pick(message: StreamMessage) {
   min-height: 2.625rem;
   gap: 0.25rem 0.625rem;
   padding: 0.25rem 0.75rem 0.25rem 1.25rem;
-  border-bottom: 1px solid var(--line2);
 }
 
 .stream-state,
@@ -345,7 +344,7 @@ function pick(message: StreamMessage) {
   @apply grid flex-none w-full items-center min-w-0 rounded-lg text-left cursor-pointer;
   grid-template-columns: 1rem minmax(0, 1fr) 3.5rem 4rem;
   column-gap: 0.75rem;
-  height: 2.125rem;
+  height: 2rem;
   padding-inline: 0.75rem;
 }
 

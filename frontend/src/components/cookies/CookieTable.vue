@@ -51,7 +51,7 @@ const workspaces = useWorkspacesStore()
           :disabled="!workspaces.canWrite"
           @click="cookies.edit(cookie)"
         >
-          <Icon name="Pencil" :size="14" :stroke-width="1.9" />
+          <Icon name="Pencil" :size="14" />
         </IconButton>
       </div>
       <div class="cell cell-icon">
@@ -62,7 +62,7 @@ const workspaces = useWorkspacesStore()
           :disabled="!workspaces.canWrite"
           @click="cookies.remove(cookie.id)"
         >
-          <Icon name="X" :size="14" :stroke-width="1.9" />
+          <Icon name="X" :size="14" />
         </IconButton>
       </div>
     </div>

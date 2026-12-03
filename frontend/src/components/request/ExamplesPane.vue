@@ -106,12 +106,12 @@ function removeExample() {
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem v-if="keepable" @select="saveResponse">
-            <Icon name="Bookmark" :size="14" :stroke-width="1.5" />
+            <Icon name="Bookmark" :size="14" />
             <span class="flex-1">{{ t('request.examples.saveResponse') }}</span>
             <span class="example-size">{{ keepable.status }}</span>
           </DropdownMenuItem>
           <DropdownMenuItem @select="blankExample">
-            <Icon name="Plus" :size="14" :stroke-width="1.5" />
+            <Icon name="Plus" :size="14" />
             {{ t('request.examples.createBlank') }}
           </DropdownMenuItem>
         </div>
@@ -139,7 +139,7 @@ function removeExample() {
 
 .example-switch {
   @apply inline-flex flex-none items-center gap-1.5 rounded-md border-0 bg-transparent text-12 text-text-tertiary whitespace-nowrap cursor-pointer;
-  height: 1.375rem;
+  height: 1.5rem;
   padding: 0 0.25rem 0 0.375rem;
 }
 
@@ -156,7 +156,7 @@ function removeExample() {
 }
 
 .example-option {
-  height: 2.125rem;
+  height: 2rem;
   gap: 0.625rem;
   padding-inline: 0.375rem 0.625rem;
 }

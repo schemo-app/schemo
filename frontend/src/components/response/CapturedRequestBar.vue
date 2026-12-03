@@ -75,7 +75,7 @@ const copyQuery = () => copy(query.value)
             :title="`${t('response.paramsTitle')} · ${params.length}`"
             :aria-label="t('response.paramsTitle')"
           >
-            <Icon name="Settings2" :size="16" :stroke-width="1.7" />
+            <Icon name="Settings2" :size="16" />
           </button>
         </PopoverTrigger>
         <!-- Hung from the button's right edge rather than its left: the button is at the end of
@@ -90,7 +90,7 @@ const copyQuery = () => copy(query.value)
               size="xl"
               @click="copyQuery"
             >
-              <Icon :name="copied ? 'Check' : 'Copy'" :size="14" :stroke-width="1.8" />
+              <Icon :name="copied ? 'Check' : 'Copy'" :size="14" />
             </IconButton>
             <PopoverClose as-child>
               <IconButton :hint="t('common.close')" size="xl">
@@ -212,7 +212,7 @@ const copyQuery = () => copy(query.value)
   @apply relative flex flex-none items-center justify-center cursor-pointer border-0;
   width: 2.125rem;
   height: 2.125rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.5rem;
   background: transparent;
   color: var(--text-secondary);
   --wails-draggable: no-drag;
@@ -228,7 +228,7 @@ const copyQuery = () => copy(query.value)
   @apply flex-none;
   height: 2.125rem;
   padding: 0 0.9375rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.5rem;
   font-size: var(--text-13);
   font-weight: 600;
 }

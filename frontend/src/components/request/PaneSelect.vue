@@ -38,7 +38,7 @@ const emit = defineEmits<{ select: [key: string] }>()
           @select="emit('select', option.key)"
         >
           <span class="pane-select-check">
-            <Icon v-if="option.key === current" name="Check" :size="13" :stroke-width="1.75" />
+            <Icon v-if="option.key === current" name="Check" :size="12" />
           </span>
           <span class="pane-select-label cap-line">{{ option.label }}</span>
           <span v-if="option.hint" class="pane-select-hint">{{ option.hint }}</span>
@@ -56,7 +56,7 @@ const emit = defineEmits<{ select: [key: string] }>()
   height: 1.75rem;
   padding: 0 0.5rem 0 0.75rem;
   border: 1px solid var(--border-strong);
-  border-radius: 0.5rem;
+  border-radius: 0.4375rem;
   background: var(--bg-inset);
   color: var(--text);
   font-family: inherit;

@@ -87,11 +87,11 @@ const INK: Record<string, string> = {
 
 <template>
   <div class="json-tree">
-    <JsonRows :rows :row-height="1.625" :aria-label="textOf('response.views.tree')" v-slot="{ node }">
+    <JsonRows :rows :row-height="1.75" :aria-label="textOf('response.views.tree')" v-slot="{ node }">
       <div
         class="tree-row"
         :class="{ selected: node.path === selected, hit: matchesSearch(node) }"
-        :style="{ paddingLeft: `${0.75 + (node.depth - 1) * 1.125}rem` }"
+        :style="{ paddingLeft: `${0.75 + (node.depth - 1) * 1.125}rem`, '--guides': `${(node.depth - 1) * 1.125}rem` }"
         @click="pick(node, $event)"
         @dblclick="wantToggle(node)"
         @contextmenu.prevent="emit('inspect', node.path, $event)"
@@ -127,24 +127,29 @@ const INK: Record<string, string> = {
   font-size: var(--text-13);
 }
 
+/* One thin guide per level the row is nested in, under each parent's caret. */
 .tree-row {
   @apply flex items-center cursor-default;
-  height: 1.625rem;
+  height: 1.75rem;
   padding-right: 1rem;
   white-space: nowrap;
   min-width: 0;
+  background-image: repeating-linear-gradient(to right, transparent 0 0.46875rem, var(--border) 0.46875rem 0.53125rem, transparent 0.53125rem 1.125rem);
+  background-size: var(--guides) 100%;
+  background-position: 0.75rem 0;
+  background-repeat: no-repeat;
 }
 
 .tree-row:hover {
-  background: var(--bg-hover);
+  background-color: var(--bg-hover);
 }
 
 .tree-row.selected {
-  background: var(--accent-soft);
+  background-color: var(--accent-soft);
 }
 
 .tree-row.hit {
-  background: var(--hit);
+  background-color: var(--hit);
 }
 
 .tree-caret {

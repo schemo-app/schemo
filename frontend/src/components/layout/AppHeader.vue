@@ -76,7 +76,7 @@ watch(customTitlebar, (custom) => custom && refreshMaximised(), { immediate: tru
         :title="paletteHint ? `${t('shortcuts.cmd.palette')} · ${paletteHint}` : t('shortcuts.cmd.palette')"
         @click="search.openPalette()"
       >
-        <Icon name="Search" :size="14" :stroke-width="1.9" />
+        <Icon name="Search" :size="14" />
         <span v-if="paletteHint" class="header-key">{{ paletteHint }}</span>
       </button>
     </div>
@@ -163,9 +163,11 @@ watch(customTitlebar, (custom) => custom && refreshMaximised(), { immediate: tru
   color: var(--text);
 }
 
+/* Pinned to the right edge whatever the tab strip does, empty or still loading. */
 .header-actions {
   @apply flex items-center flex-none;
   gap: 0.3125rem;
+  margin-left: auto;
   padding-left: 0.75rem;
   --wails-draggable: no-drag;
 }

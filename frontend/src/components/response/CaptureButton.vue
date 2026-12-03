@@ -43,7 +43,7 @@ const heading = computed(() =>
         :aria-label="t('captures.keep')"
         @click.stop
       >
-        <Icon name="Database" :size="14" :stroke-width="1.7" />
+        <Icon name="Database" :size="14" />
       </button>
     </PopoverTrigger>
     <PopoverContent class="capture-pop" align="end" @click.stop>
@@ -72,9 +72,9 @@ const heading = computed(() =>
 
 .capture-btn {
   @apply flex flex-none items-center justify-center cursor-pointer border-0 bg-transparent text-text-tertiary;
-  width: 1.625rem;
-  height: 1.625rem;
-  border-radius: 0.3125rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.4375rem;
   opacity: 0;
   transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
   --wails-draggable: no-drag;

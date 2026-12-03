@@ -9,7 +9,6 @@ import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
 import Icon, { type IconName } from '../ui/Icon.vue'
 import IconButton from '../ui/IconButton.vue'
-import Spinner from '../ui/Spinner.vue'
 
 const { serverLabel, hint, fileSummary, sources, loading, error, warnings, canLoadServer, summary } = defineProps<{
   serverLabel: string
@@ -106,11 +105,23 @@ function toggle(row: SourceRow) {
 </script>
 
 <template>
-  <section v-if="!sources.length" class="schema-empty">
+  <!-- The first schema is on its way: the shape of the sources list stands in for it. -->
+  <section v-if="!sources.length && loading" class="schema-pane" :title="t('request.protocol.loadingSchema')">
+    <div class="schema-head">
+      <span class="sk schema-skeleton-title"></span>
+      <span class="sk schema-skeleton-meta"></span>
+    </div>
+    <div class="schema-skeleton-source">
+      <span class="sk schema-skeleton-icon"></span>
+      <span class="sk schema-skeleton-name"></span>
+      <span class="sk schema-skeleton-path"></span>
+    </div>
+  </section>
+
+  <section v-else-if="!sources.length" class="schema-empty">
     <p>{{ hint }}</p>
     <div class="schema-actions">
       <Button size="field" :disabled="loading || !canLoadServer" @click="emit('server')">
-        <Spinner v-if="loading" />
         {{ t('request.protocol.loadServer') }}
       </Button>
       <DropdownMenuRoot>
@@ -137,8 +148,7 @@ function toggle(row: SourceRow) {
         variant="bare" size="bar" :title="t('request.protocol.reloadSources')"
         :aria-label="t('request.protocol.reloadSources')" :disabled="loading" @click="emit('change', [...sources])"
       >
-        <Spinner v-if="loading" />
-        <Icon v-else name="RefreshCw" :size="14" />
+        <Icon name="RefreshCw" :size="14" :class="{ spinning: loading }" />
       </IconButton>
       <DropdownMenuRoot>
         <DropdownMenuTrigger as-child>
@@ -165,7 +175,7 @@ function toggle(row: SourceRow) {
         <span class="schema-source-caret">
           <Icon v-if="row.folder" name="ChevronRight" :size="10" :stroke-width="2.8" :class="{ open: row.open }" />
         </span>
-        <Icon :name="row.icon" :size="15" class="schema-source-icon" />
+        <Icon :name="row.icon" :size="14" class="schema-source-icon" />
         <button
           v-if="row.folder" type="button" class="schema-source-name" :title="row.path" :aria-expanded="row.open"
           @click.stop="toggle(row)"
@@ -178,7 +188,7 @@ function toggle(row: SourceRow) {
           variant="danger" :title="row.removeHint" :aria-label="`${row.removeHint} ${row.name}`"
           :disabled="loading" @click.stop="row.remove()"
         >
-          <Icon name="X" :size="12" :stroke-width="2.4" />
+          <Icon name="X" :size="12" />
         </IconButton>
       </li>
     </ul>
@@ -192,6 +202,48 @@ function toggle(row: SourceRow) {
 
 <style scoped>
 @reference "../../style.css";
+
+.schema-skeleton-title {
+  width: 5.625rem;
+  height: 0.625rem;
+  border-radius: 0.3125rem;
+}
+
+.schema-skeleton-meta {
+  width: 3.5rem;
+  height: 0.5rem;
+  margin-left: auto;
+  border-radius: 0.25rem;
+}
+
+.schema-skeleton-source {
+  @apply flex items-center;
+  height: 2rem;
+  gap: 0.625rem;
+  padding-left: 1.25rem;
+}
+
+.schema-skeleton-icon {
+  width: 0.9375rem;
+  height: 0.9375rem;
+  border-radius: 0.25rem;
+}
+
+.schema-skeleton-name {
+  width: 4rem;
+  height: 0.625rem;
+  border-radius: 0.3125rem;
+}
+
+.schema-skeleton-path {
+  width: 7.5rem;
+  height: 0.5rem;
+  border-radius: 0.25rem;
+}
+
+.spinning {
+  animation: spin 0.8s linear infinite;
+}
 
 .schema-empty {
   @apply flex flex-col text-text-secondary;
@@ -238,7 +290,7 @@ function toggle(row: SourceRow) {
   gap: 0.625rem;
   margin: 0 -0.625rem;
   padding: 0 0.375rem;
-  border-radius: 0.4375rem;
+  border-radius: 0.5rem;
 }
 
 .schema-source:hover {

@@ -80,7 +80,7 @@ onBeforeUnmount(() => {
     <slot />
     <span class="actions">
       <IconButton v-if="secret" size="md" class="hover-only" :hint="t(revealed ? 'environments.hideValue' : 'environments.showValue')" :aria-label="t(revealed ? 'environments.hideValue' : 'environments.showValue')" @click="toggleReveal">
-        <Icon :name="revealed ? 'EyeOff' : 'Eye'" :size="14" :stroke-width="1.8" />
+        <Icon :name="revealed ? 'EyeOff' : 'Eye'" :size="14" />
       </IconButton>
       <IconButton
         v-if="allowSecret"
@@ -91,10 +91,10 @@ onBeforeUnmount(() => {
         :aria-label="t(secret ? 'environments.showAsText' : 'environments.makeSecret')"
         @click="emit('patch', { kind: secret ? VariableKind.VariableText : VariableKind.VariableSecret })"
       >
-        <Icon name="Lock" :size="14" :stroke-width="1.8" />
+        <Icon name="Lock" :size="14" />
       </IconButton>
       <IconButton v-if="!locked" size="md" class="hover-only" :hint="t('common.delete')" :aria-label="t('common.delete')" @click="emit('remove')">
-        <Icon name="X" :size="14" :stroke-width="1.8" />
+        <Icon name="X" :size="14" />
       </IconButton>
     </span>
   </div>
@@ -110,7 +110,7 @@ onBeforeUnmount(() => {
   height: 32px;
   margin: 0 -8px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: 0.5rem;
 }
 
 .variable-row:hover,

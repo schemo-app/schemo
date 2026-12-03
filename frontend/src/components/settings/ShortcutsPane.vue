@@ -205,7 +205,7 @@ useEventListener(window, 'keydown', onRecordKey, { capture: true })
             :hint="t('shortcuts.reset')"
             @click="apply(row.id, '')"
           >
-            <Icon name="RefreshCw" :size="14" :stroke-width="2" />
+            <Icon name="RefreshCw" :size="14" />
           </IconButton>
         </span>
       </div>

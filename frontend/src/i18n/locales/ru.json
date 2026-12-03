@@ -205,9 +205,10 @@
     "captureIdle": "Перехват · ожидание расширения",
     "pauseCapture": "Приостановить перехват",
     "resumeCapture": "Возобновить перехват",
-    "syncSynced": "{name} · синхронизировано",
-    "syncLocal": "{name} · только локально",
-    "historyCount": "История · {n}",
+    "syncSynced": "Синхронизировано",
+    "syncLocal": "Только локально",
+    "syncing": "Синхронизация…",
+    "syncTitle": "Пространство «{name}»",
     "mcpOff": "MCP выключен",
     "mcpAgents": "MCP · {agents}",
     "mcpAgentCount": "{n} агент | {n} агента | {n} агентов",
@@ -215,7 +216,8 @@
     "proxySystem": "Прокси · системный",
     "proxyCustom": "Прокси · свой",
     "proxyAddress": "Прокси · {address}",
-    "proxySettings": "Настройки прокси…"
+    "proxySettings": "Настройки прокси…",
+    "sidebar": "Сайдбар"
   },
   "workspaces": {
     "title": "Пространства",
@@ -239,7 +241,7 @@
     "colorGrey": "Серый",
     "membersLabel": "Участники · {count}",
     "membersTeam": "Участники",
-    "membersLoading": "Обновление…",
+    "membersLoading": "Загружаем участников…",
     "you": "Вы",
     "inviteEmail": "Почта",
     "inviteAdd": "+ Добавить приглашение",
@@ -387,7 +389,8 @@
       "savedMessages": "Сохранённые сообщения",
       "saveMessageHint": "Сохранить сообщение, чтобы отправлять его снова",
       "enterMessage": "Введите сообщение",
-      "messageSaved": "Сообщение сохранено"
+      "messageSaved": "Сообщение сохранено",
+      "loadingSchema": "Загружаем схему…"
     },
     "chips": {
       "schema": "Схема",
@@ -833,7 +836,8 @@
       "open": "Открыть {path} в инспекторе",
       "empty": "Нет строк для отображения",
       "count": "{shown} из {total} строк"
-    }
+    },
+    "waiting": "Ждём ответ…"
   },
   "cookies": {
     "title": "Cookies",
@@ -1425,6 +1429,8 @@
     "views": "{n} просмотр | {n} просмотра | {n} просмотров",
     "restoreFailed": "Не удалось восстановить версию: {error}",
     "retryDetails": "Загрузить историю версий",
+    "loadingStats": "Загружаем статистику…",
+    "loading": "Загружаем…",
     "changeParameter": "параметр {name} ({location})",
     "changeResponse": "пример ответа {status} {name}",
     "changeSectionNew": "новый раздел",
@@ -1739,6 +1745,7 @@
     "save": "Сохранить…",
     "fromCurl": "Импорт из cURL",
     "readFailed": "Не удалось прочитать источник: {error}",
+    "loadingFile": "Загружаем файл…",
     "importFailed": "Импорт не удался: {error}",
     "exportFailed": "Экспорт не удался: {error}",
     "imported": "Импортировано {n} в «{name}»",

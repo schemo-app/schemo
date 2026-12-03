@@ -162,8 +162,7 @@ function resetPaneHeight() {
       </div>
     </div>
 
-    <!-- The edge the pane is dragged by: it lies over the line between the pane and the answer, so
-         the line itself is what is taken hold of. -->
+    <!-- The strip between the pane and the answer is what the pane is dragged by. -->
     <div v-if="!expanded" class="req-grip" :title="t('request.pane.resize')" @mousedown.prevent="startDrag" @dblclick="resetPaneHeight"></div>
   </div>
 </template>
@@ -176,7 +175,6 @@ function resetPaneHeight() {
   height: 2.5rem;
   gap: 1.25rem;
   padding: 0 1.25rem;
-  border-bottom: 1px solid var(--border);
 }
 
 .req-tab-list {
@@ -239,15 +237,17 @@ function resetPaneHeight() {
 }
 
 .req-grip {
-  @apply absolute left-0 right-0;
-  bottom: -0.3125rem;
-  height: 0.5rem;
+  @apply flex flex-none items-center justify-center;
+  height: 0.75rem;
   cursor: row-resize;
-  z-index: 40;
 }
 
-.req-grip:hover {
-  background: linear-gradient(transparent 0.1875rem, var(--accent) 0.1875rem, var(--accent) 0.3125rem, transparent 0.3125rem);
+.req-grip::before {
+  content: '';
+  width: 2.25rem;
+  height: 0.25rem;
+  border-radius: 0.125rem;
+  background: var(--border-strong);
 }
 
 .scripts-pane {

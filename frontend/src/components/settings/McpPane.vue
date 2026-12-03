@@ -274,7 +274,7 @@ async function copyConfig(): Promise<void> {
               @click="toggleWorkspace(workspace.id)"
             >
               <span class="tick">
-                <Icon v-if="picked.includes(workspace.id)" name="Check" :size="8" :stroke-width="4" />
+                <Icon v-if="picked.includes(workspace.id)" name="Check" :size="9" :stroke-width="4" />
               </span>
               <span class="swatch" :style="{ background: workspace.color }"></span>
               <span class="cap-line">{{ workspaceName(workspace) }}</span>

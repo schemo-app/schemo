@@ -11,9 +11,11 @@ import { useProxyHealth } from '../../composables/useProxyHealth'
 import { proxyAddress, proxyBarText, proxyProbeText } from '../../lib/proxyStatus'
 import { useTabsStore } from '../../stores/tabs'
 import { useCaptureStore } from '../../stores/capture'
-import { useRecordsStore } from '../../stores/records'
 import { useWorkspacesStore, workspaceName } from '../../stores/workspaces'
 import { useSyncStore } from '../../stores/sync'
+import { SyncState } from '../../../bindings/schemo/internal/domain'
+import { useSidebarToggle } from '../../composables/useSidebarToggle'
+import { useCommands } from '../../composables/useCommands'
 import { useMcp } from '../../composables/useMcp'
 import { t } from '../../i18n'
 import Icon from '../ui/Icon.vue'
@@ -24,7 +26,6 @@ const props = defineProps<{ updateVersion?: string }>()
 defineEmits<{ 'open-update': [] }>()
 
 const tabs = useTabsStore()
-const records = useRecordsStore()
 const capture = useCaptureStore()
 const workspaces = useWorkspacesStore()
 const sync = useSyncStore()
@@ -41,16 +42,24 @@ const recText = computed(() => {
 const activeName = computed(() =>
   workspaces.active ? workspaceName(workspaces.active) : t('workspaces.personal')
 )
-// A workspace that reached the server is synced; one that never left this machine says so.
-const synced = computed(() => {
-  const workspace = sync.workspaces.find((one) => one.id === workspaces.activeId)
-  return Boolean(workspace?.remoteId)
+// A workspace that reached the server is synced; one that never left this machine says so, and a
+// linked one that has not come down yet is still syncing. The name is in the tooltip.
+const syncedWorkspace = computed(() => sync.workspaces.find((one) => one.id === workspaces.activeId))
+const synced = computed(() => Boolean(syncedWorkspace.value?.remoteId))
+const syncText = computed(() => {
+  const workspace = syncedWorkspace.value
+  if (!workspace?.remoteId) return t('status.syncLocal')
+  if (!workspace.syncedAt && workspace.state !== SyncState.SyncPaused) return t('status.syncing')
+  return t('status.syncSynced')
 })
-const syncText = computed(() =>
-  synced.value
-    ? t('status.syncSynced', { name: activeName.value })
-    : t('status.syncLocal', { name: activeName.value })
-)
+const syncTitle = computed(() => t('status.syncTitle', { name: activeName.value }))
+
+const { hidden: sidebarHidden, toggle: toggleSidebar } = useSidebarToggle()
+const { hint } = useCommands()
+const sidebarHint = computed(() => {
+  const keys = hint('sidebar')
+  return keys ? `${t('status.sidebar')} · ${keys}` : t('status.sidebar')
+})
 
 // The composable holds the state and follows the server's own event, so a switch thrown in the
 // settings window reaches this bar; the mount reads a server that is already listening.
@@ -111,13 +120,13 @@ function openProxySettings() {
       :title="capture.recording ? t('status.pauseCapture') : t('status.resumeCapture')"
       @click="capture.toggle()"
     >
-      <Icon v-if="capture.recording" name="Pause" :size="10" />
-      <Icon v-else name="Play" :size="10" />
+      <Icon v-if="capture.recording" name="Pause" :size="12" />
+      <Icon v-else name="Play" :size="12" />
     </button>
 
     <span class="status-sep"></span>
 
-    <button class="status-btn" :title="t('workspaces.title')" @click="workspaces.openSheet()">
+    <button class="status-btn" :title="syncTitle" @click="workspaces.openSheet()">
       <span class="status-dot" :class="synced ? 'dot-ok' : 'dot-local'"></span>
       <span class="cap-line">{{ syncText }}</span>
     </button>
@@ -149,7 +158,7 @@ function openProxySettings() {
           <span class="proxy-label">{{ one.label }}</span>
           <span v-if="one.meta" class="proxy-meta">{{ one.meta }}</span>
           <span class="proxy-check">
-            <Icon v-if="one.mode === proxy.mode" name="Check" :size="13" :stroke-width="2.6" />
+            <Icon v-if="one.mode === proxy.mode" name="Check" :size="12" />
           </span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
@@ -165,7 +174,14 @@ function openProxySettings() {
       {{ t('status.updateAvailable', { version: props.updateVersion }) }}
     </button>
 
-    <span class="status-note">{{ t('status.historyCount', { n: records.records.length }) }}</span>
+    <button
+      class="status-btn status-icon-btn"
+      :class="{ on: !sidebarHidden }"
+      :title="sidebarHint"
+      @click="toggleSidebar()"
+    >
+      <Icon name="PanelLeft" :size="14" />
+    </button>
   </footer>
 </template>
 
@@ -178,7 +194,7 @@ function openProxySettings() {
   gap: 0.25rem;
   padding: 0 0.5rem 0 0.75rem;
   background: var(--chrome);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line2);
   font-size: var(--text-12);
   color: var(--text-secondary);
   white-space: nowrap;
@@ -188,10 +204,10 @@ function openProxySettings() {
 
 .status-btn {
   @apply flex items-center gap-1.5 flex-none;
-  height: 1.375rem;
+  height: 1.5rem;
   padding: 0 0.3125rem;
   border: 0;
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -207,9 +223,9 @@ function openProxySettings() {
 .status-icon-btn {
   @apply flex items-center justify-center flex-none;
   width: 1.5rem;
-  height: 1.375rem;
+  height: 1.5rem;
   border: 0;
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
   background: transparent;
   color: var(--text-tertiary);
   cursor: default;
@@ -218,6 +234,10 @@ function openProxySettings() {
 .status-icon-btn:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+.status-icon-btn.on {
+  color: var(--accent);
 }
 
 .status-dot {
@@ -258,7 +278,7 @@ function openProxySettings() {
 
 .proxy-option {
   gap: 9px;
-  height: 30px;
+  height: 28px;
   padding: 0 8px;
   border-radius: 7px;
   font-size: var(--text-13);
@@ -288,8 +308,8 @@ function openProxySettings() {
 .proxy-check {
   display: flex;
   flex: none;
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   color: var(--text-secondary);
 }
 
@@ -305,18 +325,12 @@ function openProxySettings() {
   @apply flex-1;
 }
 
-.status-note {
-  @apply flex-none;
-  padding: 0 0.5rem;
-  color: var(--text-tertiary);
-}
-
 .status-update {
   @apply flex-none;
-  height: 1.375rem;
+  height: 1.5rem;
   padding: 0 0.5rem;
   border: 0;
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
   background: transparent;
   color: var(--accent);
   font: inherit;

@@ -52,9 +52,9 @@ function generate() {
 
 .password-input {
   @apply flex items-center flex-1 min-w-0;
-  height: 1.875rem;
+  height: 2rem;
   padding: 0 0.625rem;
-  border-radius: 0.4375rem;
+  border-radius: 0.5rem;
   background: var(--bg-inset);
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
@@ -72,7 +72,7 @@ input {
   @apply flex items-center justify-center flex-none border-0 bg-transparent text-text-secondary cursor-pointer;
   width: 1.5rem;
   height: 1.5rem;
-  border-radius: 0.3125rem;
+  border-radius: 0.375rem;
 }
 
 .password-input button:hover {
@@ -88,7 +88,6 @@ input {
 }
 
 .tools .password-input {
-  height: 2rem;
   padding: 0 0.25rem 0 0.625rem;
   gap: 0.125rem;
   border-radius: 0.5rem;
