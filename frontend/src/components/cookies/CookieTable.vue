@@ -1,146 +1,158 @@
 <script setup lang="ts">
 import Icon from '../ui/Icon.vue'
 import IconButton from '../ui/IconButton.vue'
+import RowCreate from '../ui/RowCreate.vue'
 import { useCookiesStore } from '../../stores/cookies'
 import { useWorkspacesStore } from '../../stores/workspaces'
-import { domainLabel, expiryLabel, flagBadges } from '../../lib/responseCookies'
+import { expiryInput, expiryLabel } from '../../lib/responseCookies'
 import { t } from '../../i18n'
+import type { JarCookie } from '../../../bindings/schemo/internal/domain'
 
-// The cookies of the domain on screen, one row each. Nothing here is typed in: a row is read, and
-// the two things a person does to it — change it or take it away — are the buttons at its end.
+// The cookies of the domain on screen, laid out like a variables table: the name and the value are
+// typed in place, and the path, the expiry and the flags wait behind the pencil, in the form.
 const cookies = useCookiesStore()
 const workspaces = useWorkspacesStore()
+
+// A name a Set-Cookie header could not carry is not typed at all.
+const cookieName = (text: string) => text.replace(/[\s;=,]/g, '')
+
+function commit(cookie: JarCookie, field: 'name' | 'value', input: HTMLInputElement) {
+  const typed = field === 'name' ? cookieName(input.value) : input.value
+  if (field === 'name' && !typed) {
+    input.value = cookie.name
+    return
+  }
+  if (typed !== cookie[field]) void cookies.change(cookie, { [field]: typed })
+}
+
+function restore(cookie: JarCookie, field: 'name' | 'value', input: HTMLInputElement) {
+  input.value = cookie[field]
+  input.blur()
+}
+
+function expiry(cookie: JarCookie) {
+  if (!cookie.expiresAt) return { text: t('cookies.session'), hint: t('cookies.sessionHint'), tone: 'quiet' }
+  if (cookie.expiresAt < Date.now()) return { text: t('cookies.expired'), hint: expiryInput(cookie.expiresAt), tone: 'warn' }
+  return { text: expiryLabel(cookie.expiresAt), hint: expiryInput(cookie.expiresAt), tone: '' }
+}
 </script>
 
 <template>
-  <div class="card">
-    <div v-if="cookies.rows.length" class="grid card-head">
-      <div>{{ t('cookies.name') }}</div>
-      <div>{{ t('cookies.value') }}</div>
-      <div>{{ t('cookies.path') }}</div>
-      <div>{{ t('cookies.expires') }}</div>
-      <div>{{ t('cookies.flags') }}</div>
-      <div></div>
-      <div></div>
+  <div class="cookie-table">
+    <div class="grid head">
+      <span>{{ t('cookies.name') }}</span>
+      <span>{{ t('cookies.value') }}</span>
+      <span>{{ t('cookies.expires') }}</span>
     </div>
 
     <div v-for="cookie in cookies.rows" :key="cookie.id" class="grid row">
-      <div class="cell">
-        <span class="cell-text name mono" :title="cookie.name">{{ cookie.name }}</span>
-      </div>
-      <div class="cell">
-        <span class="cell-text mono" :title="cookie.value">{{ cookie.value }}</span>
-      </div>
-      <div class="cell">
-        <span class="cell-text quiet">{{ cookie.path }}</span>
-      </div>
-      <div class="cell">
-        <span class="cell-text quiet">{{ expiryLabel(cookie.expiresAt) }}</span>
-      </div>
-      <div class="cell">
-        <span class="cell-text quiet flags" :title="domainLabel(cookie.domain, cookie.hostOnly)">
-          <abbr v-for="flag in flagBadges(cookie)" :key="flag.text" class="flag" :title="flag.hint">
-            {{ flag.text }}
-          </abbr>
-        </span>
-      </div>
-      <div class="cell cell-icon">
-        <IconButton
-          size="xl"
-          :hint="t('cookies.edit')"
-          :disabled="!workspaces.canWrite"
-          @click="cookies.edit(cookie)"
-        >
+      <input
+        v-for="field in (['name', 'value'] as const)"
+        :key="field"
+        class="cell"
+        :value="cookie[field]"
+        :placeholder="t(field === 'name' ? 'cookies.name' : 'cookies.value')"
+        :aria-label="t(field === 'name' ? 'cookies.name' : 'cookies.value')"
+        :readonly="!workspaces.canWrite"
+        spellcheck="false"
+        @change="commit(cookie, field, $event.target as HTMLInputElement)"
+        @keydown.enter="($event.target as HTMLInputElement).blur()"
+        @keydown.esc.stop.prevent="restore(cookie, field, $event.target as HTMLInputElement)"
+      />
+      <span class="expiry" :class="expiry(cookie).tone" :title="expiry(cookie).hint">{{ expiry(cookie).text }}</span>
+      <span class="actions">
+        <IconButton size="md" :hint="t('cookies.edit')" :disabled="!workspaces.canWrite" @click="cookies.edit(cookie)">
           <Icon name="Pencil" :size="14" />
         </IconButton>
-      </div>
-      <div class="cell cell-icon">
-        <IconButton
-          variant="danger"
-          size="xl"
-          :hint="t('cookies.remove')"
-          :disabled="!workspaces.canWrite"
-          @click="cookies.remove(cookie.id)"
-        >
+        <IconButton size="md" class="remove" :hint="t('cookies.remove')" :disabled="!workspaces.canWrite" @click="cookies.remove(cookie.id)">
           <Icon name="X" :size="14" />
         </IconButton>
-      </div>
+      </span>
     </div>
 
-    <div v-if="cookies.rows.length === 0" class="none">{{ t('cookies.empty') }}</div>
+    <RowCreate
+      v-if="workspaces.canWrite"
+      :key="cookies.domain"
+      :create="(name, value) => cookies.add(cookieName(name), value)"
+      :name-placeholder="t('cookies.name')"
+      :value-placeholder="t('cookies.value')"
+      :lead="false"
+    />
   </div>
 </template>
 
 <style scoped>
 @reference "../../style.css";
 
-.card {
-  @apply overflow-hidden;
+/* The variables table's columns without its checkbox: nothing here is switched off, so the names
+   start in line with the section's label. */
+.cookie-table {
+  --row-columns: minmax(120px, 0.8fr) minmax(0, 1.4fr) 140px 76px;
 }
 
 .grid {
-  @apply grid items-stretch;
-  grid-template-columns: 8rem minmax(0, 1fr) 3.5rem 5.75rem 6.75rem 2rem 2rem;
-  padding: 0 0.75rem;
+  display: grid;
+  grid-template-columns: var(--row-columns);
+  align-items: center;
 }
 
-.card-head {
-  @apply items-center text-text-tertiary;
-  height: 1.875rem;
+.head {
+  height: 28px;
   font-size: var(--text-12);
-  border-bottom: 1px solid var(--border);
+  color: var(--text-tertiary);
 }
 
 .row {
-  @apply border-b;
-  height: 2.375rem;
-  border-color: var(--line2);
+  height: 32px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: 0.5rem;
 }
 
-.row:hover {
-  @apply bg-bg-hover;
+.row:hover,
+.row:focus-within {
+  background: var(--bg-hover);
 }
 
 .cell {
-  @apply flex items-center min-w-0;
-  padding-right: 0.75rem;
-}
-
-.cell-text {
-  @apply min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-text;
-  font-size: var(--text-13);
-}
-
-.cell-text.mono {
+  @apply w-full min-w-0 h-8 border-0 bg-transparent outline-none text-text;
+  padding: 0 12px 0 0;
   font-family: var(--mono);
+  font-size: var(--text-13);
+  caret-color: var(--accent);
 }
 
-.cell-text.name {
-  color: var(--accent);
+.cell + .cell {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 
-.cell-text.quiet {
+.cell:focus {
+  mask-image: none;
+}
+
+.cell::placeholder {
   @apply text-text-tertiary;
 }
 
-.flag {
-  text-decoration: none;
+.expiry {
+  @apply min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-13 text-text-secondary;
+  padding-right: 8px;
 }
 
-.flag + .flag::before {
-  content: '·';
-  margin: 0 0.3125rem;
+.expiry.quiet {
+  @apply text-text-tertiary;
 }
 
-.cell-icon {
-  @apply justify-center;
-  padding-right: 0;
+.expiry.warn {
+  color: var(--orange);
 }
 
-.none {
-  @apply flex items-center text-13 text-text-secondary border-b;
-  height: 2.375rem;
-  padding: 0 0.75rem;
-  border-color: var(--line2);
+.actions {
+  @apply flex items-center justify-end text-text-tertiary;
+  gap: 2px;
+}
+
+.actions :deep(.remove:hover) {
+  @apply text-red;
 }
 </style>

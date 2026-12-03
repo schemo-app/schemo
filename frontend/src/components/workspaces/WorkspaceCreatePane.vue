@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useColorLabels } from '../../composables/useColorLabels'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { Members } from '../../../bindings/schemo/internal/cloud'
 import { Feature, type Role } from '../../../bindings/schemo/internal/domain'
 import type { InviteOutcome } from '../../../bindings/schemo/internal/workspace'
@@ -8,11 +8,13 @@ import Button from '../ui/Button.vue'
 import ColorSwatches from '../ui/ColorSwatches.vue'
 import Segment from '../ui/Segment.vue'
 import ManagerHeader from '../ui/ManagerHeader.vue'
-import InviteFoot from '../cloud/InviteFoot.vue'
-import InviteRow from '../cloud/InviteRow.vue'
+import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
+import InviteLine from '../cloud/InviteLine.vue'
+import PeopleList from '../cloud/PeopleList.vue'
+import PersonRow from '../cloud/PersonRow.vue'
+import RoleMenu from '../cloud/RoleMenu.vue'
 import SignInGate from '../cloud/SignInGate.vue'
 import { WORKSPACE_COLORS, WORKSPACE_TINTS } from '../../lib/workspacePalette'
-import { useInviteDrafts } from '../../composables/useInviteDrafts'
 import { useWorkspacesStore } from '../../stores/workspaces'
 import { useSheetNotice } from '../../composables/useSheetNotice'
 import { usePlan } from '../../composables/usePlan'
@@ -21,13 +23,15 @@ import { describeFailure, t } from '../../i18n'
 
 // A team workspace is created in the account at once so its invitations can go out with it, which
 // needs a sign-in and a plan that carries the feature.
-const emit = defineEmits<{ (e: 'cancel'): void; (e: 'created'): void; (e: 'close'): void }>()
+const emit = defineEmits<{ (e: 'cancel'): void; (e: 'close'): void }>()
 
 const workspaces = useWorkspacesStore()
-const { notice, setNotice, clearNotice } = useSheetNotice()
+const { notice, setNotice } = useSheetNotice()
 const { includes } = usePlan()
 
-const { drafts, addDraft, dropDraft } = useInviteDrafts()
+// Invitations written while the workspace is being made: they go out the moment the account has it.
+const drafts = ref<{ email: string; roleId: string }[]>([])
+const list = useTemplateRef<InstanceType<typeof PeopleList>>('list')
 
 // The roles that may be handed out here, read the moment the form opens on a team workspace: the workspace
 // they are for does not exist yet, so they are the organisation's own — see `Members.Roles`.
@@ -40,6 +44,13 @@ const { state, loadAccount } = useAccount()
 const signedOut = computed(() => state.value !== null && state.value.signedIn !== true)
 
 const mayShare = computed(() => includes(Feature.FeatureSharedSpaces))
+
+// The person making the workspace is its owner, drawn first so the invitations read as joining them.
+const me = computed(() => (state.value?.signedIn ? state.value.account : null))
+
+const inviteRole = ref('')
+const known = computed(() => [me.value?.email ?? '', ...drafts.value.map((one) => one.email)])
+const roleOf = (id: string) => roles.value.find((role) => role.id === id)?.name ?? t('workspaces.roleDefault')
 
 const colorLabels = useColorLabels('workspaces', WORKSPACE_COLORS)
 
@@ -81,6 +92,8 @@ async function loadRoles() {
   rolesFailed.value = ''
   try {
     roles.value = (await Members.Roles()) ?? []
+    // A new invitation starts as an editor, the role most people are invited for, when the organisation has it.
+    inviteRole.value = (roles.value.find((role) => role.name === 'Editor') ?? roles.value[0])?.id ?? ''
   } catch (error) {
     rolesFailed.value = describeFailure(error)
   }
@@ -90,8 +103,6 @@ async function create() {
   // Enter in the name field comes here too, past the button that is off.
   if (!mayCreate.value) return
   const invites = drafts.value
-    .map((one) => ({ email: one.email.trim(), roleId: one.roleId }))
-    .filter((one) => one.email !== '')
 
   let made: { id: string; invites: InviteOutcome[] }
   try {
@@ -112,14 +123,19 @@ async function create() {
         }))
         .join('; '),
     )
-  } else {
-    clearNotice()
   }
-  emit('created')
+}
+
+function addDrafts(emails: string[], roleId: string) {
+  drafts.value = [...drafts.value, ...emails.map((email) => ({ email, roleId }))]
+  void list.value?.scrollToEnd()
+}
+
+function dropDraft(email: string) {
+  drafts.value = drafts.value.filter((one) => one.email !== email)
 }
 
 function cancel() {
-  clearNotice()
   emit('cancel')
 }
 </script>
@@ -168,27 +184,44 @@ function cancel() {
            signed in, the invitations take its place. -->
       <SignInGate v-if="needsAccount" :note="t('workspaces.teamNeedsAccount')" />
 
-      <!-- Who is invited while the workspace is being made. The block is the settings pane's own, drawn here
-      so that a team's workspace does not begin with a single email field: the letters go out the moment the
-      account has the workspace, and the role beside each address is what they will hold in it. -->
+      <!-- Who is invited while the workspace is being made: the same list the workspace's people screen
+      draws, with the owner first and each address beside the role it will hold. -->
       <div v-if="asking" class="field">
         <span class="field-label">{{ t('workspaces.membersTeam') }}</span>
 
-        <!-- An empty frame is not drawn: not invited yet is not a list but the line under it,
-             which is where the first invitation is written. -->
-        <div v-if="drafts.length" class="card">
-          <InviteRow
-            v-for="row in drafts"
-            :key="row.key"
-            v-model:email="row.email"
-            v-model:role-id="row.roleId"
-            :roles
-            @enter="row.email.trim() && addDraft()"
-            @drop="dropDraft(row.key)"
-          />
-        </div>
+        <PeopleList ref="list">
+          <PersonRow
+            v-if="me"
+            :label="me.name || me.email"
+            :email="me.email"
+            :sub="me.name ? me.email : ''"
+            :you="t('workspaces.you')"
+          >
+            <RoleMenu role-id="" role-name="Owner" />
+          </PersonRow>
 
-        <InviteFoot :failure="rolesFailed" :has-invitations="drafts.length > 0" @add="addDraft" />
+          <template v-if="drafts.length">
+            <div class="people-section">{{ t('workspaces.invitesTitle', { n: drafts.length }) }}</div>
+            <PersonRow
+              v-for="one in drafts"
+              :key="one.email"
+              quiet
+              :label="one.email"
+              :email="one.email"
+              :sub="t('workspaces.inviteAfterCreate')"
+            >
+              <RoleMenu :roles :role-id="one.roleId" :role-name="roleOf(one.roleId)" @pick="one.roleId = $event">
+                <template #actions>
+                  <DropdownMenuItem class="danger" @select="dropDraft(one.email)">{{ t('workspaces.dropDraft') }}</DropdownMenuItem>
+                </template>
+              </RoleMenu>
+            </PersonRow>
+          </template>
+
+          <InviteLine v-model:role-id="inviteRole" :roles :known @invite="addDrafts" />
+        </PeopleList>
+
+        <p v-if="rolesFailed" class="roles-failed">{{ rolesFailed }}</p>
       </div>
     </div>
 
@@ -246,8 +279,9 @@ function cancel() {
   max-width: 16.25rem;
 }
 
-.card {
-  @apply flex flex-col gap-px rounded-lg border border-border p-1;
+.roles-failed {
+  @apply m-0 text-12;
+  color: var(--red-text);
 }
 
 .foot {

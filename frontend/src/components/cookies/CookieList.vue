@@ -6,35 +6,23 @@ import { useWorkspacesStore } from '../../stores/workspaces'
 import { reachLabel } from '../../lib/responseCookies'
 import { t } from '../../i18n'
 
+// Every domain of the jar with how many cookies it holds, and whether responses may add more.
 const emit = defineEmits<{ (e: 'select', host: string): void; (e: 'create'): void }>()
 
 const cookies = useCookiesStore()
 const workspaces = useWorkspacesStore()
 
-const freshest = computed(() => {
-  let at = 0
-  let host = ''
-  for (const level of cookies.domains) {
-    if (level.writtenAt > at) {
-      at = level.writtenAt
-      host = level.domain
-    }
-  }
-  return host
-})
-
 const rows = computed(() =>
   cookies.domains.map((level) => {
-    const fresh = level.domain === freshest.value
+    const count = level.cookies?.length ?? 0
+    const held = count ? t('counts.cookies', count) : t('common.empty')
     return {
       id: level.domain as string | null,
       name: reachLabel(level),
-      meta: '',
-      dot: fresh ? 'var(--accent)' : 'var(--text-tertiary)',
-      hint: fresh ? t('cookies.fresh') : undefined,
-      count: level.cookies?.length ?? 0,
-      active: level.domain === cookies.domain,
-      readonly: level.blocked,
+      meta: level.blocked ? t('cookies.notSavedMeta', { held }) : held,
+      icon: 'Globe' as const,
+      // While a cookie is being written no domain is on screen: the form is.
+      active: level.domain === cookies.domain && !cookies.editing,
     }
   })
 )
@@ -48,7 +36,9 @@ function select(id: string | null) {
 <template>
   <ManagerRail
     :rows
+    :title="t('cookies.title')"
     :new-label="t('cookies.newCookie')"
+    :empty="t('cookies.emptyRail')"
     :can-create="workspaces.canWrite"
     @select="select"
     @create="emit('create')"

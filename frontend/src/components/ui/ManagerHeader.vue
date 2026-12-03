@@ -25,7 +25,7 @@ defineEmits<{ (e: 'close'): void }>()
   @apply flex-none flex items-center;
   height: 52px;
   padding: 0 12px 0 24px;
-  gap: 10px;
+  gap: 6px;
   border-bottom: 1px solid var(--border);
 }
 

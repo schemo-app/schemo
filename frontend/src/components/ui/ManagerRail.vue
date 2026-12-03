@@ -4,6 +4,8 @@ import Icon from './Icon.vue'
 import type { IconName } from './Icon.vue'
 import { useRowOrder } from '../../composables/useRowOrder'
 
+// The left side of a manager window: every row is a tile and two lines, a name and what it holds.
+// A tile is the row's letter on its colour, or an icon on the plain chip for what nobody named.
 interface RailRow {
   id: string | null
   name: string
@@ -12,18 +14,20 @@ interface RailRow {
   readonly?: boolean
   initial?: string
   tint?: string
-  dot?: string
   icon?: IconName
-  count?: number
   checked?: boolean
+  checkedHint?: string
+  readonlyHint?: string
   hint?: string
   fixed?: boolean
 }
 
-const { rows, newLabel, title, canCreate = true, reorderable = false } = defineProps<{
+const { rows, newLabel, title, empty = '', canCreate = true, reorderable = false } = defineProps<{
   rows: RailRow[]
   newLabel: string
-  title?: string
+  title: string
+  /** What the rail says while it has no rows. */
+  empty?: string
   canCreate?: boolean
   reorderable?: boolean
 }>()
@@ -50,9 +54,8 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
 </script>
 
 <template>
-  <div class="sheet-side" :class="{ headed: title }">
-    <div v-if="title" class="rail-title">{{ title }}</div>
-    <slot name="head" />
+  <div class="sheet-side">
+    <div class="rail-title">{{ title }}</div>
     <div class="side-rows">
       <template v-for="(group, at) in [pinned, ordered]" :key="at">
         <div :ref="at === 1 ? 'list' : undefined" class="side-group">
@@ -61,37 +64,32 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
             :key="row.id ?? '_'"
             type="button"
             class="side-row"
-            :class="[{ active: row.active, stacked: !row.dot && !row.icon }, at === 1 ? states[index]?.class : {}]"
+            :class="[{ active: row.active }, at === 1 ? states[index]?.class : {}]"
             :style="at === 1 ? states[index]?.style : undefined"
             :data-kv="row.id ?? undefined"
             :title="row.hint"
             @pointerdown="at === 1 && grab($event, row, index)"
             @click="emit('select', row.id)"
           >
-            <Icon v-if="row.icon" :name="row.icon" :size="14" class="side-icon" />
-            <span v-else-if="row.dot" class="side-dot" :style="{ background: row.dot }"></span>
-            <span v-else class="avatar" :style="{ background: row.tint }">{{ row.initial }}</span>
+            <span v-if="row.icon" class="tile plain"><Icon :name="row.icon" :size="14" /></span>
+            <span v-else class="tile" :style="{ background: row.tint }">{{ row.initial }}</span>
             <span class="side-text">
               <span class="side-name">{{ row.name }}</span>
-              <span v-if="row.meta" class="side-meta">{{ row.meta }}</span>
+              <span class="side-meta">{{ row.meta }}</span>
             </span>
-            <Icon v-if="row.readonly" name="Lock" :size="12" class="side-lock" />
-            <Icon v-if="row.checked" name="Check" :size="12" class="side-check" />
-            <span v-if="row.count !== undefined" class="side-count">{{ row.count }}</span>
+            <span v-if="row.readonly" class="side-mark" :title="row.readonlyHint"><Icon name="Lock" :size="12" /></span>
+            <span v-if="row.checked" class="side-mark checked" :title="row.checkedHint"><Icon name="Check" :size="12" /></span>
           </button>
         </div>
       </template>
+      <p v-if="!rows.length && empty" class="side-empty">{{ empty }}</p>
     </div>
 
     <div v-if="canCreate" class="side-create">
       <button type="button" class="side-new" @click="emit('create')">
-        <span class="side-new-mark"><Icon name="Plus" :size="12" /></span>
+        <span class="side-new-mark"><Icon name="Plus" :size="14" /></span>
         <span class="cap-line">{{ newLabel }}</span>
       </button>
-    </div>
-
-    <div v-if="$slots.foot" class="side-foot">
-      <slot name="foot" />
     </div>
   </div>
 </template>
@@ -101,15 +99,9 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
 
 .sheet-side {
   @apply flex-none flex flex-col min-h-0 border-r;
-  width: 13.125rem;
-  padding: 0.875rem 0.5rem 0.5rem;
+  width: 236px;
   background: var(--bg-sidebar);
   border-color: var(--border);
-}
-
-.sheet-side.headed {
-  width: 236px;
-  padding: 0;
 }
 
 .rail-title {
@@ -118,64 +110,36 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
   padding: 0 16px;
 }
 
-.headed .side-rows {
-  padding: 0 8px;
-}
-
-.headed .side-create {
-  padding: 6px 8px 10px;
-}
-
-.headed .side-new {
-  height: 28px;
-  border-radius: 7px;
-  color: var(--text-secondary);
-  font-weight: 400;
-}
-
-.headed .side-new:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.headed .side-foot {
-  padding: 8px;
-  border-top: 1px solid var(--border);
-}
-
 .side-rows {
   @apply flex-1 min-h-0 overflow-y-auto flex flex-col;
-  gap: 1px;
+  padding: 0 8px 10px;
+  gap: 2px;
 }
 
 .side-group {
   @apply flex flex-col flex-none;
-  gap: 1px;
+  gap: 2px;
 }
 
-.side-group:first-child:not(:empty) {
-  margin-bottom: 0.5rem;
+/* The pinned row stands apart from the ones that can be reordered. */
+.side-group:first-child:not(:empty)::after {
+  content: '';
+  height: 1px;
+  margin: 4px 8px 2px;
+  background: var(--border);
 }
 
 .side-row {
-  @apply flex items-center w-full text-left border-0 bg-transparent cursor-pointer text-text;
-  gap: 0.5625rem;
-  min-height: 1.75rem;
-  padding: 0 0.5rem;
-  border-radius: 0.4375rem;
-  font-family: inherit;
+  @apply flex items-center flex-none w-full text-left border-0 bg-transparent cursor-pointer text-text text-13;
+  height: 48px;
+  gap: 10px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font: inherit;
   --wails-draggable: no-drag;
 }
 
-.side-row.stacked {
-  min-height: 0;
-  padding: 0.4375rem 0.5rem;
-}
-
-.side-row:hover {
-  @apply bg-bg-hover;
-}
-
+.side-row:hover,
 .side-row.active {
   @apply bg-bg-hover;
 }
@@ -184,20 +148,14 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
   opacity: 0.6;
 }
 
-.side-dot {
-  @apply flex-none;
-  width: 0.4375rem;
-  height: 0.4375rem;
-  margin: 0 0.25rem;
-  border-radius: 999px;
-}
-
-.side-icon {
-  @apply flex-none text-text-tertiary;
-}
-
-.avatar {
+.tile {
   @apply letter-square w-5.5 h-5.5 rounded-md;
+  font-size: var(--text-12);
+}
+
+.tile.plain {
+  @apply text-text-secondary;
+  background: var(--chip);
 }
 
 .side-text {
@@ -205,50 +163,49 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
 }
 
 .side-name {
-  @apply text-13 fade-end;
+  @apply font-medium fade-end;
 }
 
 .side-row.active .side-name {
-  @apply font-medium;
+  @apply font-semibold;
 }
 
 .side-meta {
-  @apply text-11 text-text-tertiary overflow-hidden text-ellipsis whitespace-nowrap;
+  @apply text-12 text-text-tertiary fade-end;
 }
 
-.side-lock,
-.side-check {
-  @apply flex-none text-text-tertiary;
+.side-mark {
+  @apply flex flex-none text-text-tertiary;
 }
 
-.side-count {
-  @apply flex-none text-text-tertiary;
-  font-size: var(--text-12);
+.side-mark.checked {
+  @apply text-text-secondary;
 }
 
-.side-foot {
-  @apply flex-none;
-  padding: 0.1875rem 0;
+.side-empty {
+  @apply m-0 text-12 text-text-tertiary;
+  padding: 10px 8px;
+  line-height: 1.5;
 }
 
 .side-create {
   @apply flex-none;
-  padding-top: 0.125rem;
+  padding: 8px;
 }
 
 .side-new {
-  @apply flex items-center w-full gap-[0.5625rem] h-7 px-2 border-0 rounded-[0.4375rem] cursor-pointer
-         bg-transparent text-accent;
-  font-family: inherit;
-  font-size: var(--text-13);
-  font-weight: 500;
-}
-
-.side-new-mark {
-  @apply flex items-center justify-center flex-none w-4;
+  @apply flex items-center w-full h-7 px-2 border-0 rounded-[0.4375rem] cursor-pointer bg-transparent
+         text-text-secondary text-13;
+  gap: 10px;
+  font: inherit;
 }
 
 .side-new:hover {
-  @apply bg-accent-soft;
+  @apply bg-bg-hover text-text;
+}
+
+.side-new-mark {
+  @apply flex justify-center flex-none;
+  width: 22px;
 }
 </style>

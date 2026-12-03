@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import WorkspaceCreatePane from './WorkspaceCreatePane.vue'
 import WorkspaceDetailPane from './WorkspaceDetailPane.vue'
 import WorkspaceDangerSheet from './WorkspaceDangerSheet.vue'
@@ -27,6 +27,11 @@ const confirming = ref<'end' | 'leave' | null>(null)
 
 const creating = computed(() => workspaces.creating)
 const workspace = computed(() => workspaces.edited)
+
+// A refusal belongs to the form it came from: the new-workspace form and a workspace's page share
+// the notice line, and one would otherwise inherit the other's error. Cleared the moment the store
+// switches, so refused invitations, said after the switch, still reach the new workspace's page.
+watch(creating, clearNotice, { flush: 'sync' })
 
 // While a workspace is being made the window is about that and nothing else — the list steps aside —
 // so the window's own title says so rather than a heading inside the form repeating it.
@@ -90,7 +95,6 @@ function cancelTop(): boolean {
       <WorkspaceCreatePane
         v-if="creating"
         @cancel="workspaces.cancelCreating()"
-        @created="clearNotice()"
         @close="emit('close')"
       />
       <WorkspaceDetailPane

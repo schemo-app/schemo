@@ -5,19 +5,16 @@ import { useSheetLines } from '../../composables/useSheetLines'
 import { useCookiesStore } from '../../stores/cookies'
 import { t } from '../../i18n'
 
-// What is about to go, before it goes. A domain takes its cookies and the block on its writes with
-// it, and leaves every other cookie domain where it was — which the list says as well.
+// What is about to go, before it goes: the domain's cookies and the block on its writes. Other domains
+// are not listed, since nothing suggests they would go.
 const emit = defineEmits<{ (e: 'close'): void; (e: 'confirm'): void }>()
 
 const cookies = useCookiesStore()
-const { gone, kept } = useSheetLines()
+const { gone } = useSheetLines()
 
 const rows = computed(() => [
-  gone(t('counts.cookies', cookies.rows.length), t('cookies.deleteSheetCookiesNote')),
-  ...(cookies.blocked
-    ? [gone(t('cookies.deleteSheetBlock'), t('cookies.deleteSheetBlockNote'))]
-    : []),
-  kept(t('cookies.deleteSheetOthers'), t('cookies.deleteSheetOthersNote')),
+  gone(t('counts.cookies', cookies.rows.length)),
+  ...(cookies.blocked ? [gone(t('cookies.deleteSheetBlock'))] : []),
 ])
 </script>
 

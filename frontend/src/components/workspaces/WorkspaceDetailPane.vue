@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { useColorLabels } from '../../composables/useColorLabels'
-import { computed, useTemplateRef, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { Code, Feature } from '../../../bindings/schemo/internal/domain'
 import Button from '../ui/Button.vue'
+import Icon from '../ui/Icon.vue'
+import IconButton from '../ui/IconButton.vue'
 import ColorSwatches from '../ui/ColorSwatches.vue'
 import Segment from '../ui/Segment.vue'
 import Tooltip from '../ui/Tooltip.vue'
 import ManagerHeader from '../ui/ManagerHeader.vue'
-import WorkspaceMembers from '../cloud/WorkspaceMembers.vue'
+import TeamPeople from '../cloud/TeamPeople.vue'
+import TeamSummary from '../cloud/TeamSummary.vue'
 import { useWorkspaceTeam } from '../../composables/useWorkspaceTeam'
 import { WORKSPACE_COLORS, WORKSPACE_TINTS } from '../../lib/workspacePalette'
 import { useWorkspacesStore } from '../../stores/workspaces'
@@ -78,7 +81,13 @@ async function write(send: () => Promise<unknown>) {
 }
 
 const team = useWorkspaceTeam(workspace, kind)
-const membersLabel = team.label
+
+// The team is summed up on the page and managed on a screen of its own, which a different workspace
+// or a workspace that stopped being a team's closes.
+const view = ref<'main' | 'people'>('main')
+watch([() => workspace.value?.id, kind], () => {
+  view.value = 'main'
+})
 
 const contents = computed(() =>
   workspace.value ? contentsOf(workspace.value) : []
@@ -87,6 +96,10 @@ const contents = computed(() =>
 const last = computed(() => personal.value)
 
 function cancelTop(): boolean {
+  if (view.value === 'people') {
+    view.value = 'main'
+    return true
+  }
   if (!invalid.value) return false
   revert()
   return true
@@ -97,98 +110,109 @@ defineExpose({ cancelTop })
 
 <template>
   <div class="pane">
-    <ManagerHeader :title="personal ? t('workspaces.personal') : workspace?.name ?? t('workspaces.title')" @close="emit('close')" />
-    <div v-if="workspace" class="pane-body">
-      <!-- A role the account gave that may read and not write: what this person builds here stays on
-           this device, because the round will not send it and the server would refuse it. -->
-      <p v-if="!mayWrite" class="read-only">{{ t('workspaces.readOnlyNote') }}</p>
+    <template v-if="view === 'people' && workspace">
+      <ManagerHeader class="back" @close="emit('close')">
+        <IconButton size="bar" :hint="t('common.back')" :aria-label="t('common.back')" @click="view = 'main'">
+          <Icon name="ChevronLeft" :size="16" />
+        </IconButton>
+        <span class="title">{{ t('workspaces.membersTeam') }}<span class="crumb"> · {{ workspace.name }}</span></span>
+      </ManagerHeader>
+      <TeamPeople :state="team" />
+    </template>
 
-      <div class="pair">
+    <template v-else>
+      <ManagerHeader :title="personal ? t('workspaces.personal') : workspace?.name ?? t('workspaces.title')" @close="emit('close')" />
+      <div v-if="workspace" class="pane-body">
+        <!-- A role the account gave that may read and not write: what this person builds here stays on
+             this device, because the round will not send it and the server would refuse it. -->
+        <p v-if="!mayWrite" class="read-only">{{ t('workspaces.readOnlyNote') }}</p>
 
-        <div v-if="personal || !mayEdit" class="field">
-          <span class="field-label">{{ t('workspaces.nameLabel') }}</span>
-          <span class="as-value">{{ personal ? t('workspaces.personal') : workspace.name }}</span>
-        </div>
-        <label v-else class="field">
-          <span class="field-label">{{ t('workspaces.nameLabel') }}</span>
-          <input
-            ref="nameInput"
-            v-model="name"
-            class="input"
-            :class="{ invalid }"
-            maxlength="40"
-            spellcheck="false"
-            @keydown.enter="commit"
-            @keydown.escape.prevent="revert"
-            @blur="commit"
-          />
-        </label>
+        <div class="pair">
 
-        <div class="field tight">
-          <span class="field-label">{{ t('workspaces.colorLabel') }}</span>
-          <ColorSwatches
-            :value="workspace.color"
-            :colors="WORKSPACE_COLORS"
-            :tints="WORKSPACE_TINTS"
-            :labels="colorLabels"
-            ground="var(--glass-sheet)"
-            :disabled="!mayEdit"
-            @pick="pickColor"
-          />
-        </div>
-      </div>
+          <div v-if="personal || !mayEdit" class="field">
+            <span class="field-label">{{ t('workspaces.nameLabel') }}</span>
+            <span class="as-value">{{ personal ? t('workspaces.personal') : workspace.name }}</span>
+          </div>
+          <label v-else class="field">
+            <span class="field-label">{{ t('workspaces.nameLabel') }}</span>
+            <input
+              ref="nameInput"
+              v-model="name"
+              class="input"
+              :class="{ invalid }"
+              maxlength="40"
+              spellcheck="false"
+              @keydown.enter="commit"
+              @keydown.escape.prevent="revert"
+              @blur="commit"
+            />
+          </label>
 
-      <div class="field">
-        <span class="field-label">{{ t('workspaces.kindLabel') }}</span>
-        <span v-if="personal || !mayEdit" class="as-value">
-          {{ kind === 'team' ? t('workspaces.kindTeam') : t('workspaces.kindPersonal') }}
-        </span>
-        <Segment
-          v-else
-          class="kinds"
-          :options="kinds"
-          :value="kind"
-          :soon-hint="t('workspaces.notInPlan')"
-          @pick="pickKind($event)"
-        />
-      </div>
-
-      <div class="field">
-        <span class="field-label">{{ t('workspaces.contentsLabel') }}</span>
-        <div class="contents">
-          <div v-for="entry in contents" :key="entry.label" class="count-card">
-            <span class="count-value">{{ entry.value }}</span>
-            <span class="count-label">{{ entry.label }}</span>
+          <div class="field tight">
+            <span class="field-label">{{ t('workspaces.colorLabel') }}</span>
+            <ColorSwatches
+              :value="workspace.color"
+              :colors="WORKSPACE_COLORS"
+              :tints="WORKSPACE_TINTS"
+              :labels="colorLabels"
+              ground="var(--glass-sheet)"
+              :disabled="!mayEdit"
+              @pick="pickColor"
+            />
           </div>
         </div>
+
+        <div class="field">
+          <span class="field-label">{{ t('workspaces.kindLabel') }}</span>
+          <span v-if="personal || !mayEdit" class="as-value">
+            {{ kind === 'team' ? t('workspaces.kindTeam') : t('workspaces.kindPersonal') }}
+          </span>
+          <Segment
+            v-else
+            class="kinds"
+            :options="kinds"
+            :value="kind"
+            :soon-hint="t('workspaces.notInPlan')"
+            @pick="pickKind($event)"
+          />
+        </div>
+
+        <div class="field">
+          <span class="field-label">{{ t('workspaces.contentsLabel') }}</span>
+          <div class="contents">
+            <div v-for="entry in contents" :key="entry.label" class="count-card">
+              <span class="count-value">{{ entry.value }}</span>
+              <span class="count-label">{{ entry.label }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="kind === 'team'" class="field">
+          <span class="field-label">{{ t('workspaces.membersTeam') }}</span>
+          <TeamSummary :state="team" @open="view = 'people'" />
+        </div>
       </div>
 
-      <div v-if="kind === 'team'" class="field">
-        <span class="field-label">{{ membersLabel }}</span>
+      <div class="foot">
+        <!-- Holds the buttons to the right even when there is nothing to report. -->
+        <span class="danger-note">{{ notice }}</span>
 
-        <WorkspaceMembers :state="team" />
+        <Tooltip v-if="last">
+          <template #trigger>
+            <span class="danger-off">{{ t('workspaces.removeAction') }}</span>
+          </template>
+          {{ t('workspaces.personalHint') }}
+        </Tooltip>
+        <Button v-else-if="mayEnd" variant="danger" size="field" @click="emit('danger')">
+          {{ t('workspaces.removeAction') }}
+        </Button>
+        <!-- A member who may not end the workspace still has to be able to get out of it, and stepping
+             out is the whole of what they may do here. -->
+        <Button v-else variant="danger" size="field" @click="emit('leave')">
+          {{ t('workspaces.leaveAction') }}
+        </Button>
       </div>
-    </div>
-
-    <div class="foot">
-
-      <span class="danger-note" :class="{ bad: !!notice }">{{ notice || t('workspaces.dangerNote') }}</span>
-
-      <Tooltip v-if="last">
-        <template #trigger>
-          <span class="danger-off">{{ t('workspaces.removeAction') }}</span>
-        </template>
-        {{ t('workspaces.personalHint') }}
-      </Tooltip>
-      <Button v-else-if="mayEnd" variant="danger" size="field" @click="emit('danger')">
-        {{ t('workspaces.removeAction') }}
-      </Button>
-      <!-- A member who may not end the workspace still has to be able to get out of it, and stepping
-           out is the whole of what they may do here. -->
-      <Button v-else variant="danger" size="field" @click="emit('leave')">
-        {{ t('workspaces.leaveAction') }}
-      </Button>
-    </div>
+    </template>
   </div>
 </template>
 
@@ -197,6 +221,19 @@ defineExpose({ cancelTop })
 
 .pane {
   @apply flex-1 min-w-0 flex flex-col min-h-0;
+}
+
+/* The back button stands where the title's indent would be. */
+.manager-head.back {
+  padding-left: 14px;
+}
+
+.title {
+  @apply flex-1 min-w-0 whitespace-nowrap fade-end font-semibold text-14;
+}
+
+.crumb {
+  @apply font-normal text-text-tertiary;
 }
 
 .pane-body {
@@ -287,11 +324,8 @@ defineExpose({ cancelTop })
 }
 
 .danger-note {
-  @apply flex-1 min-w-0 text-12 text-text-tertiary;
+  @apply flex-1 min-w-0 text-12;
   line-height: 1.5;
-}
-
-.danger-note.bad {
   color: var(--red-text);
 }
 

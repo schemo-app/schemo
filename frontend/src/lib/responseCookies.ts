@@ -39,22 +39,6 @@ export function reachLabel(level: Pick<JarDomain, 'domain' | 'cookies'> | null):
   return domainLabel(level?.domain, !dotted)
 }
 
-/** One flag as a table draws it: the short form, and what it says in full for the tooltip. */
-export interface FlagBadge {
-  text: string
-  hint: string
-}
-
-/** Lists the flags a cookie carries in the short forms a cookie table writes them in. */
-export function flagBadges(cookie: Pick<JarCookie, 'secure' | 'httpOnly' | 'sameSite'>): FlagBadge[] {
-  const sameSite = cookie.sameSite || 'Lax'
-  return [
-    ...(cookie.secure ? [{ text: 'Sec', hint: t('cookies.flagSecure') }] : []),
-    ...(cookie.httpOnly ? [{ text: 'HTTP', hint: t('cookies.flagHttpOnly') }] : []),
-    { text: sameSite, hint: t('cookies.flagSameSite', { value: sameSite }) },
-  ]
-}
-
 export function flagLabel(cookie: Pick<JarCookie, 'secure' | 'httpOnly' | 'sameSite'>): string {
   return metaLine(cookie.secure && 'Secure', cookie.httpOnly && 'HttpOnly', cookie.sameSite || 'Lax')
 }

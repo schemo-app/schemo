@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import Button from '../ui/Button.vue'
 import Checkbox from '../ui/Checkbox.vue'
+import ManagerHeader from '../ui/ManagerHeader.vue'
 import Segment from '../ui/Segment.vue'
 import { domainLabel, expiryInput, expiryValue } from '../../lib/responseCookies'
 import { t } from '../../i18n'
@@ -14,13 +15,20 @@ const { cookie } = defineProps<{ cookie: JarCookie }>()
 const emit = defineEmits<{
   (e: 'save', cookie: JarCookie): void
   (e: 'cancel'): void
+  (e: 'close'): void
 }>()
 
 const fresh = computed(() => cookie.id === '')
 
-// The leading dot is how far the cookie reaches; Go reads it back off this field.
 const name = ref(cookie.name)
+// A name a Set-Cookie header could not carry is not typed at all.
+function typeName(input: HTMLInputElement) {
+  const clean = input.value.replace(/[\s;=,]/g, '')
+  if (input.value !== clean) input.value = clean
+  name.value = clean
+}
 const value = ref(cookie.value)
+// The leading dot is how far the cookie reaches; Go reads it back off this field.
 const domain = ref(domainLabel(cookie.domain, cookie.hostOnly))
 const path = ref(cookie.path || '/')
 const expires = ref(expiryInput(cookie.expiresAt))
@@ -32,7 +40,34 @@ const notice = ref('')
 // `undefined` is text that names no instant, which the form refuses to save.
 const at = computed(() => expiryValue(expires.value))
 
+// Without a name or a domain there is nothing to save; Save waits for both.
+const ready = computed(() => name.value.trim() !== '' && domain.value.trim() !== '')
+
 const sameSites = ['Lax', 'Strict', 'None'].map((option) => ({ value: option, label: option }))
+
+// A browser drops a SameSite=None cookie that is not Secure, so None keeps Secure on.
+function pickSameSite(value: string) {
+  sameSite.value = value
+  if (value === 'None') secure.value = true
+}
+
+const flags = computed(() => [
+  { key: 'secure', label: t('cookies.secure'), hint: t('cookies.secureHint'), on: secure.value, fixed: sameSite.value === 'None' },
+  { key: 'httpOnly', label: t('cookies.httpOnly'), hint: t('cookies.httpOnlyHint'), on: httpOnly.value, fixed: false },
+])
+
+function setFlag(key: string, on: boolean) {
+  if (key === 'secure') secure.value = on
+  else httpOnly.value = on
+}
+
+// Where the cookie will go, read off the domain as typed: a leading dot reaches the subdomains too.
+const reach = computed(() => {
+  const written = domain.value.trim()
+  if (!written) return t('cookies.reachNone')
+  const host = written.replace(/^\./, '')
+  return written.startsWith('.') ? t('cookies.reachSubdomains', { host }) : t('cookies.reachHost', { host })
+})
 
 function save() {
   const until = at.value
@@ -40,14 +75,7 @@ function save() {
     notice.value = t('cookies.expiryUnreadable')
     return
   }
-  if (name.value.trim() === '') {
-    notice.value = t('cookies.nameEmpty')
-    return
-  }
-  if (domain.value.trim() === '') {
-    notice.value = t('cookies.domainEmpty')
-    return
-  }
+  if (!ready.value) return
   notice.value = ''
   // How far the cookie reaches is not sent: it is the dot in the domain above, and Go reads it off
   // the field — a flag travelling beside it would be a second answer to the same question.
@@ -67,76 +95,74 @@ function save() {
 
 <template>
   <div class="pane">
+    <ManagerHeader :title="fresh ? t('cookies.newCookie') : t('cookies.cookieTitle', { name: cookie.name })" @close="emit('close')" />
     <div class="pane-body">
-      <span class="pane-title">{{ fresh ? t('cookies.newCookie') : t('cookies.editCookie') }}</span>
-
-      <div class="pair name-value">
+      <div class="row">
         <label class="field">
           <span class="field-label">{{ t('cookies.name') }}</span>
-          <input v-model="name" class="input mono" spellcheck="false" autocomplete="off" />
+          <input
+            :value="name"
+            class="input"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="session_id"
+            @input="typeName($event.target as HTMLInputElement)"
+          />
         </label>
         <label class="field">
           <span class="field-label">{{ t('cookies.value') }}</span>
-          <input v-model="value" class="input mono" spellcheck="false" autocomplete="off" />
+          <input v-model="value" class="input" spellcheck="false" autocomplete="off" />
         </label>
       </div>
 
-      <div class="pair domain-path">
+      <div class="row">
         <label class="field">
           <span class="field-label">{{ t('cookies.domain') }}</span>
           <input
             v-model="domain"
-            class="input mono"
+            class="input"
             spellcheck="false"
             autocomplete="off"
             :placeholder="t('cookies.domainPlaceholder')"
           />
         </label>
-        <label class="field">
+        <label class="field path">
           <span class="field-label">{{ t('cookies.path') }}</span>
-          <input v-model="path" class="input mono" spellcheck="false" autocomplete="off" />
+          <input v-model="path" class="input" spellcheck="false" autocomplete="off" placeholder="/" />
         </label>
       </div>
 
-      <label class="field">
-        <span class="field-label">{{ t('cookies.expires') }}</span>
-        <input
-          v-model="expires"
-          class="input mono"
-          spellcheck="false"
-          autocomplete="off"
-          :placeholder="t('cookies.expiryPlaceholder')"
-        />
-        <span class="field-hint">{{ t('cookies.expiryHint') }}</span>
-      </label>
-
-      <div class="pair attributes">
-        <div class="field">
+      <div class="row">
+        <label class="field">
+          <span class="field-label">{{ t('cookies.expires') }}</span>
+          <input
+            v-model="expires"
+            class="input"
+            spellcheck="false"
+            autocomplete="off"
+            :placeholder="t('cookies.expiryPlaceholder')"
+          />
+          <span class="field-hint">{{ t('cookies.expiryHint') }}</span>
+        </label>
+        <div class="field same-site">
           <span class="field-label">{{ t('cookies.sameSite') }}</span>
-          <Segment :options="sameSites" :value="sameSite" @pick="sameSite = $event" />
+          <Segment :options="sameSites" :value="sameSite" @pick="pickSameSite" />
         </div>
-        <div class="field flags">
-          <label class="flag">
-            <Checkbox
-              :model-value="httpOnly"
-              @update:model-value="httpOnly = $event === true"
-            />
-            <span>{{ t('cookies.httpOnly') }}</span>
-          </label>
-          <label class="flag">
-            <Checkbox :model-value="secure" @update:model-value="secure = $event === true" />
-            <span>{{ t('cookies.secure') }}</span>
-          </label>
-        </div>
+      </div>
+
+      <div class="flags">
+        <label v-for="flag in flags" :key="flag.key" class="flag" :title="flag.hint">
+          <Checkbox :model-value="flag.on" :disabled="flag.fixed" @update:model-value="setFlag(flag.key, $event)" />
+          <span>{{ flag.label }}</span>
+          <span class="flag-hint">{{ flag.hint }}</span>
+        </label>
       </div>
     </div>
 
     <div class="foot">
-      <span class="notice" :class="{ bad: !!notice }">
-        {{ notice || (fresh ? t('cookies.editNoteNew') : t('cookies.editNoteExisting')) }}
-      </span>
-      <Button size="pane" @click="emit('cancel')">{{ t('common.cancel') }}</Button>
-      <Button size="pane" variant="primary" @click="save">{{ t('common.save') }}</Button>
+      <span class="notice" :class="{ bad: !!notice }">{{ notice || reach }}</span>
+      <Button size="field" @click="emit('cancel')">{{ t('common.cancel') }}</Button>
+      <Button size="field" variant="primary" :disabled="!ready" @click="save">{{ t('common.save') }}</Button>
     </div>
   </div>
 </template>
@@ -149,16 +175,28 @@ function save() {
 }
 
 .pane-body {
-  @apply flex-1 min-h-0 overflow-y-auto flex flex-col gap-4.5;
-  padding: 1.125rem 1.25rem;
+  @apply flex-1 min-h-0 overflow-y-auto flex flex-col;
+  gap: 22px;
+  padding: 18px 24px 24px;
 }
 
-.pane-title {
-  @apply text-14 font-semibold;
+.row {
+  @apply flex items-start;
+  gap: 16px;
 }
 
 .field {
-  @apply flex flex-col gap-1.5 min-w-0;
+  @apply flex flex-col gap-2 flex-1 min-w-0;
+}
+
+.field.path {
+  @apply flex-none;
+  width: 140px;
+}
+
+.field.same-site {
+  @apply flex-none;
+  width: 260px;
 }
 
 .field-label {
@@ -169,33 +207,11 @@ function save() {
   @apply text-12 text-text-tertiary;
 }
 
-.pair {
-  @apply grid gap-3.5 items-end;
-}
-
-.name-value,
-.attributes {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-}
-
-.domain-path {
-  grid-template-columns: minmax(0, 1fr) 8.125rem;
-}
-
-.attributes .flags {
-  @apply flex-row items-center gap-4.5;
-  padding-bottom: 0.25rem;
-}
-
 .input {
-  @apply w-full h-8.5 px-2.5 rounded-lg text-13 text-text outline-none;
-  font-family: inherit;
-  background: var(--bg-inset);
-  border: 1px solid var(--border-strong);
-}
-
-.input.mono {
+  @apply w-full h-8 px-2.5 rounded-lg text-13 text-text outline-none;
   font-family: var(--mono);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
 }
 
 .input::placeholder {
@@ -207,17 +223,29 @@ function save() {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
+.flags {
+  @apply flex items-center;
+  gap: 20px;
+}
+
 .flag {
   @apply flex items-center gap-2 cursor-pointer text-13 text-text;
 }
 
+.flag-hint {
+  @apply text-12 text-text-tertiary;
+}
+
 .foot {
-  @apply flex-none flex items-center h-12 px-5 gap-2.5;
+  @apply flex-none flex items-center gap-2;
+  min-height: 44px;
+  padding: 6px 8px 6px 24px;
   border-top: 1px solid var(--border);
 }
 
-.foot .notice {
-  @apply flex-1 min-w-0 text-13 text-text-tertiary;
+.notice {
+  @apply flex-1 min-w-0 text-12 text-text-tertiary;
+  line-height: 1.5;
 }
 
 .notice.bad {

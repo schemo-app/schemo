@@ -56,7 +56,7 @@ onBeforeUnmount(() => {
     <div
       v-for="field in (['name', 'value'] as const)"
       :key="field"
-      class="cell"
+      :class="['cell', field]"
       :tabindex="locked ? -1 : 0"
       @focus.self="editor.start(variable, field, scope)"
       @click="editor.start(variable, field, scope)"
@@ -129,6 +129,11 @@ onBeforeUnmount(() => {
   height: 100%;
   padding-right: 12px;
   cursor: text;
+}
+
+/* A table with a column the rows leave empty lets the value run across it. */
+.cell.value {
+  grid-column: var(--value-span, auto);
 }
 
 .cell-text,

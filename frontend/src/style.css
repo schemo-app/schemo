@@ -464,6 +464,21 @@ html.window-translucent[data-mac] body {
   margin: 0.25rem 0.3125rem;
 }
 
+/* A person's role menu: each role with what it allows, then what can be done to the person. */
+.menu.role-menu {
+  width: 15rem;
+}
+
+.role-menu .menu-item.role-option {
+  @apply items-start h-auto;
+  gap: 0.5625rem;
+  padding: 0.4375rem 0.5rem;
+}
+
+.role-menu .menu-item:not(.role-option) {
+  padding-left: 1.875rem;
+}
+
 .pane-select-check {
   @apply flex flex-none;
   width: 0.875rem;

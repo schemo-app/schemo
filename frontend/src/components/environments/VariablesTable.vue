@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { refAutoReset, useDebounceFn } from '@vueuse/core'
 import { SECRET_MASK } from '../../lib/layout'
-import Input from '../ui/Input.vue'
+import Icon from '../ui/Icon.vue'
 import VariableRow from './VariableRow.vue'
 import RowCreate from '../ui/RowCreate.vue'
 import BulkRowsEditor from '../request/BulkRowsEditor.vue'
@@ -18,9 +18,13 @@ const { envId, locked, textMode } = defineProps<{ envId: string | null; locked: 
 
 const environments = useEnvironmentsStore()
 let closed = false
-const { notice, setNotice, clearNotice, withNotice } = useSheetNotice()
+const { setNotice, clearNotice, withNotice } = useSheetNotice()
 
 const vars = computed(() => environments.varsOf(envId))
+const title = computed(() => {
+  const named = vars.value.filter((variable) => variable.name).length
+  return t('environments.variables') + (named ? ` · ${named}` : '')
+})
 
 const SEARCH_FROM = 9
 const query = ref('')
@@ -161,18 +165,21 @@ defineExpose({ cancelTop: editor.cancelTop })
 
 <template>
   <div class="variables">
-    <template v-if="textMode">
-      <BulkRowsEditor :key="envId ?? ''" :rows="textRows" :readonly="locked" @apply="applyText" />
-    </template>
+    <div class="section-head">
+      <span class="section-title">{{ title }}</span>
+      <label v-if="searchable && !textMode" class="search">
+        <Icon name="Search" :size="14" />
+        <input v-model="query" spellcheck="false" :placeholder="t('common.find')" :aria-label="t('environments.search')" />
+      </label>
+    </div>
 
-    <template v-else>
-      <Input v-if="searchable" v-model="query" size="sm" class="search" :placeholder="t('environments.search')" />
+    <BulkRowsEditor v-if="textMode" :key="envId ?? ''" :rows="textRows" :readonly="locked" @apply="applyText" />
 
+    <div v-else>
       <div class="grid head">
         <span></span>
         <span>{{ t('environments.nameColumn') }}</span>
-        <span>{{ t('environments.value') }}</span>
-        <span></span>
+        <span class="value-head">{{ t('environments.value') }}</span>
       </div>
 
       <VariableRow
@@ -188,6 +195,8 @@ defineExpose({ cancelTop: editor.cancelTop })
         @remove="removeVar(variable)"
       />
 
+      <p v-if="query && !shown.length" class="nothing">{{ t('common.nothingFound') }}</p>
+
       <RowCreate
         v-if="!locked"
         :key="envId ?? ''"
@@ -197,9 +206,8 @@ defineExpose({ cancelTop: editor.cancelTop })
         :validate-name="name => isVariableName(name) ? '' : t('environments.nameInvalid')"
         @invalid="setNotice"
       />
-    </template>
-
-    <span v-if="notice" class="note bad">{{ notice }}</span>
+      <p v-else-if="!vars.length" class="nothing">{{ t('environments.noVariables') }}</p>
+    </div>
   </div>
 </template>
 
@@ -207,17 +215,36 @@ defineExpose({ cancelTop: editor.cancelTop })
 @reference "../../style.css";
 
 .variables {
-  display: flex;
-  flex-direction: column;
+  @apply flex flex-col gap-2;
+  /* The value runs across the column the collection page gives to scopes, so both tables line up. */
+  --row-columns: 28px minmax(120px, 0.8fr) minmax(0, 1.4fr) 140px 76px;
+  --value-span: 3 / 5;
+}
+
+.section-head {
+  @apply flex items-center gap-3 h-8;
+}
+
+.section-title {
+  @apply flex-1 min-w-0 section-label;
 }
 
 .search {
-  margin-bottom: 8px;
+  @apply flex-none flex items-center gap-2 h-8 rounded-lg text-text-tertiary;
+  width: 220px;
+  padding: 0 0.625rem;
+  background: var(--bg-panel);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.search input {
+  @apply flex-1 min-w-0 border-0 bg-transparent text-13 text-text outline-none p-0;
+  font-family: inherit;
 }
 
 .grid {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1.4fr) 80px;
+  grid-template-columns: var(--row-columns);
   align-items: center;
 }
 
@@ -227,13 +254,16 @@ defineExpose({ cancelTop: editor.cancelTop })
   color: var(--text-tertiary);
 }
 
+.value-head {
+  grid-column: var(--value-span);
+}
+
 .flash {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-.note {
-  margin-top: 8px;
-  font-size: var(--text-12);
-  color: var(--red);
+.nothing {
+  @apply m-0 text-13 text-text-tertiary;
+  padding: 10px 0;
 }
 </style>

@@ -42,7 +42,7 @@ onMounted(clearNotice)
 
 <template>
   <TwoPaneSheet :title="t('environments.title')" :width="920" split-header :cancel-top="cancelTop" @close="emit('close')">
-    <EnvironmentList @close="emit('close')" />
+    <EnvironmentList />
     <EnvironmentDetailPane
       ref="detail"
       @merge="asking = { into: $event }"

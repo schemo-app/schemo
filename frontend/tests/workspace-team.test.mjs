@@ -7,10 +7,11 @@ globalThis.window = new EventTarget()
 globalThis.members = {}
 
 const load = await vite({
-  '/bindings/schemo/internal/cloud/index.ts': 'export const Members = {Team: (id) => globalThis.members.Team(id), Remove: (id, user) => globalThis.members.Remove(id, user)}',
-  '/src/i18n/index.ts': `export const describeFailure = String;
-    export const t = (key) => key; export const te = () => false`,
-  '/src/lib/roles.ts': 'export const roleLabel = name => name',
+  '/bindings/schemo/internal/cloud/index.ts': `export const Members = {Team: (id) => globalThis.members.Team(id),
+    Remove: (id, user) => globalThis.members.Remove(id, user),
+    Invite: (id, email, role) => globalThis.members.Invite(id, email, role)}`,
+  '/src/i18n/index.ts': `export const describeFailure = error => error.message;
+    export const t = (key, args) => args ? key + ' ' + JSON.stringify(args) : key; export const te = () => false`,
   '/src/composables/useAccount.ts': `import { ref } from 'vue';
     export const useAccount = () => ({ state: ref({ signedIn: true }) })`,
 })
@@ -83,4 +84,23 @@ test('regular members have no management or invitation controls', async () => {
   workspace.value.access.manageMembers = true
   assert.equal(state.canManage.value, true)
   assert.equal(state.canInvite.value, false)
+})
+
+test('a refused address does not hold back the rest, and every refusal is said', async () => {
+  let invites = []
+  globalThis.members.Team = async () => ({members:[{userId:'owner'}], invites:[...invites]})
+  globalThis.members.Invite = async (workspace, email, role) => {
+    if (email.startsWith('bad')) throw new Error('seats are exhausted')
+    invites = [...invites, {email, roleId: role}]
+    return {members:[{userId:'owner'}], invites:[...invites]}
+  }
+  const state = useWorkspaceTeam(ref({id:'team', remoteId:'remote'}), ref('team'))
+  await new Promise(resolve=>setTimeout(resolve,0))
+
+  const sent = await state.invite(['ann@studio.dev', 'bad@studio.dev', 'bob@studio.dev'], 'editor')
+
+  assert.equal(sent, 2)
+  assert.deepEqual(state.team.value.invites.map(one=>one.email), ['ann@studio.dev', 'bob@studio.dev'])
+  assert.match(state.failure.value, /bad@studio\.dev/)
+  assert.match(state.failure.value, /seats are exhausted/)
 })

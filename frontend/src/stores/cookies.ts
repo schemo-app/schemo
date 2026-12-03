@@ -7,6 +7,7 @@ import { CookieOrigin } from '../../bindings/schemo/internal/domain'
 import type { JarCookie, JarDomain } from '../../bindings/schemo/internal/domain'
 import { useWorkspaceSnapshot } from '../composables/useWorkspaceSnapshot'
 import { useChangedEvent } from '../composables/useWailsEvent'
+import { domainLabel } from '../lib/responseCookies'
 
 export const useCookiesStore = defineStore('cookies', () => {
   const sheetOpen = ref(false)
@@ -50,11 +51,11 @@ export const useCookiesStore = defineStore('cookies', () => {
     if (!domain.value) domain.value = jar[0]?.domain ?? ''
   }
 
-  // A form left open on one domain must not save into another.
+  // Picking a domain, even the one on screen, closes the form: a form left open on one domain must
+  // not save into another.
   function select(next: string) {
-    if (next === domain.value) return
-    domain.value = next
     editing.value = null
+    domain.value = next
   }
 
   // A write that landed is followed by a fresh read of the jar: Go's answer is the only state.
@@ -75,8 +76,8 @@ export const useCookiesStore = defineStore('cookies', () => {
 
   // A cookie typed by hand is host-only: no leading dot in its domain. It starts on the domain on
   // screen, and an empty jar has none: the form asks for it.
-  function beginNew() {
-    editing.value = {
+  function blank(): JarCookie {
+    return {
       id: '',
       domain: domain.value,
       name: '',
@@ -88,6 +89,21 @@ export const useCookiesStore = defineStore('cookies', () => {
       hostOnly: true,
       writtenAt: Date.now(),
     }
+  }
+
+  function beginNew() {
+    editing.value = blank()
+  }
+
+  // A row typed into the domain's table: the rest is what a hand-made cookie starts with.
+  async function add(name: string, value: string): Promise<boolean> {
+    return write(Cookies.Save({ ...blank(), name, value }))
+  }
+
+  // A name or value changed in its row, without the form. Go reads how far the cookie reaches off
+  // the leading dot, so the domain goes back written the way the form writes it.
+  async function change(cookie: JarCookie, patch: Pick<Partial<JarCookie>, 'name' | 'value'>) {
+    await write(Cookies.Save({ ...cookie, ...patch, domain: domainLabel(cookie.domain, cookie.hostOnly) }))
   }
 
   function cancelEdit() {
@@ -142,6 +158,8 @@ export const useCookiesStore = defineStore('cookies', () => {
     setBlocked,
     edit,
     beginNew,
+    add,
+    change,
     cancelEdit,
     save,
     remove,

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { nextTick, reactive, ref } from 'vue'
 
-const { create, namePlaceholder, valuePlaceholder, validateName } = defineProps<{
+const { create, namePlaceholder, valuePlaceholder, validateName, lead = true } = defineProps<{
   create: (name: string, value: string) => Promise<boolean>
   namePlaceholder: string
   valuePlaceholder: string
   validateName?: (name: string) => string
+  /** The table's first column, where its rows keep a checkbox. A table without one has none. */
+  lead?: boolean
 }>()
 const emit = defineEmits<{ invalid: [message: string] }>()
 const draft = reactive({ name: '', value: '' })
@@ -63,8 +65,8 @@ function next(event: KeyboardEvent) {
 
 <template>
   <div class="row-create">
-    <slot name="before"><span></span></slot>
-    <div v-for="field in (['name', 'value'] as const)" :key="field" class="cell">
+    <slot v-if="lead" name="before"><span></span></slot>
+    <div v-for="field in (['name', 'value'] as const)" :key="field" :class="['cell', field]">
       <input
         v-if="active === field"
         :ref="element => inputs.set(field, element as HTMLInputElement | null)"
@@ -106,6 +108,10 @@ function next(event: KeyboardEvent) {
   min-width: 0;
   height: 100%;
   padding: var(--create-cell-padding, 0 12px 0 0);
+}
+
+.cell.value {
+  grid-column: var(--value-span, auto);
 }
 
 input,
