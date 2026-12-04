@@ -127,6 +127,7 @@ func NewMainWindow(
 	// prepare: before that the handle is not there, and the flag would be cleared on nothing.
 	mainWin.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
 		prepareGlassWindow(mainWin, theme)
+		passDropViewHits()
 		// The webview can miss the window's first layout while the glass view goes in: asking again
 		// for the size the window already has is what lays its content out over the whole window.
 		w, h := mainWin.Size()

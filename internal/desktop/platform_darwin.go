@@ -3,6 +3,9 @@
 package desktop
 
 import (
+	"sync"
+
+	"github.com/ebitengine/purego/objc"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
@@ -80,6 +83,19 @@ func setWindowHeaderHeight(window *application.WebviewWindow, height float64) {
 			alignWindowControls(nativeObject(nsWindow), height)
 		}
 	})
+}
+
+var nilHitTest = sync.OnceValue(func() objc.IMP {
+	return objc.NewIMP(func(objc.ID, objc.SEL) objc.ID { return 0 })
+})
+
+// passDropViewHits keeps the file-drop view Wails lays over the page from taking the mouse, so :hover
+// and mousemove reach the page. Its cgo build does this (wailsapp/wails#5772), the purego one not yet.
+func passDropViewHits() {
+	if view := objc.GetClass("WailsWebviewDrag"); view != 0 {
+		// Drops still find the view: AppKit routes them by registered types, not by hit testing.
+		view.AddMethod(selector("hitTest:"), nilHitTest(), "@@:{CGPoint=dd}")
+	}
 }
 
 // setWindowToolbar hides the toolbar for fullscreen and brings the same one back: the window keeps

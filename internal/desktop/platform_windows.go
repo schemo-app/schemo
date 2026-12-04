@@ -54,3 +54,5 @@ func retintWindow(window *application.WebviewWindow, theme domain.Theme) {
 }
 
 func setWindowHeaderHeight(*application.WebviewWindow, float64) {}
+
+func passDropViewHits() {}

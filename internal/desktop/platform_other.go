@@ -23,3 +23,5 @@ func hideToolbarInFullscreen(*application.WebviewWindow) {}
 func prepareGlassWindow(*application.WebviewWindow, domain.Theme) {}
 
 func setWindowHeaderHeight(*application.WebviewWindow, float64) {}
+
+func passDropViewHits() {}
