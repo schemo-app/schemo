@@ -3,6 +3,8 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -90,6 +92,30 @@ func TestADatabaseOfAnotherSchemaIsMovedAside(t *testing.T) {
 	}
 	if tableExists(t, store, "legacy") || !tableExists(t, store, "entities") {
 		t.Fatal("the fresh database is not the new schema")
+	}
+}
+
+func TestADatabaseOfANewerSchemaIsLeftWhereItIs(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	if err := store.Open(ctx); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if _, err := store.DB().ExecContext(ctx, fmt.Sprintf(
+		`CREATE TABLE entities (id TEXT); INSERT INTO entities VALUES ('kept'); PRAGMA user_version = %d`,
+		schemaVersion+1)); err != nil {
+		t.Fatal(err)
+	}
+	moved, err := store.Migrate(ctx)
+	if !errors.Is(err, ErrNewerSchema) {
+		t.Fatalf("Migrate = %v, want the newer schema refused", err)
+	}
+	if moved != "" {
+		t.Fatalf("the newer database was moved to %q", moved)
+	}
+	var kept string
+	if err := store.DB().QueryRowContext(ctx, `SELECT id FROM entities`).Scan(&kept); err != nil || kept != "kept" {
+		t.Fatalf("the newer database's rows are not where they were: %q, %v", kept, err)
 	}
 }
 

@@ -17,13 +17,16 @@ func (s *Sync) round(ctx context.Context, only []string) error {
 func (s *Sync) exchangeRound(ctx context.Context, only []string) error {
 	s.beginRound()
 	err := s.exchange(ctx, only)
-	s.finishRound(err)
-	// A refusal to say who is signed in ends the round quietly; an unreachable server, and every
-	// other failure, goes to the loop to be retried with backoff.
+	// A refusal to say who is signed in ends the round quietly, and is not a failure to show: being
+	// signed out is already said, and a round run just before a sign-in completes would otherwise
+	// leave "the server refused" on screen next to an account that works. An unreachable server, and
+	// every other failure, goes to the loop to be retried with backoff.
 	var quiet signedOut
 	if errors.As(err, &quiet) {
+		s.finishRound(nil)
 		return nil
 	}
+	s.finishRound(err)
 	return err
 }
 

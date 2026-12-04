@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"io/fs"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -72,20 +73,32 @@ func webviewDataPath(status *Status, dir platform.DataDir) string {
 }
 
 // NewMainWindow draws the window the app opens in. The theme decides the material behind it, and
-// the halves of that decision live in the platform files beside this one — one set per system.
+// the halves of that decision live in the platform files beside this one — one set per system. The
+// window opens where it was left, and remember is told whenever that changes.
 func NewMainWindow(
 	app *application.App,
 	host *Host,
 	info platform.BuildInfo,
 	theme domain.Theme,
+	placement WindowPlacement,
+	remember func(WindowPlacement),
 ) *application.WebviewWindow {
+	const minWidth, minHeight = 900, 600
+	width, height, position := 1280, 820, application.WindowCentered
+	if placement.known() {
+		width, height = max(placement.Width, minWidth), max(placement.Height, minHeight)
+		position = application.WindowXY
+	}
 	mainWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             windowMain,
 		Title:            info.Name,
-		Width:            1280,
-		Height:           820,
-		MinWidth:         900,
-		MinHeight:        600,
+		Width:            width,
+		Height:           height,
+		MinWidth:         minWidth,
+		MinHeight:        minHeight,
+		InitialPosition:  position,
+		X:                placement.X,
+		Y:                placement.Y,
 		Frameless:        UseCustomTitlebar(),
 		EnableFileDrop:   true,
 		BackgroundType:   glassBackgroundType(),
@@ -102,6 +115,7 @@ func NewMainWindow(
 		},
 	})
 	host.SetMainWindow(mainWin)
+	keepPlacement(mainWin, placement, remember)
 	mainWin.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
 		details := event.Context().DropTargetDetails()
 		if details == nil {
@@ -123,6 +137,20 @@ func NewMainWindow(
 		})
 	}
 
+	// Screens are known once the window is up. Maximising waits until then as well: the window keeps
+	// its restored size underneath, which a maximised start state would replace on Windows.
+	restore := sync.OnceFunc(func() {
+		if !placement.known() {
+			return
+		}
+		if !placement.visibleOn(app.Screen.GetAll()) {
+			mainWin.Center()
+		}
+		if placement.Maximised {
+			mainWin.Maximise()
+		}
+	})
+
 	// The material is prepared once the runtime is up, which is when there is a native window to
 	// prepare: before that the handle is not there, and the flag would be cleared on nothing.
 	mainWin.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
@@ -132,6 +160,8 @@ func NewMainWindow(
 		// for the size the window already has is what lays its content out over the whole window.
 		w, h := mainWin.Size()
 		mainWin.SetSize(w, h)
+		// After the nudge: setting a size would take a maximised window out of that state.
+		restore()
 		host.MarkReady()
 	})
 	return mainWin

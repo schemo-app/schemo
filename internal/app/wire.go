@@ -121,6 +121,7 @@ func Assemble(cfg Config) (*Services, error) {
 	watchSettings(settings, engine, host, mcp, extension, history)
 
 	store.SetWake(sync.WakeWorkspace)
+	account.OnSignedIn(sync.Wake)
 	store.SetNotify(func(changed domain.Changed) { notifier.Publish(domain.TopicChanged, changed) })
 
 	return &Services{

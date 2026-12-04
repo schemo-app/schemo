@@ -1308,6 +1308,8 @@
     "openCollection": "Open",
     "sendRequest": "Send",
     "moveTo": "Move to",
+    "moved": "Moved “{name}”",
+    "undoMove": "Undo",
     "noOtherCollections": "No other collections",
     "copyCurl": "Copy as cURL",
     "copyAddress": "Copy the address",
@@ -2356,7 +2358,8 @@
     "failed": {
       "data-dir": "Could not create the data folder",
       "database": "Could not open the database",
-      "migration": "Could not update the database schema"
+      "migration": "Could not update the database schema",
+      "newer-database": "Your data was saved by a newer version of Schemo"
     },
     "title": "Could not start the application",
     "readFailed": "Could not read the application state: {error}",

@@ -121,6 +121,28 @@ func TestTheTreeIsQueuedRowByRow(t *testing.T) {
 	)
 }
 
+// TestADropWhereTheRowAlreadyIsQueuesNothing: a drag that ends where it began must not reach the
+// other members of the workspace.
+func TestADropWhereTheRowAlreadyIsQueuesNothing(t *testing.T) {
+	store := newMigratedStore(t)
+	ctx := context.Background()
+	seedTree(t, store)
+	markSent(t, store, ws)
+
+	for _, at := range []int64{1, 2} {
+		if err := store.MoveNode(ctx, ws, "r-2", "col-1", at); err != nil {
+			t.Fatalf("MoveNode at %d: %v", at, err)
+		}
+	}
+	if err := store.MoveCollection(ctx, ws, "f-1", "col-1", 0); err != nil {
+		t.Fatalf("MoveCollection f-1: %v", err)
+	}
+	if err := store.MoveCollection(ctx, ws, "col-1", "", 0); err != nil {
+		t.Fatalf("MoveCollection col-1: %v", err)
+	}
+	wantQueued(t, store, ws)
+}
+
 // TestADeletedTreeIsQueuedWhole verifies that deleting a parent collection enqueues deletion
 // outbox entries for every child node in its subtree.
 func TestADeletedTreeIsQueuedWhole(t *testing.T) {
@@ -521,7 +543,7 @@ func TestAReaderCannotWriteSharedContent(t *testing.T) {
 		"a request": func() error {
 			return store.SaveNode(ctx, sampleNode("r-1", "col-1", 0, "One", "GET", "/a"))
 		},
-		"a move":     func() error { return store.MoveCollection(ctx, ws, "col-1", "", 1) },
+		"a move":     func() error { return store.MoveCollection(ctx, ws, "col-1", "col-0", 0) },
 		"a deletion": func() error { return store.DeleteCollection(ctx, ws, "col-1") },
 		"an environment": func() error {
 			return store.SaveEnvironment(ctx, ws, domain.Environment{ID: "env-1", Name: "Dev"})

@@ -39,6 +39,13 @@ func (s *Store) SpecLink(ctx context.Context, workspaceID, collectionID string) 
 	return link, true, nil
 }
 
+// SaveSpecLink remembers where this device reads a collection's description.
+func (s *Store) SaveSpecLink(ctx context.Context, workspaceID string, link domain.SpecLink) error {
+	return s.inTx(ctx, "linking collection "+link.CollectionID, func(tx *writeTx) error {
+		return putSpecLink(ctx, tx, workspaceID, link)
+	})
+}
+
 func putSpecLink(ctx context.Context, tx *writeTx, workspaceID string, link domain.SpecLink) error {
 	data, err := encodeData(link)
 	if err != nil {

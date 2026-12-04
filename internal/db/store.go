@@ -91,6 +91,10 @@ var schema string
 
 const schemaVersion = 6
 
+// ErrNewerSchema is a database written by a newer build. It is left alone: moving it aside would
+// hide everything in it that has not reached the server, and that build reads it again.
+var ErrNewerSchema = errors.New("the database was saved by a newer version of the application")
+
 // Migrate creates the schema in a fresh database and brings one of a recent version up to date. It
 // reports the path an incompatible database was moved to, if it had to move one.
 func (s *Store) Migrate(ctx context.Context) (string, error) {
@@ -100,6 +104,10 @@ func (s *Store) Migrate(ctx context.Context) (string, error) {
 	}
 	if version == schemaVersion {
 		return "", nil
+	}
+	if version > schemaVersion {
+		return "", fmt.Errorf("%w (schema %d, this build reads up to %d): update it to open this data",
+			ErrNewerSchema, version, schemaVersion)
 	}
 	if version >= 2 && version < schemaVersion {
 		return "", s.upgrade(ctx, version)

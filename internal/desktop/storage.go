@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"log"
 
 	"schemo/internal/db"
@@ -26,6 +27,10 @@ func OpenStorage(store *db.Store, status *Status, dir platform.DataDir) InitFunc
 			return err
 		}
 		moved, err := store.Migrate(ctx)
+		if errors.Is(err, db.ErrNewerSchema) {
+			status.Fail(FailureNewerDatabase, err.Error())
+			return err
+		}
 		if err != nil {
 			status.Fail(FailureMigration, err.Error())
 			return err

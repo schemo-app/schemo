@@ -12,12 +12,15 @@ import {
   dropPlace,
   flattenTree,
   levelOf,
+  returnPlace,
+  standsAt,
   type TreeRow as Row,
 } from '../../lib/treeRows'
 import { useCollectionsStore } from '../../stores/collections'
 import { usePublicationsStore } from '../../stores/publications'
 import { useWorkspacesStore } from '../../stores/workspaces'
 import { useSyncStore } from '../../stores/sync'
+import { useToast } from '../../composables/useToast'
 import { SyncState } from '../../../bindings/schemo/internal/domain'
 import { filterTree } from '../../lib/collectionTree'
 import { rem } from '../../lib/units'
@@ -29,6 +32,7 @@ const collections = useCollectionsStore()
 const publications = usePublicationsStore()
 const workspaces = useWorkspacesStore()
 const sync = useSyncStore()
+const toast = useToast()
 
 // A linked workspace that has never come down has nothing local yet: its tree is still on the way.
 const firstSync = computed(() => {
@@ -63,15 +67,21 @@ function elementOf(id: string): HTMLElement | null {
   return treeEl.value?.querySelector<HTMLElement>(`[data-id="${id}"]`) ?? null
 }
 
-function dropOn(dragged: Row, target: DropTarget) {
+// A move changes the tree of everyone in the workspace, so it is offered back straight away.
+async function dropOn(dragged: Row, target: DropTarget) {
   const place = dropPlace(collections.tree, visible.value, dragged, target)
-  if (!place) return
-  void collections.move(dragged.id, place.collectionId, place.position)
+  if (!place || standsAt(dragged, place)) return
+  if (!(await collections.move(dragged.id, place.collectionId, place.position))) return
+  const back = returnPlace(dragged, place)
+  toast.show(t('collections.moved', { name: dragged.name || t('collections.unnamedRequest') }), 'info', {
+    label: t('collections.undoMove'),
+    run: () => void collections.move(dragged.id, back.collectionId, back.position),
+  })
 }
 
 // The menu's "Move to" lands where a drag onto the collection would.
 function moveTo(row: Row, targetId: string) {
-  dropOn(row, { id: targetId, zone: 'inside' })
+  void dropOn(row, { id: targetId, zone: 'inside' })
 }
 
 const moveTargets = computed(() => allRows.value.filter((row) => row.kind === 'collection'))
@@ -83,7 +93,7 @@ const { drag, press, swallowClick } = useTreeDrag({
   open: (id) => {
     collections.expanded[id] = true
   },
-  move: dropOn,
+  move: (dragged, target) => void dropOn(dragged, target),
 })
 
 function onClickCapture(e: MouseEvent) {

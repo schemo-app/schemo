@@ -180,6 +180,10 @@ func TestAMemberUpdatesWithTheImportersHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The file is this device's from the moment it reads, applied or not.
+	if source, err := member.Specs.Linked(ctx, collection.ID); err != nil || source == nil || source.Location != memberFile {
+		t.Fatalf("the member's link after a review = %+v, %v, want %s", source, err, memberFile)
+	}
 	if got, want := offered(review.Review), []string{
 		"add List refunds [x]", "add Upload file [ ]", "change List products: name", "remove Get image [ ]",
 	}; !slices.Equal(got, want) {
@@ -213,6 +217,14 @@ func TestAMemberUpdatesWithTheImportersHistory(t *testing.T) {
 	kept, err := owner.Store.SpecSnapshot(ctx, collection.ID)
 	if err != nil || len(kept) == 0 || strings.Contains(string(kept), "typed-secret-token") {
 		t.Errorf("snapshot = %d bytes, %v, want what the description said and nothing else", len(kept), err)
+	}
+
+	// Each device keeps reading its own copy: the owner's update reaching the member leaves the
+	// member's file where it was.
+	owner.sync()
+	member.sync()
+	if source, err := member.Specs.Linked(ctx, collection.ID); err != nil || source == nil || source.Location != memberFile {
+		t.Errorf("the member's link after the owner's update = %+v, %v, want %s", source, err, memberFile)
 	}
 }
 

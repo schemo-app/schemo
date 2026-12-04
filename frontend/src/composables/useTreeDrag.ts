@@ -23,7 +23,7 @@ interface TreeDragOptions<R extends DraggableRow> {
 export function useTreeDrag<R extends DraggableRow = DraggableRow>(options: TreeDragOptions<R>) {
   const drag = ref(null) as Ref<{ row: R; target: DropTarget | null; x: number; y: number } | null>
 
-  let pending: { row: R; x: number; y: number } | null = null
+  let pending: { row: R; x: number; y: number; at: number } | null = null
   let opening: { id: string; timer: number } | null = null
 
   function clearOpening(): void {
@@ -64,8 +64,10 @@ export function useTreeDrag<R extends DraggableRow = DraggableRow>(options: Tree
 
   function onMove(e: PointerEvent): void {
     if (pending && !drag.value) {
-      const travelled = Math.abs(e.clientX - pending.x) + Math.abs(e.clientY - pending.y)
-      if (travelled < 4) return
+      // A row is picked up only when held and carried: a click that slips is not a move, and a move
+      // reaches everyone in the workspace.
+      const travelled = Math.hypot(e.clientX - pending.x, e.clientY - pending.y)
+      if (travelled < 8 || e.timeStamp - pending.at < 200) return
       drag.value = { row: pending.row, target: null, x: e.clientX, y: e.clientY }
       pending = null
       document.body.style.userSelect = 'none'
@@ -122,7 +124,7 @@ export function useTreeDrag<R extends DraggableRow = DraggableRow>(options: Tree
 
   function press(e: PointerEvent, row: R): void {
     if (e.button !== 0) return
-    pending = { row, x: e.clientX, y: e.clientY }
+    pending = { row, x: e.clientX, y: e.clientY, at: e.timeStamp }
   }
 
   useEventListener(window, 'pointermove', onMove)

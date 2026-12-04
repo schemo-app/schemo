@@ -12,6 +12,8 @@ const (
 	FailureDataDir   = "data-dir"
 	FailureDatabase  = "database"
 	FailureMigration = "migration"
+	// FailureNewerDatabase is data saved by a newer build, which this one must not touch.
+	FailureNewerDatabase = "newer-database"
 )
 
 // StartupFailure is why there is no window (data folder, database, migration). It happens before

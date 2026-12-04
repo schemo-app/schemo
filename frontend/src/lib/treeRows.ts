@@ -87,7 +87,7 @@ export function dropPlace(
   rows: TreeRow[],
   dragged: TreeRow,
   target: DropTarget
-): { collectionId: string; position: number } | null {
+): TreePlace | null {
   if (target.zone === 'inside') {
     const collection = findCollection(tree, target.id)
     return collection ? { collectionId: collection.id, position: childrenOf(collection).length } : null
@@ -105,6 +105,26 @@ export function dropPlace(
   }
 
   return { collectionId: at.collectionId, position: at.position + (target.zone === 'after' ? 1 : 0) }
+}
+
+export interface TreePlace {
+  collectionId: string
+  position: number
+}
+
+/** Whether a drop puts the row back where it already stands: its own line, above or below it. */
+export function standsAt(row: TreeRow, place: TreePlace): boolean {
+  return (
+    row.collectionId === place.collectionId &&
+    (place.position === row.position || place.position === row.position + 1)
+  )
+}
+
+/** The drop that undoes a move from `from` to `to`. Within one level the index counts the row where it
+ *  now stands, so a row moved up has to be dropped one line further down to get back. */
+export function returnPlace(from: TreePlace, to: TreePlace): TreePlace {
+  if (from.collectionId !== to.collectionId || to.position > from.position) return from
+  return { collectionId: from.collectionId, position: from.position + 1 }
 }
 
 /** The collection a new request beside this row would join. */

@@ -130,24 +130,46 @@ func (s *Store) collections(ctx context.Context, workspaceID string, includeURLs
 	return nestCollections(flat), nil
 }
 
+// nestCollections draws the tree. Every live collection is drawn somewhere: one whose parent is gone
+// (deleted on another device while this one was moved under it) is drawn at the top, and a parent
+// cycle in a damaged database is broken at its first collection. Either would otherwise still be
+// stored and synced, yet missing from the sidebar.
 func nestCollections(flat []domain.Collection) []domain.Collection {
+	live := make(map[string]bool, len(flat))
+	for _, c := range flat {
+		live[c.ID] = true
+	}
 	byParent := map[string][]domain.Collection{}
 	for _, c := range flat {
-		byParent[c.ParentID] = append(byParent[c.ParentID], c)
-	}
-	// The depth limit guards against a parent cycle in a damaged database.
-	var build func(parent string, depth int) []domain.Collection
-	build = func(parent string, depth int) []domain.Collection {
-		children := byParent[parent]
-		if children == nil || depth > len(flat) {
-			return []domain.Collection{}
+		parent := c.ParentID
+		if !live[parent] {
+			parent = ""
 		}
-		for i := range children {
-			children[i].Children = build(children[i].ID, depth+1)
+		byParent[parent] = append(byParent[parent], c)
+	}
+	placed := make(map[string]bool, len(flat))
+	var build func(parent string) []domain.Collection
+	build = func(parent string) []domain.Collection {
+		children := make([]domain.Collection, 0, len(byParent[parent]))
+		for _, child := range byParent[parent] {
+			if placed[child.ID] {
+				continue
+			}
+			placed[child.ID] = true
+			child.Children = build(child.ID)
+			children = append(children, child)
 		}
 		return children
 	}
-	return build("", 0)
+	roots := build("")
+	for _, c := range flat {
+		if !placed[c.ID] {
+			placed[c.ID] = true
+			c.Children = build(c.ID)
+			roots = append(roots, c)
+		}
+	}
+	return roots
 }
 
 // WorkspaceOf is the workspace a collection belongs to.
@@ -342,6 +364,13 @@ func (s *Store) move(
 		if err != nil {
 			return err
 		}
+		// A drop back where the row already was writes nothing: it would still reach every member.
+		if row.Parent == parent {
+			unchanged, err := movesNowhere(ctx, tx, workspaceID, id, parent, position)
+			if err != nil || unchanged {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE entities SET parent_id = ?, updated_at = ? WHERE id = ?`,
 			parent, now(), id); err != nil {
 			return err
@@ -356,6 +385,28 @@ func (s *Store) move(
 		}
 		return renumber(ctx, tx, workspaceID, parent, id, position)
 	})
+}
+
+// movesNowhere reports whether placing id at position within its own level leaves the level as it is.
+func movesNowhere(ctx context.Context, tx *writeTx, workspaceID, id, parent string, position int64) (bool, error) {
+	level, err := listEntities(ctx, tx, workspaceID, kinds(domain.EntityCollection, domain.EntityRequest),
+		`parent_id = ?`, parent)
+	if err != nil {
+		return false, err
+	}
+	for _, row := range level {
+		if row.ID != id {
+			continue
+		}
+		placed := placeAt(level, row, position)
+		for i := range placed {
+			if placed[i].ID != level[i].ID || placed[i].Position != int64(i) {
+				return false, nil
+			}
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 // renumber gives a level's folders and requests positions 0..n-1, with moved (if any) placed at at.

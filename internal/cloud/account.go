@@ -27,6 +27,8 @@ type Account struct {
 	browser     Browser
 	notifier    domain.Notifier
 	now         func() time.Time
+	// signedIn is told when a sign-in completes. Set once during wiring, before any sign-in starts.
+	signedIn func()
 
 	// session guards the fields below and serializes credential commits and logout; network calls
 	// run outside it.
@@ -59,6 +61,14 @@ func NewAccount(
 	s := &Account{store: store, credentials: credentials, browser: browser, notifier: notifier, now: time.Now}
 	s.server = watched{AccountServer: server, account: s}
 	return s
+}
+
+// OnSignedIn names what to run once a sign-in completes, such as a sync round: nothing else asks for
+// one at that moment, and the next would otherwise wait for the window's focus or the timer.
+//
+//wails:ignore
+func (s *Account) OnSignedIn(run func()) {
+	s.signedIn = run
 }
 
 func (s *Account) recordServerCall(err error) {

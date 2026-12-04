@@ -44,6 +44,13 @@ func (s *Collections) SpecLink(ctx context.Context, workspace, id string) (domai
 	return s.store.SpecLink(ctx, workspace, id)
 }
 
+// SaveSpecLink remembers where this device reads a collection's description.
+//
+//wails:ignore
+func (s *Collections) SaveSpecLink(ctx context.Context, workspace string, link domain.SpecLink) error {
+	return s.store.SaveSpecLink(ctx, workspace, link)
+}
+
 // SpecSnapshot is what a collection's description said at the last update; nil when none is kept.
 //
 //wails:ignore

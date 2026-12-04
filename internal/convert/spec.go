@@ -130,6 +130,13 @@ func (s *Specs) review(ctx context.Context, collectionID string, source domain.S
 	if err != nil {
 		return SpecReview{}, err
 	}
+	// A source that reads is remembered at once: a review closed without applying anything must not
+	// send the person to pick the same file again next time.
+	read := source
+	read.ReadAt = time.Now().UnixMilli()
+	if err := s.collections.SaveSpecLink(ctx, workspace, domain.SpecLink{CollectionID: collectionID, Source: read}); err != nil {
+		return SpecReview{}, err
+	}
 	token := s.ids()
 	s.staged.put(token, stagedSpec{workspace: workspace, collection: collectionID, source: source,
 		document: document})

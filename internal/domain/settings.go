@@ -16,6 +16,10 @@ import (
 // MCP token, the proxy password) never leave Go except through the explicit reveal calls.
 const SettingPreferences = "preferences"
 
+// SettingMainWindow is the key holding where the main window was left. It stays on this device:
+// another device has other screens.
+const SettingMainWindow = "window.main"
+
 type CaptureFilters struct {
 	Hosts     []string `json:"hosts"`
 	Static    bool     `json:"static"`

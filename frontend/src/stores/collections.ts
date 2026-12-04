@@ -101,9 +101,11 @@ export const useCollectionsStore = defineStore('collections', () => {
   }
 
   // A write that answers nothing: `write` would read its void answer as a refusal.
-  async function change(call: Promise<unknown>) {
+  async function change(call: Promise<unknown>): Promise<boolean> {
     const signal = snapshot.signal()
-    if ((await runOrToast(call, 'collections.saveFailed')) && !signal.aborted) await load()
+    const done = await runOrToast(call, 'collections.saveFailed')
+    if (done && !signal.aborted) await load()
+    return done
   }
 
   // Another window, an agent, sync or an import changed the tree: it is read again.

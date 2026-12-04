@@ -49,7 +49,8 @@ func setup(
 		application.NewService(in.Publications),
 	)
 
-	desktop.NewMainWindow(app, host, info, current.Theme)
+	placement := startupPlacement(context.Background(), status, store)
+	desktop.NewMainWindow(app, host, info, current.Theme, placement, rememberPlacement(status, store))
 	desktop.WatchApplication(app, host)
 
 	if desktop.UseCustomTitlebar() {

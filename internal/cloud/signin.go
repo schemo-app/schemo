@@ -98,17 +98,25 @@ func (s *Account) keepSignedInAccount(ctx context.Context, address string, token
 }
 
 func (s *Account) finishSignIn(revision uint64, failure *domain.Failure) {
+	if s.announceSignIn(revision, failure) && failure == nil && s.signedIn != nil {
+		s.signedIn()
+	}
+}
+
+// announceSignIn closes the sign-in and reports whether it was still the current one.
+func (s *Account) announceSignIn(revision uint64, failure *domain.Failure) bool {
 	s.session.Lock()
 	defer s.session.Unlock()
 	if s.revision != revision {
-		return
+		return false
 	}
 	s.waiting, s.challenge, s.cancel = false, domain.Challenge{}, nil
 
 	state, err := s.readStatus(context.Background())
 	if err != nil {
-		return
+		return false
 	}
 	state.Failure = failure
 	s.notifier.Publish(TopicAccountChanged, state)
+	return true
 }
