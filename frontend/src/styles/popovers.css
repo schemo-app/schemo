@@ -1,0 +1,131 @@
+.popover {
+  @apply z-200;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--pop);
+  backdrop-filter: var(--blur-overlay);
+  box-shadow: var(--popshadow);
+  animation: panel-in 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.popover[data-state='closed'] {
+  animation: panel-out 0.1s ease-in forwards;
+}
+
+.capture-pop {
+  width: 20rem;
+  padding: 0.875rem;
+}
+
+.ex-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 18.75rem;
+  padding: 0.875rem;
+}
+
+.save-pop {
+  width: 20.625rem;
+  display: flex;
+  flex-direction: column;
+  padding: 0.875rem;
+}
+
+/* The palette opens like a menu, so it takes a menu's corners rather than a dialog's. */
+.dialog.search-palette {
+  border-radius: 0.75rem;
+  width: 38.75rem;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Navigation flyouts share the handoff's native menu surface. */
+.popover.rail-popover,
+.popover.operation-popover,
+.popover.tab-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: var(--menubg);
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: var(--menushadow);
+  font-size: var(--text-13);
+}
+
+.popover.rail-popover {
+  width: 17rem;
+  max-height: min(32rem, var(--reka-popover-content-available-height));
+}
+
+.popover.operation-popover {
+  width: 18.75rem;
+  max-height: min(26.25rem, var(--reka-popover-content-available-height));
+}
+
+.popover.tab-switcher {
+  width: min(23.75rem, calc(100vw - 1rem));
+  max-height: min(30rem, var(--reka-popover-content-available-height));
+}
+
+.navigation-popover-search {
+  @apply flex items-center flex-none text-text-tertiary;
+  height: 2.375rem;
+  gap: 0.5rem;
+  padding: 0 0.75rem;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.navigation-popover-search input {
+  @apply flex-1 min-w-0 border-0 bg-transparent outline-none text-text;
+  font: inherit;
+}
+
+.navigation-popover-count {
+  flex: none;
+  font-size: var(--text-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.navigation-popover-list {
+  @apply flex flex-col flex-1 min-h-0 overflow-auto;
+  gap: 1px;
+  padding: 0.3125rem 0;
+}
+
+.navigation-popover-row {
+  @apply flex items-center flex-none border-0 text-start cursor-default;
+  height: 1.75rem;
+  gap: 0.5rem;
+  margin: 0 0.3125rem;
+  border-radius: 0.4375rem;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.navigation-popover-footer {
+  @apply flex items-center flex-none border-0 text-start cursor-default;
+  height: 2.125rem;
+  gap: 0.5rem;
+  padding: 0 0.75rem;
+  background: transparent;
+  box-shadow: inset 0 1px 0 var(--border);
+  color: var(--text-secondary);
+  font: inherit;
+}
+
+.navigation-popover-footer:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.navigation-popover-empty {
+  padding: 0.625rem 1.0625rem;
+  color: var(--text-tertiary);
+}

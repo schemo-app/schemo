@@ -131,7 +131,7 @@ onBeforeUnmount(() => {
 
     <div v-else class="about-bar-mac"></div>
 
-    <div class="about-body">
+    <main class="about-body">
       <svg
           class="about-icon"
           viewBox="0 0 1024 1024"
@@ -171,7 +171,7 @@ onBeforeUnmount(() => {
         </g>
       </svg>
 
-      <div class="about-name">{{ appName }}</div>
+      <h1 class="about-name">{{ appName }}</h1>
       <div class="about-version">
         {{ t('about.version', { version: versionLabel || '…' }) }}
       </div>
@@ -182,7 +182,7 @@ onBeforeUnmount(() => {
         {{ t('about.copyright', { year, name: appName || 'Schemo' }) }}<br />
         {{ t('about.rights') }}
       </div>
-    </div>
+    </main>
   </div>
 </template>
 
@@ -212,7 +212,7 @@ onBeforeUnmount(() => {
 }
 
 .about-bar .cap-btn {
-  @apply absolute right-0;
+  @apply absolute end-0;
 }
 
 .about-body {

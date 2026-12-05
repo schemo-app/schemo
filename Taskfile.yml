@@ -121,6 +121,14 @@ tasks:
       - 'install:frontend:deps'
     cmds:
       - npm run typecheck
+  'web:scan':
+    desc: >-
+      Scan the frontend for legacy web platform patterns (Chrome Modern Web Guidance)
+    dir: frontend
+    env:
+      DISABLE_TELEMETRY: '1'
+    cmds:
+      - npx -y modern-web-guidance@latest legacy-scan src
   'set:version':
     desc: Stamp the release version into manifest files
     cmds:

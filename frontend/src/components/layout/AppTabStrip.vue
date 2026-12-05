@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { TabKind } from '../../../bindings/schemo/internal/domain'
 import { useTabsStore } from '../../stores/tabs'
 import { useRecordsStore } from '../../stores/records'
@@ -20,6 +20,7 @@ import ContextMenuItem from '../ui/ContextMenuItem.vue'
 import ContextMenuSeparator from '../ui/ContextMenuSeparator.vue'
 import { ContextMenuRoot as ContextMenu, ContextMenuTrigger } from 'reka-ui'
 import type { Tab } from '../../../bindings/schemo/internal/domain'
+import { isComposing } from '../../lib/keys'
 
 const tabs = useTabsStore()
 const records = useRecordsStore()
@@ -158,6 +159,29 @@ const switcherEntries = computed(() => allViews.value.map((entry) => ({
 })))
 
 // Pressing activates the tab and may also start a drag.
+function tabElementId(id: string): string {
+  return `strip-tab-${id}`
+}
+
+// The strip is a tablist: the active tab takes Tab, the arrows and Home and End walk the tabs and
+// open them, Delete closes one. The close buttons stay out of the Tab order, as Delete covers them.
+async function onTabKey(event: KeyboardEvent, id: string) {
+  const ids = views.value.map((entry) => entry.tab.id)
+  const at = ids.indexOf(id)
+  const step: Record<string, number> = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: ids.length - 1 }
+  if (event.key in step) {
+    event.preventDefault()
+    const next = ids[Math.min(ids.length - 1, Math.max(0, step[event.key]))]
+    if (!next) return
+    await tabs.activate(next)
+    await nextTick()
+    document.getElementById(tabElementId(next))?.focus()
+  } else if (event.key === 'Delete') {
+    event.preventDefault()
+    await closeTab(id)
+  }
+}
+
 function onTabDown(event: PointerEvent, id: string) {
   if (event.button !== 0 || event.ctrlKey) return
   void tabs.activate(id)
@@ -210,7 +234,7 @@ const closeHint = computed(() =>
 
 <template>
   <div ref="stripEl" class="tab-strip" :class="{ 'no-anim': noAnim }" @mouseleave="leaveStrip">
-    <div class="tab-scroll">
+    <div class="tab-scroll" role="tablist" :aria-label="t('tabs.label')">
       <ContextMenu
         v-for="entry in views"
         :key="entry.tab.id"
@@ -219,7 +243,11 @@ const closeHint = computed(() =>
       >
         <ContextMenuTrigger as-child @contextmenu="openTabMenu($event, entry.tab.id)">
           <div
+            :id="tabElementId(entry.tab.id)"
             class="tab"
+            role="tab"
+            :aria-selected="entry.active"
+            :tabindex="entry.active ? 0 : -1"
             :class="{
               active: entry.active,
               preview: entry.tab.preview,
@@ -232,7 +260,9 @@ const closeHint = computed(() =>
             }"
             :style="entry.style"
             :title="entry.title"
+            :aria-label="entry.dirty ? t('tabs.unsavedName', { name: entry.title }) : undefined"
             @pointerdown="onTabDown($event, entry.tab.id)"
+            @keydown="onTabKey($event, entry.tab.id)"
             @dblclick="onTabDbl(entry, $event)"
             @mouseenter="hovered = entry.tab.id"
             @mouseleave="hovered = ''"
@@ -251,31 +281,37 @@ const closeHint = computed(() =>
               v-model="renameDraft"
               class="tab-rename"
               spellcheck="false"
+              autocorrect="off"
+              autocapitalize="off"
               @pointerdown.stop
               @click.stop
-              @keydown.enter.prevent="commitRename()"
+              @keydown.enter.prevent="!isComposing($event) && commitRename()"
               @keydown.esc="cancelRename()"
               @blur="commitRename()"
             />
             <span v-else-if="entry.showTitle" class="tab-title cap-line">{{ entry.title }}</span>
-            <button
+            <!-- The pointer's way to close, so not a control of its own inside the tab: a tab is
+                 closed from the keyboard with Delete, and its unsaved state is in its name. -->
+            <span
               v-if="entry.showDot"
+              aria-hidden="true"
               class="tab-slot"
               :title="t('tabs.unsavedClose')"
               @pointerdown.stop
               @click.stop="closeTab(entry.tab.id)"
             >
               <span class="tab-dot"></span>
-            </button>
-            <button
+            </span>
+            <span
               v-else-if="entry.showX"
+              aria-hidden="true"
               class="tab-slot"
               :title="closeHint"
               @pointerdown.stop
               @click.stop="closeTab(entry.tab.id)"
             >
               <Icon name="X" :size="12" />
-            </button>
+            </span>
           </div>
         </ContextMenuTrigger>
 
@@ -321,7 +357,7 @@ const closeHint = computed(() =>
       </ContextMenu>
     </div>
     <AppTabSwitcher :entries="switcherEntries" :hidden-count="hiddenCount" />
-    <button class="tab-new" :title="hint('newTab')" @click="openTab">
+    <button type="button" class="tab-new" :title="hint('newTab')" :aria-label="t('tabs.empty.newTab')" @click="openTab">
       <Icon name="Plus" :size="14" />
     </button>
   </div>
@@ -332,7 +368,7 @@ const closeHint = computed(() =>
 
 .tab-strip {
   @apply flex-1 min-w-0 flex items-center;
-  padding-left: 0.3125rem;
+  padding-inline-start: 0.3125rem;
 }
 
 .tab-scroll {
@@ -409,13 +445,13 @@ const closeHint = computed(() =>
 }
 
 .tab.pin-end {
-  margin-right: 1.1875rem;
+  margin-inline-end: 1.1875rem;
 }
 
 .tab.pin-end::after {
   content: '';
   position: absolute;
-  right: -0.625rem;
+  inset-inline-end: -0.625rem;
   top: 50%;
   width: 1px;
   height: 1rem;
@@ -426,8 +462,8 @@ const closeHint = computed(() =>
 
 .tab-pill {
   position: absolute;
-  left: 0;
-  right: 0;
+  inset-inline-start: 0;
+  inset-inline-end: 0;
   top: 0;
   bottom: 0;
   border-radius: 0.5rem;
@@ -495,7 +531,7 @@ const closeHint = computed(() =>
   @apply flex-none flex items-center justify-center;
   width: 1.25rem;
   height: 1.25rem;
-  margin-left: auto;
+  margin-inline-start: auto;
   padding: 0;
   border: 0;
   border-radius: 999px;

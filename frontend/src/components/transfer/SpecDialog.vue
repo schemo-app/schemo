@@ -17,6 +17,7 @@ import { t } from '../../i18n'
 import { Specs, type SpecReview } from '../../../bindings/schemo/internal/convert'
 import type { Item } from '../../../bindings/schemo/internal/convert/merge'
 import { SpecKind } from '../../../bindings/schemo/internal/domain'
+import { isComposing } from '../../lib/keys'
 
 const transfer = useTransferStore()
 const collections = useCollectionsStore()
@@ -213,8 +214,10 @@ async function commit() {
         v-model="url"
         class="url"
         spellcheck="false"
+        autocorrect="off"
+        autocapitalize="off"
         placeholder="https://api.example.com/openapi.yaml"
-        @keydown.enter="readUrl"
+        @keydown.enter="!isComposing($event) && readUrl()"
       />
     </template>
 
@@ -418,7 +421,7 @@ async function commit() {
 }
 
 .resolve-all {
-  @apply flex items-center ml-auto;
+  @apply flex items-center ms-auto;
   gap: 0.5rem;
 }
 </style>

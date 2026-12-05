@@ -15,6 +15,7 @@ import type { useCollectionsStore } from '../stores/collections'
 import { useTransferStore } from '../stores/transfer'
 import { useWorkspacesStore } from '../stores/workspaces'
 import { t } from '../i18n'
+import { isCommitEnter } from '../lib/keys'
 
 export const NEW_REQUEST_METHOD = 'GET'
 
@@ -308,7 +309,7 @@ export function useInlineName<T>(
       return
     }
 
-    if (event.key === 'Enter' && !event.isComposing) {
+    if (isCommitEnter(event)) {
       event.preventDefault()
       void commit().catch(console.error)
     }

@@ -216,30 +216,30 @@ function openManager() {
 
 .c-name {
   @apply min-w-0 truncate;
-  padding-left: 0.5rem;
-  padding-right: 0.625rem;
+  padding-inline-start: 0.5rem;
+  padding-inline-end: 0.625rem;
   font-size: var(--text-13);
 }
 
 .c-value {
   @apply min-w-0 truncate;
-  padding-right: 0.75rem;
+  padding-inline-end: 0.75rem;
   font-size: var(--text-13);
   color: var(--tok-str);
 }
 
 .c-domain {
   @apply min-w-0 truncate text-text-secondary;
-  padding-right: 0.75rem;
+  padding-inline-end: 0.75rem;
 }
 
 .c-domain .path {
-  @apply ml-1.5 text-text-tertiary;
+  @apply ms-1.5 text-text-tertiary;
 }
 
 .c-expires {
   @apply min-w-0 truncate text-text-secondary;
-  padding-right: 0.625rem;
+  padding-inline-end: 0.625rem;
 }
 
 .c-state {

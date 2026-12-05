@@ -60,7 +60,7 @@ const about = computed(() => roleAbout(roleName, current.value?.description))
 }
 
 .role-button {
-  @apply justify-between gap-1.5 rounded-[0.4375rem] border-0 bg-transparent text-text text-left cursor-pointer;
+  @apply justify-between gap-1.5 rounded-[0.4375rem] border-0 bg-transparent text-text text-start cursor-pointer;
   font: inherit;
 }
 

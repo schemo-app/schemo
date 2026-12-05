@@ -45,6 +45,8 @@ function half(key: string, model: Ref<string>, title: MessageKey, hint: MessageK
           v-model="item.model.value"
           class="code"
           spellcheck="false"
+          autocorrect="off"
+          autocapitalize="off"
           :placeholder="item.placeholder"
           :disabled
           @keydown.tab.prevent="insert"
@@ -96,8 +98,8 @@ function half(key: string, model: Ref<string>, title: MessageKey, hint: MessageK
 }
 
 .gutter {
-  text-align: right;
-  padding-right: 0.875rem;
+  text-align: end;
+  padding-inline-end: 0.875rem;
   color: var(--text-tertiary);
   user-select: none;
 }

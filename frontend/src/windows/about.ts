@@ -4,7 +4,8 @@ import { createApp } from 'vue'
 import AboutWindow from './AboutWindow.vue'
 import '../style.css'
 import { loadCatalogue, resolveLocale, setLocale } from '../i18n'
-import { applyLook, lookFromUrl, markPlatform } from '../lib/windowLook'
+import { applyLook, lookFromUrl } from '../lib/windowLook'
+import { markPlatform } from '../lib/platform'
 
 // The window is a mark, a name and a release, so it boots without the settings, the stores and the
 // events the other windows share: they are most of what a window costs to open.

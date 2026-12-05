@@ -70,6 +70,8 @@ onBeforeUnmount(() => {
         :aria-label="t(field === 'name' ? 'environments.nameColumn' : 'environments.value')"
         :aria-invalid="Boolean(notice)"
         spellcheck="false"
+        autocorrect="off"
+        autocapitalize="off"
         @keydown="editor.onCellKeydown($event, variable, field, scope)"
         @blur="editor.commitFrom(variable, field)"
       />
@@ -127,7 +129,7 @@ onBeforeUnmount(() => {
   align-items: center;
   min-width: 0;
   height: 100%;
-  padding-right: 12px;
+  padding-inline-end: 12px;
   cursor: text;
 }
 

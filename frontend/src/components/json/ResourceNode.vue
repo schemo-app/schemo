@@ -95,7 +95,7 @@ async function copyVal(k: string, v: unknown) {
 
 <template>
   <div class="ja-resource" :id="rid" :class="{ highlight: highlighted }">
-    <button class="ja-resource-head" @click="toggleOpen" @contextmenu.prevent="emit('inspect', path, $event)">
+    <button type="button" class="ja-resource-head" @click="toggleOpen" @contextmenu.prevent="emit('inspect', path, $event)">
       <span class="ja-caret" :class="{ open }" aria-hidden="true">›</span>
       <span class="ja-type-badge">{{ resource.type }}</span>
       <span class="ja-id">{{ resource.id }}</span>
@@ -103,7 +103,7 @@ async function copyVal(k: string, v: unknown) {
     </button>
 
     <div v-if="open" class="ja-body">
-      <div v-if="attributes.length" class="ja-section-title" style="padding-left: 0">attributes</div>
+      <div v-if="attributes.length" class="ja-section-title flush">attributes</div>
       <div
         v-for="[k, v] in attributes"
         :key="k"
@@ -122,7 +122,7 @@ async function copyVal(k: string, v: unknown) {
       </div>
 
       <template v-if="relationships.length">
-        <div class="ja-section-title" style="padding-left: 0">relationships</div>
+        <div class="ja-section-title flush">relationships</div>
         <div
           v-for="[name, rel] in relationships"
           :key="name"

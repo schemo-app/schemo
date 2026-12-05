@@ -19,6 +19,7 @@ import { useNameField } from '../../composables/useNameField'
 import { useSheetNotice } from '../../composables/useSheetNotice'
 import { usePlan } from '../../composables/usePlan'
 import { describeFailure, failureOf, t } from '../../i18n'
+import { isComposing } from '../../lib/keys'
 
 const emit = defineEmits<{ (e: 'danger'): void; (e: 'leave'): void; (e: 'close'): void }>()
 
@@ -142,7 +143,9 @@ defineExpose({ cancelTop })
               :class="{ invalid }"
               maxlength="40"
               spellcheck="false"
-              @keydown.enter="commit"
+              autocorrect="off"
+              autocapitalize="off"
+              @keydown.enter="!isComposing($event) && commit()"
               @keydown.escape.prevent="revert"
               @blur="commit"
             />
@@ -225,7 +228,7 @@ defineExpose({ cancelTop })
 
 /* The back button stands where the title's indent would be. */
 .manager-head.back {
-  padding-left: 14px;
+  padding-inline-start: 14px;
 }
 
 .title {

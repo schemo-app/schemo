@@ -111,7 +111,7 @@ function overview(): void {
   color: var(--text);
   font-family: inherit;
   font-size: inherit;
-  text-align: left;
+  text-align: start;
 }
 
 .gs-row:hover {
@@ -149,7 +149,7 @@ function overview(): void {
   border: 0;
   background: transparent;
   font-family: inherit;
-  text-align: left;
+  text-align: start;
 }
 
 .gs-sep {

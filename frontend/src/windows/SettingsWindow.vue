@@ -89,7 +89,7 @@ useWailsEvent('settings-tab', (event) => {
         @open-first="openFirst"
       />
 
-      <section class="settings-pane">
+      <main class="settings-pane">
         <div class="pane-scroll">
           <SettingsHeader :active :query :count="hits.length" />
 
@@ -109,7 +109,7 @@ useWailsEvent('settings-tab', (event) => {
         </div>
 
         <div v-if="notice" class="pane-notice">{{ notice }}</div>
-      </section>
+      </main>
     </div>
 
     <SignOutSheet v-if="signOutOpen" @close="closeSignOut()" @confirm="signOut($event)" />
@@ -146,7 +146,7 @@ useWailsEvent('settings-tab', (event) => {
 }
 
 .settings-bar .cap-btn {
-  @apply absolute right-0;
+  @apply absolute end-0;
 }
 
 .settings-body {

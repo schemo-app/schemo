@@ -1,0 +1,99 @@
+* {
+  @apply box-border;
+}
+
+html,
+body,
+#app {
+  @apply h-full m-0 p-0;
+}
+
+body {
+  font-family: var(--font-sans);
+  @apply text-13 text-text bg-bg overflow-hidden select-none;
+  line-height: normal;
+}
+
+:root[data-mac] body {
+  font-family: system-ui, sans-serif;
+}
+
+html.window-translucent body {
+  background: rgb(255 255 255 / 40%);
+}
+
+html.window-translucent.dark body {
+  background: rgb(0 0 0 / 40%);
+}
+
+/* The macOS glass is milky on its own, and the dark veil above is already dense: no extra tint. */
+html.window-translucent[data-mac] body {
+  background: transparent;
+}
+
+.app {
+  @apply flex flex-col h-full;
+}
+
+.env-wrap {
+  @apply relative;
+}
+
+.body {
+  @apply flex flex-1 min-h-0;
+}
+
+.head-spacer {
+  @apply flex-1;
+}
+
+.main {
+  @apply flex-1 min-w-0 overflow-hidden flex flex-col bg-bg;
+}
+
+button {
+  font-family: inherit;
+  transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+::-webkit-scrollbar {
+  @apply w-2.5 h-2.5;
+}
+
+::-webkit-scrollbar-thumb {
+  @apply rounded-sm border-2 border-transparent;
+  background: var(--border-strong);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-track {
+  @apply bg-transparent;
+}
+
+:is(button, a, select, summary, [role="button"], [role="treeitem"], [role="separator"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+::view-transition,
+::view-transition-group(*),
+::view-transition-image-pair(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  pointer-events: none;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.2s;
+}

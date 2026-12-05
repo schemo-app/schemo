@@ -7,6 +7,7 @@ import { useWorkspacesStore } from '../../stores/workspaces'
 import { expiryInput, expiryLabel } from '../../lib/responseCookies'
 import { t } from '../../i18n'
 import type { JarCookie } from '../../../bindings/schemo/internal/domain'
+import { isComposing } from '../../lib/keys'
 
 // The cookies of the domain on screen, laid out like a variables table: the name and the value are
 // typed in place, and the path, the expiry and the flags wait behind the pencil, in the form.
@@ -55,8 +56,10 @@ function expiry(cookie: JarCookie) {
         :aria-label="t(field === 'name' ? 'cookies.name' : 'cookies.value')"
         :readonly="!workspaces.canWrite"
         spellcheck="false"
+        autocorrect="off"
+        autocapitalize="off"
         @change="commit(cookie, field, $event.target as HTMLInputElement)"
-        @keydown.enter="($event.target as HTMLInputElement).blur()"
+        @keydown.enter="!isComposing($event) && ($event.target as HTMLInputElement).blur()"
         @keydown.esc.stop.prevent="restore(cookie, field, $event.target as HTMLInputElement)"
       />
       <span class="expiry" :class="expiry(cookie).tone" :title="expiry(cookie).hint">{{ expiry(cookie).text }}</span>
@@ -136,7 +139,7 @@ function expiry(cookie: JarCookie) {
 
 .expiry {
   @apply min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-13 text-text-secondary;
-  padding-right: 8px;
+  padding-inline-end: 8px;
 }
 
 .expiry.quiet {

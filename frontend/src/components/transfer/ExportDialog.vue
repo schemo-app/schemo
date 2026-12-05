@@ -116,10 +116,17 @@ async function primary() {
       </div>
     </TransferField>
 
-    <div class="secrets" :class="{ inert: format === 'openapi' }" @click="toggleSecrets">
+    <button
+      type="button"
+      class="secrets"
+      role="checkbox"
+      :aria-checked="carried"
+      :disabled="format === 'openapi'"
+      @click="toggleSecrets"
+    >
       <TransferCheck :on="carried" />
       <span>{{ t('transfer.secrets') }}</span>
-    </div>
+    </button>
 
     <template #foot>
       <DialogButton @click="transfer.closeTransfer()">{{ t('transfer.cancel') }}</DialogButton>
@@ -150,7 +157,7 @@ async function primary() {
   cursor: default;
 }
 
-.secrets.inert {
+.secrets:disabled {
   opacity: 0.5;
 }
 </style>

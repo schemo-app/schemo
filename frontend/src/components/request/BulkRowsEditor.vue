@@ -93,6 +93,7 @@ defineExpose({ apply })
           :aria-invalid="invalid"
           :aria-describedby="hintId"
           spellcheck="false"
+          autocorrect="off"
           autocapitalize="off"
           autocomplete="off"
           wrap="off"
@@ -162,14 +163,14 @@ defineExpose({ apply })
 }
 
 .bulk-mirror {
-  @apply absolute top-0 left-0 pointer-events-none text-text;
+  @apply absolute top-0 start-0 pointer-events-none text-text;
   min-width: 100%;
   padding-top: 0.625rem;
 }
 
 .bulk-line {
   height: 1.375rem;
-  padding-left: 0.25rem;
+  padding-inline-start: 0.25rem;
 }
 
 .bulk-line.off {
@@ -187,7 +188,7 @@ defineExpose({ apply })
 }
 
 .bulk-line-error {
-  padding-left: 3ch;
+  padding-inline-start: 3ch;
   color: var(--orange);
   font-size: var(--text-12);
   font-style: italic;
@@ -199,7 +200,7 @@ defineExpose({ apply })
 }
 
 .bulk-gutter {
-  @apply flex flex-col flex-none select-none text-right text-text-tertiary;
+  @apply flex flex-col flex-none select-none text-end text-text-tertiary;
   width: 2.375rem;
   padding: 0.625rem 0;
   font-family: var(--mono);
@@ -210,7 +211,7 @@ defineExpose({ apply })
 
 .bulk-gutter span {
   height: 1.375rem;
-  padding-right: 0.625rem;
+  padding-inline-end: 0.625rem;
 }
 
 .bulk-gutter .off {
@@ -238,7 +239,7 @@ defineExpose({ apply })
 .bulk-shortcut {
   @apply flex items-center;
   gap: 0.375rem;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 kbd {

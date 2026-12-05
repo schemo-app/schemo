@@ -15,7 +15,7 @@ defineExpose({ focus: () => input.value?.focus() })
 <template>
   <label class="navigation-popover-search">
     <Icon name="Search" :size="12" />
-    <input ref="input" v-model="query" v-bind="$attrs" :placeholder="label" :aria-label="label" spellcheck="false" />
+    <input ref="input" v-model="query" v-bind="$attrs" :placeholder="label" :aria-label="label" spellcheck="false" autocorrect="off" autocapitalize="off" />
     <slot />
   </label>
 </template>

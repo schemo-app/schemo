@@ -1,0 +1,20 @@
+.code {
+  @apply text-12 whitespace-pre select-text leading-relaxed;
+  font-family: var(--mono);
+}
+
+.tok-str {
+  @apply text-tok-str;
+}
+
+.tok-num {
+  @apply text-tok-num;
+}
+
+.tok-bool {
+  @apply text-tok-bool;
+}
+
+.tok-null {
+  @apply text-tok-null;
+}

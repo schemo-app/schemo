@@ -1,0 +1,309 @@
+.menu.pane-select-menu {
+  width: 15rem;
+  max-height: var(--reka-dropdown-menu-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.pane-select-menu .menu-item {
+  @apply gap-2 text-13;
+  height: 1.75rem;
+  padding: 0 0.5rem;
+  border-radius: 0.4375rem;
+}
+
+.pane-select-menu .menu-item.current {
+  @apply bg-bg-hover;
+}
+
+.pane-select-menu .menu-separator {
+  margin: 0.25rem 0.3125rem;
+}
+
+/* A person's role menu: each role with what it allows, then what can be done to the person. */
+.menu.role-menu {
+  width: 15rem;
+}
+
+.role-menu .menu-item.role-option {
+  @apply items-start h-auto;
+  gap: 0.5625rem;
+  padding: 0.4375rem 0.5rem;
+}
+
+.role-menu .menu-item:not(.role-option) {
+  padding-inline-start: 1.875rem;
+}
+
+.pane-select-check {
+  @apply flex flex-none;
+  width: 0.875rem;
+}
+
+.pane-select-label {
+  @apply flex-1 min-w-0 truncate;
+}
+
+.pane-select-hint {
+  @apply flex-none whitespace-nowrap text-text-tertiary;
+  font-family: var(--mono);
+  font-size: var(--text-11);
+}
+
+.menu {
+  @apply z-[1600] rounded-xl p-1.5 min-w-50;
+  background: var(--pop);
+  backdrop-filter: var(--blur-overlay);
+  box-shadow: var(--popshadow);
+  animation: panel-in 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.menu[data-state='closed'] {
+  animation: panel-out 0.1s ease-in forwards;
+}
+
+.menu.environment-menu,
+.menu.pane-select-menu,
+.menu.tree-menu,
+.menu.tree-submenu,
+.menu.tab-menu,
+.menu.copy-menu,
+.menu.ws-menu,
+.menu.hist-menu,
+.menu.proxy-menu {
+  @apply rounded-xl p-[0.3125rem];
+  border: 0;
+  background: var(--menubg);
+  backdrop-filter: blur(40px) saturate(170%);
+  -webkit-backdrop-filter: blur(40px) saturate(170%);
+  box-shadow: var(--menushadow);
+}
+
+.menu.copy-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.menu.ws-menu {
+  width: 13.5rem;
+  min-width: 0;
+}
+
+.menu.ws-menu-wide {
+  width: var(--reka-dropdown-menu-trigger-width);
+}
+
+.menu.hist-menu {
+  width: 15.625rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.menu.tree-menu {
+  width: 14.75rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.menu.tree-submenu {
+  width: 13.125rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.menu.tab-menu {
+  min-width: 14.75rem;
+  width: max-content;
+  max-width: 17rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.0625rem;
+}
+
+.params-menu {
+  @apply w-155 max-h-105 p-3.5 overflow-auto;
+  line-height: normal;
+}
+
+.menu-options {
+  max-height: min(16rem, calc(var(--reka-popper-available-height) - 0.75rem));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.menu-item {
+  @apply flex items-center gap-2 w-full text-start py-1.5 px-2.5 border-none bg-transparent text-text rounded-md cursor-pointer;
+  height: 1.75rem;
+}
+
+.menu-item:hover,
+.menu-item[data-highlighted] {
+  @apply bg-bg-hover;
+  outline: none;
+}
+
+.menu-item.danger {
+  color: var(--red-text);
+}
+
+.menu-item.danger:hover,
+.menu-item.danger[data-highlighted] {
+  @apply bg-red-soft;
+}
+
+.tree-menu .menu-head {
+  @apply flex items-center flex-none gap-[0.4375rem] overflow-hidden;
+  height: 1.625rem;
+  padding: 0 0.5rem 0.125rem;
+  font-size: var(--text-12);
+  color: var(--text-tertiary);
+}
+
+.tree-menu .menu-head-method {
+  @apply flex-none;
+  font-family: var(--mono);
+  font-size: var(--text-10);
+  font-weight: 550;
+}
+
+.tree-menu .menu-head-title {
+  @apply min-w-0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-menu .menu-item,
+.tree-submenu .menu-item,
+.tab-menu .menu-item,
+.copy-menu .menu-item {
+  @apply flex items-center flex-none gap-[0.5625rem] px-2;
+  height: 1.75rem;
+  border-radius: 0.4375rem;
+}
+
+.tree-menu .menu-mark,
+.tree-submenu .menu-mark,
+.tab-menu .menu-mark {
+  @apply flex items-center justify-center flex-none;
+  width: 1rem;
+}
+
+.tree-menu .menu-label-text,
+.tree-submenu .menu-label-text,
+.tab-menu .menu-label-text,
+.copy-menu .menu-label-text {
+  @apply flex-1 min-w-0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-menu .menu-key,
+.tree-submenu .menu-key,
+.tab-menu .menu-key {
+  @apply flex-none;
+  font-size: var(--text-12);
+  color: var(--text-tertiary);
+}
+
+.tree-menu .menu-caret,
+.tree-submenu .menu-caret,
+.tab-menu .menu-caret {
+  @apply flex-none;
+  color: var(--text-secondary);
+}
+
+.tree-menu .menu-item[data-disabled],
+.tree-submenu .menu-item[data-disabled],
+.tab-menu .menu-item[data-disabled] {
+  @apply text-text-tertiary cursor-default;
+}
+
+.tree-menu .menu-item[data-disabled]:hover,
+.tree-submenu .menu-item[data-disabled]:hover,
+.tab-menu .menu-item[data-disabled]:hover {
+  @apply bg-transparent;
+}
+
+.tree-menu .menu-separator,
+.tree-submenu .menu-separator,
+.tab-menu .menu-separator,
+.copy-menu .menu-separator {
+  @apply h-px flex-none;
+  margin: 0.25rem 0.3125rem;
+}
+
+.menu.app-menu {
+  width: 12.25rem;
+  min-width: 0;
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.0625rem;
+}
+
+.app-menu .menu-item {
+  @apply gap-2 h-7 py-0 ps-3.5 pe-2.5 text-13;
+  border-radius: 0.3125rem;
+}
+
+.app-menu .menu-item[data-state='open'] {
+  @apply bg-bg-hover;
+}
+
+.app-menu .menu-caret {
+  @apply flex-none text-text-secondary;
+}
+
+.menu.app-menu-sub {
+  width: 18.125rem;
+  min-width: 0;
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-menu-sub .menu-item {
+  @apply text-13;
+  height: 1.75rem;
+  padding: 0 0.75rem 0 0.5rem;
+  border-radius: 0.4375rem;
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+  gap: 0.3125rem;
+  align-items: center;
+}
+
+.app-menu-sub .menu-mark {
+  @apply flex items-center justify-center text-text;
+}
+
+.app-menu-sub .menu-key {
+  @apply text-12 text-text-tertiary whitespace-nowrap;
+}
+
+.app-menu .menu-separator,
+.app-menu-sub .menu-separator {
+  @apply my-1 mx-2;
+}
+
+.app-menu-item {
+  @apply flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap;
+}
+
+.app-menu .menu-item[data-disabled],
+.app-menu-sub .menu-item[data-disabled] {
+  @apply text-text-tertiary bg-transparent cursor-default;
+}
+
+.menu-separator {
+  @apply h-px my-1 bg-border;
+}

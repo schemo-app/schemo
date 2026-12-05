@@ -58,7 +58,7 @@ const describedBy = computed(() => (sub ? {} : { 'aria-describedby': undefined }
               <DialogTitle class="sheet-title">{{ title }}</DialogTitle>
               <DialogDescription v-if="sub" class="sheet-sub">{{ sub }}</DialogDescription>
             </div>
-            <button class="sheet-close" :title="t('common.close')" @click="emit('close')">
+            <button type="button" class="sheet-close" :title="t('common.close')" @click="emit('close')">
               <Icon name="X" :size="14" />
             </button>
           </div>
@@ -71,11 +71,12 @@ const describedBy = computed(() => (sub ? {} : { 'aria-describedby': undefined }
           </div>
 
           <div v-if="cancel || action" class="sheet-foot">
-            <button v-if="cancel" class="sheet-cancel" @click="emit('cancel')">
+            <button v-if="cancel" type="button" class="sheet-cancel" @click="emit('cancel')">
               {{ cancel }}
             </button>
             <button
               v-if="action"
+              type="button"
               class="sheet-action"
               :class="{ danger: actionTone === 'danger' }"
               :disabled="actionDisabled"

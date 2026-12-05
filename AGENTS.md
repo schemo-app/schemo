@@ -40,3 +40,27 @@ task list               # shows the rest.
 
 The design handoff in `../handoff` is the source of truth for layout and dimensions. Reuse the
 palette and `ui/` primitives before adding tokens or icons.
+
+## Modern web
+
+The [Chrome Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance) skill is
+installed in [.agents/skills/modern-web-guidance](.agents/skills/modern-web-guidance/SKILL.md)
+(`skills-lock.json` pins it; `npx modern-web-guidance@latest update` refreshes it). Before writing
+HTML, CSS or browser-side TypeScript, search and retrieve the guides for the pattern at hand and
+follow them, adapted to Vue and reka-ui. `task web:scan` lists legacy patterns it can detect.
+
+**Browser support:** the window runs in the system webview: WKWebView on macOS 12 and later,
+WebView2 on Windows, WebKitGTK 4.1 on Linux. Tailwind 4 already needs Safari 16.4, so this
+project's Baseline target is **Baseline 2023**. A newer feature goes in only as a progressive
+enhancement that leaves the design unchanged where it is missing (`@supports`, feature detection),
+with no polyfills.
+
+- Semantics first: buttons for actions, landmarks for the window's regions, headings for page
+  titles, tab and list roles where reka-ui does not give them. Every icon-only control has a name.
+- Enter that submits or commits checks `isComposing` (`lib/keys.ts`), so IME input is never cut off.
+- Inputs that hold identifiers (URLs, keys, names of variables) turn off spellcheck, autocorrect and
+  autocapitalize.
+- CSS lives in `src/styles/` by area, imported in order by `style.css`; components keep their own
+  rules scoped. Prefer logical properties, tokens over literals, `:focus-visible` rings, and honour
+  `prefers-reduced-motion` and `forced-colors`.
+- Untrusted HTML (Markdown, responses) goes through DOMPurify before `v-html`.

@@ -123,7 +123,7 @@ const emit = defineEmits<{ (e: 'close'): void }>()
    rest of the usual margin. */
 .body.wide {
   overflow-y: scroll;
-  padding-right: 0.625rem;
+  padding-inline-end: 0.625rem;
   padding-bottom: 0.5rem;
 }
 

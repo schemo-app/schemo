@@ -19,6 +19,7 @@ import { History } from '../../bindings/schemo/internal/request'
 import { useCopyFeedback } from './useCopyFeedback'
 import type { BodyView, ResponseTab } from '../lib/responseView'
 import { protocolOf } from '../lib/protocol'
+import { isComposing } from '../lib/keys'
 
 // The record, read: how its body is understood, which readings that leaves, where a person can go
 // from it. `canNavigate` is false in a collection card — one response, no history, no command line.
@@ -338,7 +339,7 @@ export function useResponseSearch(opts: {
   function onKey(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       close()
-    } else if (e.key === 'Enter' && opts.kind() === 'text') {
+    } else if (e.key === 'Enter' && !isComposing(e) && opts.kind() === 'text') {
       e.preventDefault()
       if (e.shiftKey) opts.textViewer()?.prev()
       else opts.textViewer()?.next()

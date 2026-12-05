@@ -9,7 +9,7 @@ defineEmits<{ (e: 'close'): void }>()
 
 <template>
   <div class="manager-head">
-    <slot><span class="title">{{ title }}</span></slot>
+    <slot><h2 class="title">{{ title }}</h2></slot>
     <span class="spacer"></span>
     <slot name="actions" />
     <IconButton size="bar" :hint="t('common.close') + ' · Esc'" :aria-label="t('common.close')" @click="$emit('close')">

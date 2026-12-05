@@ -48,7 +48,7 @@ const address = computed(() => props.url.replace(/^https?:\/\//, ''))
   @apply flex items-center justify-center flex-none border-0 bg-transparent text-text-secondary cursor-pointer;
   width: 1.75rem;
   height: 1.75rem;
-  margin-right: -0.375rem;
+  margin-inline-end: -0.375rem;
   padding: 0;
   border-radius: 0.4375rem;
 }

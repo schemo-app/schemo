@@ -20,6 +20,7 @@ import { useSheetNotice } from '../../composables/useSheetNotice'
 import { usePlan } from '../../composables/usePlan'
 import { useAccount } from '../../composables/useAccount'
 import { describeFailure, t } from '../../i18n'
+import { isComposing } from '../../lib/keys'
 
 // A team workspace is created in the account at once so its invitations can go out with it, which
 // needs a sign-in and a plan that carries the feature.
@@ -152,8 +153,10 @@ function cancel() {
             class="input"
             maxlength="40"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             :placeholder="t('workspaces.namePlaceholder')"
-            @keydown.enter="create"
+            @keydown.enter="!isComposing($event) && create()"
           />
         </label>
 

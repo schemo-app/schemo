@@ -88,7 +88,7 @@ const pageLabel = computed(() => {
 }
 
 .jsonapi-tag {
-  @apply flex-none ml-2 text-13 text-text-tertiary;
+  @apply flex-none ms-2 text-13 text-text-tertiary;
 }
 
 .jsonapi-ver {

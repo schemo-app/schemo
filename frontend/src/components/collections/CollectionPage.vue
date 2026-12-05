@@ -317,7 +317,7 @@ function addRequest() {
 
 .col-count {
   @apply flex-none whitespace-nowrap text-text-tertiary;
-  margin-left: 0.3125rem;
+  margin-inline-start: 0.3125rem;
   font-size: var(--text-13);
 }
 
@@ -385,7 +385,7 @@ function addRequest() {
 
 .col-doc-toolbar {
   @apply flex flex-none items-center;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .col-strip :deep(.reading-tab) {

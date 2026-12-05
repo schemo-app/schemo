@@ -23,9 +23,9 @@ function start(): void {
     <div class="welcome-inner">
       <div class="welcome-head">
         <div class="welcome-lead">
-          <img :src="logoUrl" class="welcome-mark" alt="" />
-          <span class="welcome-title">{{ t('welcome.title') }}</span>
-          <span class="welcome-note">{{ t('welcome.subtitle') }}</span>
+          <img :src="logoUrl" class="welcome-mark" alt="" width="44" height="44" />
+          <h1 class="welcome-title">{{ t('welcome.title') }}</h1>
+          <p class="welcome-note">{{ t('welcome.subtitle') }}</p>
         </div>
         <button type="button" class="welcome-start" @click="start()">
           {{ t('welcome.start') }}

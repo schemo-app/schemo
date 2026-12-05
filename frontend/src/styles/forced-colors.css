@@ -1,0 +1,26 @@
+/* Windows High Contrast and other forced palettes drop box-shadows and author backgrounds, which is
+   how the design draws its surfaces' edges, its selection and some focus rings. These outlines take
+   their place with system colors; they take no room, so nothing moves. */
+@media (forced-colors: active) {
+  .menu,
+  .popover,
+  .dialog,
+  .tooltip,
+  .title-tip {
+    outline: 1px solid CanvasText;
+  }
+
+  :is([role="tab"], [role="treeitem"], [role="option"], [role="menuitem"])[aria-selected="true"],
+  [role="tab"][data-state="active"],
+  .menu-item[data-highlighted] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  /* Fields draw their focus with a border tint or a shadow and turn the outline off in their own
+     scoped rules; a forced palette flattens both, so here the ring has to win. */
+  :is(button, a, select, summary, input, textarea, [contenteditable], [tabindex]):focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 1px;
+  }
+}

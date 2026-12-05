@@ -59,6 +59,7 @@ watch(customTitlebar, (custom) => custom && refreshMaximised(), { immediate: tru
     <div v-if="sidebarHidden" class="header-side" :class="{ 'header-side-custom': customTitlebar }">
       <AppMenu v-if="customTitlebar" />
       <button
+        type="button"
         class="header-btn"
         :title="sidebarHint ? `${t('sidebar.show')} · ${sidebarHint}` : t('sidebar.show')"
         @click="toggleSidebar()"
@@ -72,6 +73,7 @@ watch(customTitlebar, (custom) => custom && refreshMaximised(), { immediate: tru
     <div class="header-actions">
       <EnvironmentButton />
       <button
+        type="button"
         class="header-btn header-search"
         :title="paletteHint ? `${t('shortcuts.cmd.palette')} · ${paletteHint}` : t('shortcuts.cmd.palette')"
         @click="search.openPalette()"
@@ -82,10 +84,10 @@ watch(customTitlebar, (custom) => custom && refreshMaximised(), { immediate: tru
     </div>
 
     <div v-if="customTitlebar" class="header-caps">
-      <button class="cap-btn" :title="t('titlebar.minimise')" @click="Window.Minimise()">
+      <button type="button" class="cap-btn" :title="t('titlebar.minimise')" @click="Window.Minimise()">
         <span class="cap-icon cap-icon-minus"></span>
       </button>
-      <button class="cap-btn" :title="t('titlebar.maximise')" @click="Window.ToggleMaximise()">
+      <button type="button" class="cap-btn" :title="t('titlebar.maximise')" @click="Window.ToggleMaximise()">
         <span v-if="!isMaximised" class="cap-icon cap-icon-square"></span>
         <span v-else class="cap-icon cap-icon-restore">
           <span class="cap-icon-restore-back"></span>
@@ -115,11 +117,11 @@ watch(customTitlebar, (custom) => custom && refreshMaximised(), { immediate: tru
 }
 
 .app-header-custom .header-actions {
-  padding-right: 0.5rem;
+  padding-inline-end: 0.5rem;
 }
 
 .app-header-custom .header-caps {
-  margin-right: 0;
+  margin-inline-end: 0;
 }
 
 .header-side {
@@ -128,7 +130,7 @@ watch(customTitlebar, (custom) => custom && refreshMaximised(), { immediate: tru
 }
 
 .header-side .header-btn {
-  margin-left: 0.625rem;
+  margin-inline-start: 0.625rem;
 }
 
 .header-side:not(.header-side-custom) .header-btn {
@@ -142,7 +144,7 @@ watch(customTitlebar, (custom) => custom && refreshMaximised(), { immediate: tru
 
 .header-side.header-side-custom .header-btn {
   width: 2rem;
-  margin-left: 0;
+  margin-inline-start: 0;
   border-radius: 0.3125rem;
 }
 
@@ -167,8 +169,8 @@ watch(customTitlebar, (custom) => custom && refreshMaximised(), { immediate: tru
 .header-actions {
   @apply flex items-center flex-none;
   gap: 0.3125rem;
-  margin-left: auto;
-  padding-left: 0.75rem;
+  margin-inline-start: auto;
+  padding-inline-start: 0.75rem;
   --wails-draggable: no-drag;
 }
 
@@ -190,6 +192,6 @@ watch(customTitlebar, (custom) => custom && refreshMaximised(), { immediate: tru
 
 .header-caps {
   @apply flex items-stretch flex-none;
-  margin-right: -0.75rem;
+  margin-inline-end: -0.75rem;
 }
 </style>

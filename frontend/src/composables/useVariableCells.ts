@@ -5,6 +5,7 @@ import { useSheetNotice } from './useSheetNotice'
 import { t } from '../i18n'
 import { failureMessage } from '../lib/calls'
 import { isVariableName } from '../lib/vars'
+import { isComposing } from '../lib/keys'
 
 type Field = 'name' | 'value'
 export type VariableEntry = { scope: string | null; variable: Variable }
@@ -119,6 +120,7 @@ export function useVariableCells(options: {
                 cancel()
                 break
             case 'Enter':
+                if (isComposing(event)) return
                 event.preventDefault()
                 if (commit() && field === 'name') void start(variable, 'value', scope)
                 break

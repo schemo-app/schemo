@@ -202,7 +202,7 @@ onMounted(() => {
 }
 
 .state {
-  @apply text-left bg-transparent border-0 p-0 text-12 overflow-hidden text-ellipsis
+  @apply text-start bg-transparent border-0 p-0 text-12 overflow-hidden text-ellipsis
          whitespace-nowrap text-text-tertiary;
   font: inherit;
   font-size: var(--text-12);

@@ -20,7 +20,7 @@ const { copied, copy } = useCopyFeedback()
 @reference "../../style.css";
 
 .copy-row {
-  @apply flex w-full items-baseline gap-2 text-left cursor-pointer border-0 bg-transparent;
+  @apply flex w-full items-baseline gap-2 text-start cursor-pointer border-0 bg-transparent;
   padding: 0.125rem 0.3125rem;
   margin: 0 -0.3125rem;
   width: calc(100% + 0.75rem);

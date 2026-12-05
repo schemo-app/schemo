@@ -186,7 +186,7 @@ function selectAddress(event: FocusEvent) {
   padding: 0;
   font-size: var(--text-13);
   font-weight: 400;
-  text-align: left;
+  text-align: start;
   line-height: normal;
   border: 0;
   border-radius: 0.875rem;

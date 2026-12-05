@@ -47,34 +47,36 @@ async function onSkip() {
     </header>
     <div v-else class="update-bar-mac"></div>
 
-    <div class="update-body">
+    <main class="update-body">
       <div class="update-head">
         <img class="update-icon" :src="logoUrl" :alt="appName" draggable="false" />
         <div class="update-heading">
-          <div class="update-title">
+          <h1 class="update-title">
             {{ available ? t('update.available', { version: formatVersion(latest) }) : t('update.none') }}
-          </div>
-          <div class="update-subtitle">
+          </h1>
+          <p class="update-subtitle">
             {{ phase === 'downloaded'
               ? t('update.readyToInstall')
               : t('update.current', { app: appName || 'Schemo', version: versionLabel || '…' }) }}
-          </div>
+          </p>
         </div>
       </div>
 
       <div class="update-whats-new">
-        <div class="update-label">{{ t('update.whatsNew') }}</div>
+        <h2 class="update-label">{{ t('update.whatsNew') }}</h2>
         <div class="update-notes">
-          <div v-for="(note, index) in notes" :key="index" class="update-note">
-            <span class="update-note-dot"></span>
-            <span>{{ note }}</span>
-          </div>
-          <p v-if="!notes.length" class="update-empty">{{ t('update.noNotes') }}</p>
+          <ul v-if="notes.length">
+            <li v-for="(note, index) in notes" :key="index" class="update-note">
+              <span class="update-note-dot" aria-hidden="true"></span>
+              <span>{{ note }}</span>
+            </li>
+          </ul>
+          <p v-else class="update-empty">{{ t('update.noNotes') }}</p>
         </div>
       </div>
 
       <div class="update-actions">
-        <button v-if="available && !development" class="update-skip" :disabled="busy || phase === 'downloading'" @click="onSkip">
+        <button v-if="available && !development" type="button" class="update-skip" :disabled="busy || phase === 'downloading'" @click="onSkip">
           {{ t('update.skip') }}
         </button>
         <span v-else></span>
@@ -97,7 +99,7 @@ async function onSkip() {
       <p v-if="development" class="update-source-note">{{ t('update.devBuild') }}</p>
 
       <p v-if="error" class="update-error">{{ error }}</p>
-    </div>
+    </main>
   </div>
 </template>
 
@@ -127,7 +129,7 @@ async function onSkip() {
 }
 
 .update-bar .cap-btn {
-  @apply absolute right-0;
+  @apply absolute end-0;
 }
 
 .update-body {

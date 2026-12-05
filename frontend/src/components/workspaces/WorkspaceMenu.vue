@@ -63,7 +63,7 @@ async function choose(id: string) {
 @reference "../../style.css";
 
 .ws-row {
-  @apply flex items-center w-full border-none bg-transparent text-text text-left cursor-pointer;
+  @apply flex items-center w-full border-none bg-transparent text-text text-start cursor-pointer;
   gap: 0.5625rem;
   height: 1.75rem;
   padding: 0 0.5rem;

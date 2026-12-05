@@ -6,6 +6,7 @@ import RoleMenu from './RoleMenu.vue'
 import { parseEmails } from '../../lib/people'
 import { useToast } from '../../composables/useToast'
 import { t } from '../../i18n'
+import { isCommitEnter } from '../../lib/keys'
 
 // The last row of a team list, kept in view while the list scrolls, where people are invited by
 // address. Enter, a comma or a pasted list takes every address in it at once; what does not read as
@@ -38,7 +39,7 @@ function take(text: string) {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if ((event.key === 'Enter' || event.key === ',') && draft.value.trim()) {
+  if ((isCommitEnter(event) || event.key === ',') && draft.value.trim()) {
     event.preventDefault()
     take(draft.value)
   }
@@ -60,6 +61,8 @@ function onPaste(event: ClipboardEvent) {
       v-model="draft"
       class="invite-input"
       spellcheck="false"
+      autocorrect="off"
+      autocapitalize="off"
       :disabled
       :placeholder="t('workspaces.invitePlaceholder')"
       :aria-label="t('workspaces.invitePlaceholder')"

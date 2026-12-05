@@ -13,6 +13,7 @@ import { System } from '../../../bindings/schemo/internal/app'
 import { useSetting, useSettings, type SettingsPatch } from '../../composables/useSettings'
 import { useSheetNotice } from '../../composables/useSheetNotice'
 import { formatBytes, t } from '../../i18n'
+import { isComposing } from '../../lib/keys'
 
 // How the app sends what a person asks and what it keeps of it. Every field is committed as it is
 // left — there is no Save here to forget.
@@ -122,7 +123,9 @@ onMounted(() => {
             v-model="timeout"
             class="digits"
             spellcheck="false"
-            @keydown.enter="commitTimeout"
+            autocorrect="off"
+            autocapitalize="off"
+            @keydown.enter="!isComposing($event) && commitTimeout()"
             @blur="commitTimeout"
           />
           <span class="unit">{{ t('settings.seconds') }}</span>
@@ -138,7 +141,9 @@ onMounted(() => {
             v-model="hops"
             class="digits"
             spellcheck="false"
-            @keydown.enter="commitHops"
+            autocorrect="off"
+            autocapitalize="off"
+            @keydown.enter="!isComposing($event) && commitHops()"
             @blur="commitHops"
           />
           <span class="unit">{{ t('settings.hops') }}</span>
@@ -176,7 +181,9 @@ onMounted(() => {
           mono
           :model-value="agent"
           spellcheck="false"
-          @keydown.enter="commitAgent"
+          autocorrect="off"
+          autocapitalize="off"
+          @keydown.enter="!isComposing($event) && commitAgent($event)"
           @blur="commitAgent"
         />
       </SettingsRow>
@@ -243,7 +250,7 @@ onMounted(() => {
 
 .unit {
   @apply text-13 text-text-tertiary;
-  padding-right: 0.625rem;
+  padding-inline-end: 0.625rem;
 }
 
 .agent {

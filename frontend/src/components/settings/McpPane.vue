@@ -16,6 +16,7 @@ import { prettyJson } from '../../lib/json'
 import { MCP } from '../../lib/layout'
 import { formatAgo, t } from '../../i18n'
 import { metaLine } from '../../lib/format'
+import { isComposing } from '../../lib/keys'
 
 const settingsApi = useSettings()
 const { settings, rotateMCPToken } = settingsApi
@@ -181,7 +182,9 @@ async function copyConfig(): Promise<void> {
             class="port"
             inputmode="numeric"
             spellcheck="false"
-            @keydown.enter="($event.target as HTMLInputElement).blur()"
+            autocorrect="off"
+            autocapitalize="off"
+            @keydown.enter="!isComposing($event) && ($event.target as HTMLInputElement).blur()"
             @blur="commitPort"
           />
         </SettingsRow>

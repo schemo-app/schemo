@@ -16,6 +16,7 @@ import { requestCount } from '../../lib/collectionTree'
 import { formatBytes, t } from '../../i18n'
 import type { Collection } from '../../../bindings/schemo/internal/domain'
 import type { Preview } from '../../../bindings/schemo/internal/convert'
+import { isComposing } from '../../lib/keys'
 
 type Source = TransferFormat | 'ws'
 type Via = 'file' | 'url' | 'paste'
@@ -379,9 +380,11 @@ async function commit() {
           ref="field"
           class="url"
           spellcheck="false"
+          autocorrect="off"
+          autocapitalize="off"
           :placeholder="urlPlaceholder"
           @input="preview = null"
-          @keydown.enter="readUrl"
+          @keydown.enter="!isComposing($event) && readUrl()"
         />
         <div v-if="readingUrl" class="file linked" :title="t('transfer.loadingFile')">
           <span class="sk sk-icon"></span>
@@ -405,6 +408,8 @@ async function commit() {
         ref="field"
         class="paste"
         spellcheck="false"
+        autocorrect="off"
+        autocapitalize="off"
         placeholder="curl https://api.example.com/v1/products"
         @input="pause.start()"
       ></textarea>
@@ -435,7 +440,7 @@ async function commit() {
   @apply flex items-center justify-center flex-none border-0 cursor-pointer;
   width: 1.75rem;
   height: 1.75rem;
-  margin-left: -0.5rem;
+  margin-inline-start: -0.5rem;
   border-radius: 0.4375rem;
   background: transparent;
   color: var(--text-secondary);
@@ -515,7 +520,7 @@ async function commit() {
 }
 
 .file.linked {
-  padding-right: 0.75rem;
+  padding-inline-end: 0.75rem;
 }
 
 .sk-icon {

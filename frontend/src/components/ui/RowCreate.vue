@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, reactive, ref } from 'vue'
+import { isComposing } from '../../lib/keys'
 
 const { create, namePlaceholder, valuePlaceholder, validateName, lead = true } = defineProps<{
   create: (name: string, value: string) => Promise<boolean>
@@ -74,9 +75,11 @@ function next(event: KeyboardEvent) {
         :disabled="saving"
         :aria-label="field === 'name' ? namePlaceholder : valuePlaceholder"
         spellcheck="false"
+        autocorrect="off"
+        autocapitalize="off"
         @input="draft[field] = ($event.target as HTMLInputElement).value"
         @blur="active === field && submit()"
-        @keydown.enter="next"
+        @keydown.enter="!isComposing($event) && next($event)"
         @keydown.tab="next"
         @keydown.esc.stop.prevent="cancel"
       />
@@ -124,7 +127,7 @@ button {
   background: transparent;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: text;
 }
 

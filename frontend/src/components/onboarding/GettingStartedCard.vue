@@ -13,23 +13,32 @@ const { count, percent, dismiss } = useGettingStarted()
 
 <template>
   <div class="gs-card">
-    <div class="gs-head" @click="emit('toggle')">
-      <span class="gs-title">{{ t('gettingStarted.title') }}</span>
-      <span class="gs-count">
-        {{ t('gettingStarted.of', { n: count, total: WELCOME_STEPS.length }) }}
-      </span>
-      <Icon
-        name="ChevronDown"
-        :size="10"
-        :stroke-width="2.8"
-        class="gs-chev"
-        :class="{ up: !open }"
-      />
+    <div class="gs-head">
+      <button type="button" class="gs-toggle" :aria-expanded="open" @click="emit('toggle')">
+        <span class="gs-title">{{ t('gettingStarted.title') }}</span>
+        <span class="gs-count">
+          {{ t('gettingStarted.of', { n: count, total: WELCOME_STEPS.length }) }}
+        </span>
+        <Icon
+          name="ChevronDown"
+          :size="10"
+          :stroke-width="2.8"
+          class="gs-chev"
+          :class="{ up: !open }"
+        />
+      </button>
       <IconButton :hint="t('gettingStarted.hide')" @click.stop="dismiss()">
         <Icon name="X" :size="9" :stroke-width="1.5" />
       </IconButton>
     </div>
-    <div class="gs-bar">
+    <div
+      class="gs-bar"
+      role="progressbar"
+      :aria-label="t('gettingStarted.title')"
+      aria-valuemin="0"
+      :aria-valuemax="WELCOME_STEPS.length"
+      :aria-valuenow="count"
+    >
       <div class="gs-fill" :style="{ width: `${percent}%` }"></div>
     </div>
   </div>
@@ -48,8 +57,16 @@ const { count, percent, dismiss } = useGettingStarted()
 .gs-head {
   @apply flex items-center flex-none;
   height: 2.25rem;
-  padding: 0 0.25rem 0 0.75rem;
+  padding-inline-end: 0.25rem;
   gap: 0.3125rem;
+}
+
+/* The toggle takes the whole row but the dismiss button, so the row reads and clicks as before. */
+.gs-toggle {
+  @apply flex flex-1 items-center min-w-0 h-full;
+  gap: 0.3125rem;
+  padding-inline-start: 0.75rem;
+  text-align: start;
 }
 
 .gs-title {
