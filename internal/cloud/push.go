@@ -179,65 +179,82 @@ func (s *Sync) uploadRecords(
 	workspace domain.SyncWorkspace,
 	records []domain.PendingChange,
 ) error {
-	keeping := make([]domain.PendingChange, 0, len(records))
-	gone := make([]domain.PendingChange, 0, len(records))
-	for _, record := range records {
-		if record.Entity.Deleted {
-			gone = append(gone, record)
-			continue
-		}
-		keeping = append(keeping, record)
+	gone, keeping := partition(records, func(record domain.PendingChange) bool { return record.Entity.Deleted })
+	if err := s.sendRecords(ctx, caller, workspace, keeping); err != nil {
+		return err
 	}
+	return s.retractRecords(ctx, caller, workspace, gone)
+}
 
-	if len(keeping) > 0 {
-		entries := make([]domain.PendingChange, 0, len(keeping))
-		runs := make([]domain.PendingChange, 0, len(keeping))
-		for _, record := range keeping {
-			if record.Entity.Kind == domain.EntityRun {
-				runs = append(runs, record)
-				continue
-			}
-			entries = append(entries, record)
-		}
-
-		answers, runAnswers, err := s.server.Sent(ctx, caller, workspace.RemoteID,
-			pushedOf(entries), pushedOf(runs))
-		switch {
-		case err == nil:
-			if err := s.applyRecordVerdicts(ctx, entries, answers); err != nil {
-				return err
-			}
-			if err := s.applyRecordVerdicts(ctx, runs, runAnswers); err != nil {
-				return err
-			}
-		case domain.RefusedForSize(err) && len(keeping) == 1:
-			// A single document over the batch limit will never fit, so it is parked instead of
-			// blocking the rest of the history every round.
-			if err := s.store.Parked(ctx, keeping[0], domain.ReasonTooLarge); err != nil {
-				return err
-			}
-		default:
+// sendRecords uploads records and runs in one call, each kind answered on its own.
+func (s *Sync) sendRecords(
+	ctx context.Context,
+	caller domain.Caller,
+	workspace domain.SyncWorkspace,
+	keeping []domain.PendingChange,
+) error {
+	if len(keeping) == 0 {
+		return nil
+	}
+	runs, entries := partition(keeping, func(record domain.PendingChange) bool {
+		return record.Entity.Kind == domain.EntityRun
+	})
+	answers, runAnswers, err := s.server.Sent(ctx, caller, workspace.RemoteID,
+		pushedOf(entries), pushedOf(runs))
+	switch {
+	case err == nil:
+		if err := s.applyRecordVerdicts(ctx, entries, answers); err != nil {
 			return err
 		}
+		return s.applyRecordVerdicts(ctx, runs, runAnswers)
+	case domain.RefusedForSize(err) && len(keeping) == 1:
+		// A single document over the batch limit will never fit, so it is parked instead of
+		// blocking the rest of the history every round.
+		return s.store.Parked(ctx, keeping[0], domain.ReasonTooLarge)
+	default:
+		return err
 	}
+}
 
-	if len(gone) > 0 {
-		ids := make([]string, 0, len(gone))
-		for _, record := range gone {
-			ids = append(ids, record.Entity.ID)
-		}
-		if _, err := s.server.Retract(ctx, caller, workspace.RemoteID, ids); err != nil {
+// retractRecords deletes records on the server. A retraction the server took is the answer for
+// every id it was given: the call either refused the batch or took it, and it has nothing more to
+// say about one record than another.
+func (s *Sync) retractRecords(
+	ctx context.Context,
+	caller domain.Caller,
+	workspace domain.SyncWorkspace,
+	gone []domain.PendingChange,
+) error {
+	if len(gone) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(gone))
+	for _, record := range gone {
+		ids = append(ids, record.Entity.ID)
+	}
+	if _, err := s.server.Retract(ctx, caller, workspace.RemoteID, ids); err != nil {
+		return err
+	}
+	for _, record := range gone {
+		if err := s.store.Accepted(ctx, record, 0); err != nil {
 			return err
-		}
-		// A retraction the server took is the answer for every id it was given: the call either
-		// refused the batch or took it, and it has nothing more to say about one record than another.
-		for _, record := range gone {
-			if err := s.store.Accepted(ctx, record, 0); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
+}
+
+// partition splits items into the ones that match and the rest, each in its original order.
+func partition[T any](items []T, match func(T) bool) (matched, rest []T) {
+	matched = make([]T, 0, len(items))
+	rest = make([]T, 0, len(items))
+	for _, item := range items {
+		if match(item) {
+			matched = append(matched, item)
+		} else {
+			rest = append(rest, item)
+		}
+	}
+	return matched, rest
 }
 
 // pushedOf is a batch as the server takes it: the operation id that makes a retry idempotent, and
