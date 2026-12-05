@@ -120,10 +120,10 @@ type Field struct {
 	Hint        string     `json:"hint,omitempty"`
 	Options     []Option   `json:"options,omitempty"`
 	Default     string     `json:"default,omitempty"`
-	Secret      bool       `json:"secret,omitempty"`
-	Full        bool       `json:"full,omitempty"`
-	Mono        bool       `json:"mono,omitempty"`
-	Height      int        `json:"height,omitempty"`
+	Secret      bool       `json:"secret,omitzero"`
+	Full        bool       `json:"full,omitzero"`
+	Mono        bool       `json:"mono,omitzero"`
+	Height      int        `json:"height,omitzero"`
 	When        *Condition `json:"when,omitempty"`
 }
 
@@ -141,8 +141,8 @@ type Scheme struct {
 	Note        string   `json:"note,omitempty"`
 	Fields      []Field  `json:"fields"`
 	Primary     bool     `json:"primary"`
-	NeedsParent bool     `json:"needsParent,omitempty"`
-	Fetches     bool     `json:"fetches,omitempty"`
+	NeedsParent bool     `json:"needsParent,omitzero"`
+	Fetches     bool     `json:"fetches,omitzero"`
 }
 
 // grants is the condition "only for these grants": OAuth 2 asks different questions of each of its
@@ -350,7 +350,7 @@ type AuthOutput struct {
 
 type AuthToken struct {
 	Held      bool  `json:"held"`
-	ExpiresAt int64 `json:"expiresAt,omitempty"`
+	ExpiresAt int64 `json:"expiresAt,omitzero"`
 }
 
 type SignInPage struct {

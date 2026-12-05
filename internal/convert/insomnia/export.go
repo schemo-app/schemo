@@ -67,7 +67,7 @@ type writtenRequest struct {
 type writtenField struct {
 	Name        string `json:"name"`
 	Value       string `json:"value"`
-	Disabled    bool   `json:"disabled,omitempty"`
+	Disabled    bool   `json:"disabled,omitzero"`
 	Type        string `json:"type,omitempty"`
 	FileName    string `json:"fileName,omitempty"`
 	Description string `json:"description,omitempty"`

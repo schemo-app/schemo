@@ -17,8 +17,8 @@ type ResponseCookie struct {
 	Domain    string `json:"domain,omitempty"`
 	Path      string `json:"path,omitempty"`
 	ExpiresAt *int64 `json:"expiresAt,omitempty"`
-	Secure    bool   `json:"secure,omitempty"`
-	HTTPOnly  bool   `json:"httpOnly,omitempty"`
+	Secure    bool   `json:"secure,omitzero"`
+	HTTPOnly  bool   `json:"httpOnly,omitzero"`
 	SameSite  string `json:"sameSite,omitempty"`
 }
 
@@ -39,9 +39,9 @@ type JarCookie struct {
 	SameSite  string       `json:"sameSite,omitempty"`
 	Origin    CookieOrigin `json:"origin"`
 	WrittenAt int64        `json:"writtenAt"`
-	Secure    bool         `json:"secure,omitempty"`
-	HTTPOnly  bool         `json:"httpOnly,omitempty"`
-	HostOnly  bool         `json:"hostOnly,omitempty"`
+	Secure    bool         `json:"secure,omitzero"`
+	HTTPOnly  bool         `json:"httpOnly,omitzero"`
+	HostOnly  bool         `json:"hostOnly,omitzero"`
 }
 
 type CookieState string
@@ -62,11 +62,11 @@ type CookieWrite struct {
 	Path             string      `json:"path,omitempty"`
 	SameSite         string      `json:"sameSite,omitempty"`
 	State            CookieState `json:"state"`
-	Secure           bool        `json:"secure,omitempty"`
-	HTTPOnly         bool        `json:"httpOnly,omitempty"`
-	HostOnly         bool        `json:"hostOnly,omitempty"`
-	Withheld         bool        `json:"withheld,omitempty"`
-	PreviousWithheld bool        `json:"previousWithheld,omitempty"`
+	Secure           bool        `json:"secure,omitzero"`
+	HTTPOnly         bool        `json:"httpOnly,omitzero"`
+	HostOnly         bool        `json:"hostOnly,omitzero"`
+	Withheld         bool        `json:"withheld,omitzero"`
+	PreviousWithheld bool        `json:"previousWithheld,omitzero"`
 }
 
 type JarDomain struct {

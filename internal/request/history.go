@@ -102,10 +102,10 @@ type IngestInput struct {
 	DurationMs      int64               `json:"durationMs"`
 	// Everything below only exists for a record that came from a browser tab. `omitempty` is what
 	// says so on the wire, so a caller with no tab names none of them instead of spelling out zeros.
-	StartedAt  int64  `json:"startedAt,omitempty"`
-	WaitMs     int64  `json:"waitMs,omitempty"`
-	DownloadMs int64  `json:"downloadMs,omitempty"`
-	TabID      int    `json:"tabId,omitempty"`
+	StartedAt  int64  `json:"startedAt,omitzero"`
+	WaitMs     int64  `json:"waitMs,omitzero"`
+	DownloadMs int64  `json:"downloadMs,omitzero"`
+	TabID      int    `json:"tabId,omitzero"`
 	TabTitle   string `json:"tabTitle,omitempty"`
 	TabURL     string `json:"tabURL,omitempty"`
 	FavIconURL string `json:"favIconUrl,omitempty"`

@@ -103,7 +103,7 @@ type FormRow struct {
 	Name    string `json:"name"`
 	Value   string `json:"value"`
 	Src     string `json:"src,omitempty"`
-	File    bool   `json:"file,omitempty"`
+	File    bool   `json:"file,omitzero"`
 	Enabled bool   `json:"enabled"`
 }
 
@@ -396,8 +396,8 @@ type Capture struct {
 	Source CaptureSource `json:"source"`
 	Path   string        `json:"path,omitempty"`
 	Scope  VarScope      `json:"scope"`
-	Secret bool          `json:"secret,omitempty"`
-	Off    bool          `json:"off,omitempty"`
+	Secret bool          `json:"secret,omitzero"`
+	Off    bool          `json:"off,omitzero"`
 }
 
 // VariableNamePattern is the grammar of a variable name, for a pattern that finds names in text.

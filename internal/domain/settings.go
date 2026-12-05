@@ -769,7 +769,7 @@ type Release struct {
 // UpdateState is the last check and the user's answer to it, stored whole so it never gets out of step.
 type UpdateState struct {
 	// LastCheckAt is when a check last succeeded, in ms since the epoch; zero if none ever has.
-	LastCheckAt int64         `json:"lastCheckAt,omitempty"`
+	LastCheckAt int64         `json:"lastCheckAt,omitzero"`
 	Channel     UpdateChannel `json:"channel,omitempty"`
 	// Latest is the newest release the source reported, whether or not it was offered.
 	Latest string   `json:"latest,omitempty"`

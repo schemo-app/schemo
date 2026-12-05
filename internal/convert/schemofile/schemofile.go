@@ -62,7 +62,7 @@ type formRow struct {
 	Name    string `json:"name"`
 	Value   string `json:"value,omitempty"`
 	Src     string `json:"src,omitempty"`
-	File    bool   `json:"file,omitempty"`
+	File    bool   `json:"file,omitzero"`
 	Enabled bool   `json:"enabled"`
 }
 
@@ -73,7 +73,7 @@ type variable struct {
 	Kind     domain.VariableKind `json:"kind,omitempty"`
 	Position int                 `json:"position"`
 	Enabled  bool                `json:"enabled"`
-	Secret   bool                `json:"secret,omitempty"`
+	Secret   bool                `json:"secret,omitzero"`
 }
 
 // environment is an environment as far as the file's collections go: values for all of them and

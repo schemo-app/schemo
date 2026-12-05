@@ -80,7 +80,7 @@ const (
 type Plan struct {
 	Tier      string         `json:"tier"`
 	Seats     int            `json:"seats"`
-	PlanUntil int64          `json:"planUntil,omitempty"`
+	PlanUntil int64          `json:"planUntil,omitzero"`
 	Features  []Feature      `json:"features,omitempty"`
 	Quotas    map[string]int `json:"quotas,omitempty"`
 	// Meters are the limits with something standing against them — what the window draws as bars.
@@ -114,21 +114,21 @@ type Publication struct {
 
 	Visibility string `json:"visibility,omitempty"`
 	Status     string `json:"status,omitempty"`
-	Revision   int    `json:"revision,omitempty"`
+	Revision   int    `json:"revision,omitzero"`
 
 	// ContentHash is the digest of what was published, so that a device can say whether the page is
 	// behind what it holds without publishing to find out.
 	ContentHash      string   `json:"contentHash,omitempty"`
 	EnvironmentName  string   `json:"environmentName,omitempty"`
 	EnvironmentNames []string `json:"environmentNames,omitempty"`
-	UpdatedAt        int64    `json:"updatedAt,omitempty"`
+	UpdatedAt        int64    `json:"updatedAt,omitzero"`
 
 	// CanManage is the server's answer about the caller who asked, and never about the row.
 	CanManage bool `json:"canManage"`
 
 	// PendingUnpublish marks a takedown that has not reached the server yet — the one thing here that
 	// is this device's own state rather than the server's.
-	PendingUnpublish bool `json:"pendingUnpublish,omitempty"`
+	PendingUnpublish bool `json:"pendingUnpublish,omitzero"`
 
 	// Outline and Changes are local state (last published shape, changes since) with a save of their own.
 	Outline []OutlineItem `json:"outline,omitempty"`
@@ -360,9 +360,9 @@ type SyncWorkspace struct {
 	Failed        Code          `json:"failed,omitempty"`
 	Attempts      int           `json:"attempts"`
 	// LinkPending indicates workspace creation confirmation is in flight.
-	LinkPending bool `json:"linkPending,omitempty"`
+	LinkPending bool `json:"linkPending,omitzero"`
 	// Gone indicates remote workspace was deleted or unassigned.
-	Gone bool `json:"gone,omitempty"`
+	Gone bool `json:"gone,omitzero"`
 	// Live indicates active SSE/WebSocket stream status.
 	Live bool `json:"live"`
 	// ReadOnly is whether the account last said this person may not write in the workspace; a round
@@ -532,7 +532,7 @@ type RemoteWorkspace struct {
 	Name    string        `json:"name"`
 	Colour  string        `json:"colour,omitempty"`
 	Version int32         `json:"version"`
-	OwnOrg  bool          `json:"ownOrg,omitempty"`
+	OwnOrg  bool          `json:"ownOrg,omitzero"`
 	OrgID   string        `json:"orgId,omitempty"`
 	Kind    WorkspaceKind `json:"kind,omitempty"`
 	// Access is what the account says this person may do here, on every row it lists.
@@ -579,5 +579,5 @@ type QueuedChange struct {
 	Attempts int         `json:"attempts"`
 	Name     string      `json:"name,omitempty"`
 	Reason   string      `json:"reason,omitempty"`
-	RetryAt  int64       `json:"retryAt,omitempty"`
+	RetryAt  int64       `json:"retryAt,omitzero"`
 }
