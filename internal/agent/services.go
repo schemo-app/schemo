@@ -352,7 +352,7 @@ func (t appTools) CreateRequest(ctx context.Context, in RequestInput) (IDOutput,
 		return IDOutput{}, err
 	}
 	node := domain.CollectionNode{}
-	if err := t.patchRequest(ctx, in.Workspace, &node, in.RequestFields); err != nil {
+	if err := patchRequest(&node, in.RequestFields); err != nil {
 		return IDOutput{}, err
 	}
 	one, err := t.collections.InWorkspace(in.Workspace).CreateNode(ctx, workspace.RequestDraft{
@@ -368,7 +368,7 @@ func (t appTools) UpdateRequest(ctx context.Context, in RequestPatch) (IDOutput,
 	if err != nil {
 		return IDOutput{}, err
 	}
-	if err := t.patchRequest(ctx, in.Workspace, &node, in.RequestFields); err != nil {
+	if err := patchRequest(&node, in.RequestFields); err != nil {
 		return IDOutput{}, err
 	}
 	err = t.collections.InWorkspace(in.Workspace).SaveNode(ctx, node)
@@ -432,104 +432,156 @@ func (t appTools) DeleteVariable(ctx context.Context, in VariableIDInput) (IDOut
 	return IDOutput{ID: in.ID}, environments.SaveVariables(ctx, scope, kept)
 }
 
-func (t appTools) patchRequest(ctx context.Context, workspace string, node *domain.CollectionNode, patch RequestFields) error {
+// patchRequest writes an agent's edit onto a saved request. Nothing masked is ever written back:
+// a masked value is what the agent was shown in place of a secret, and saving it would replace the
+// secret with the mask.
+func patchRequest(node *domain.CollectionNode, patch RequestFields) error {
 	if err := validAgentAuth(patch.Auth); err != nil {
 		return err
 	}
 	if patch.Auth != nil {
 		node.Auth = patch.Auth.Normalized().OnRequest()
 	}
-	for field, value := range map[string]*string{
-		"name": patch.Name, "method": patch.Method, "url": patch.URL, "description": patch.Description,
-	} {
-		if value != nil && strings.Contains(*value, domain.SecretMask) {
-			return fmt.Errorf("%s contains a masked value; omit it to preserve the original", field)
+	if err := patchText(node, patch); err != nil {
+		return err
+	}
+	if err := patchBodyKind(node, patch.BodyKind); err != nil {
+		return err
+	}
+	if err := patchBody(node, patch.Body); err != nil {
+		return err
+	}
+	if err := patchForm(node, patch.Form); err != nil {
+		return err
+	}
+	if err := patchRows(&node.Headers, patch.Headers); err != nil {
+		return err
+	}
+	return patchRows(&node.Params, patch.Params)
+}
+
+func patchText(node *domain.CollectionNode, patch RequestFields) error {
+	fields := []struct {
+		name string
+		from *string
+		to   *string
+	}{
+		{"name", patch.Name, &node.Name},
+		{"method", patch.Method, &node.Method},
+		{"url", patch.URL, &node.URL},
+		{"description", patch.Description, &node.Description},
+	}
+	for _, field := range fields {
+		if field.from != nil && strings.Contains(*field.from, domain.SecretMask) {
+			return fmt.Errorf("%s contains a masked value; omit it to preserve the original", field.name)
 		}
 	}
-	if patch.Name != nil {
-		node.Name = *patch.Name
-	}
-	if patch.Method != nil {
-		node.Method = *patch.Method
-	}
-	if patch.URL != nil {
-		node.URL = *patch.URL
-	}
-	if patch.Description != nil {
-		node.Description = *patch.Description
-	}
-	if patch.BodyKind != nil {
-		kind := domain.BodyKind(*patch.BodyKind)
-		switch kind {
-		case domain.BodyRaw, domain.BodyJSON, domain.BodyXML, domain.BodyForm, domain.BodyBinary:
-		default:
-			return errors.New("bodyKind must be raw, json, xml, form or binary")
+	for _, field := range fields {
+		if field.from != nil {
+			*field.to = *field.from
 		}
-		if kind != domain.KindOf(node.BodyKind) {
-			node.BodyFile, node.Form = "", nil
-		}
-		node.BodyKind = kind
 	}
-	if body := bytes.TrimSpace(patch.Body); len(body) > 0 && !bytes.Equal(body, []byte("null")) {
-		if node.BodyKind == domain.BodyForm || node.BodyKind == domain.BodyBinary {
-			return errors.New("body text requires raw, json or xml mode; use form fields for form mode; binary uses the saved file")
-		}
+	return nil
+}
+
+// patchBodyKind switches the body mode. A different mode drops the file and form rows of the old
+// one, which the new mode would not show and a later switch back must not resurrect.
+func patchBodyKind(node *domain.CollectionNode, value *string) error {
+	if value == nil {
+		return nil
+	}
+	kind := domain.BodyKind(*value)
+	switch kind {
+	case domain.BodyRaw, domain.BodyJSON, domain.BodyXML, domain.BodyForm, domain.BodyBinary:
+	default:
+		return errors.New("bodyKind must be raw, json, xml, form or binary")
+	}
+	if kind != domain.KindOf(node.BodyKind) {
+		node.BodyFile, node.Form = "", nil
+	}
+	node.BodyKind = kind
+	return nil
+}
+
+// patchBody takes the body as a JSON string, kept as written, or, in json mode, as a JSON value,
+// kept compacted. An absent or null body leaves the saved one alone.
+func patchBody(node *domain.CollectionNode, raw json.RawMessage) error {
+	body := bytes.TrimSpace(raw)
+	if len(body) == 0 || bytes.Equal(body, []byte("null")) {
+		return nil
+	}
+	if node.BodyKind == domain.BodyForm || node.BodyKind == domain.BodyBinary {
+		return errors.New("body text requires raw, json or xml mode; use form fields for form mode; binary uses the saved file")
+	}
+	text, err := bodyText(body, node.BodyKind)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(text, domain.SecretMask) {
+		return errors.New("body contains a masked value; omit it to preserve the original")
+	}
+	node.Body = text
+	return nil
+}
+
+func bodyText(body []byte, kind domain.BodyKind) (string, error) {
+	if body[0] == '"' {
 		var text string
-		if body[0] == '"' {
-			if err := json.Unmarshal(body, &text); err != nil {
-				return fmt.Errorf("invalid body: %w", err)
-			}
-		} else {
-			if node.BodyKind != domain.BodyJSON {
-				return errors.New("structured body requires bodyKind json")
-			}
-			var compact bytes.Buffer
-			if err := json.Compact(&compact, body); err != nil {
-				return fmt.Errorf("invalid JSON body: %w", err)
-			}
-			text = compact.String()
+		if err := json.Unmarshal(body, &text); err != nil {
+			return "", fmt.Errorf("invalid body: %w", err)
 		}
-		if strings.Contains(text, domain.SecretMask) {
-			return errors.New("body contains a masked value; omit it to preserve the original")
-		}
-		node.Body = text
+		return text, nil
 	}
-	if patch.Form != nil {
-		if node.BodyKind != domain.BodyForm {
-			return errors.New("form fields require bodyKind form")
-		}
-		kept := make([]domain.FormRow, 0, len(node.Form)+len(*patch.Form))
-		for _, row := range node.Form {
-			if row.File || !row.Enabled {
-				kept = append(kept, row)
-			}
-		}
-		ids := platform.NewIDGen()
-		for _, row := range *patch.Form {
-			if strings.Contains(row.Name, domain.SecretMask) || strings.Contains(row.Value, domain.SecretMask) {
-				return errors.New("masked form fields cannot be written; omit form to preserve existing fields")
-			}
-			kept = append(kept, domain.FormRow{ID: ids(), Name: row.Name, Value: row.Value, Enabled: true})
-		}
-		node.Form = kept
+	if kind != domain.BodyJSON {
+		return "", errors.New("structured body requires bodyKind json")
 	}
-	for _, rows := range []struct {
-		from *[]Header
-		to   *[]domain.Row
-	}{{patch.Headers, &node.Headers}, {patch.Params, &node.Params}} {
-		if rows.from == nil {
-			continue
-		}
-		values := make([]domain.Row, 0, len(*rows.from))
-		ids := platform.NewIDGen()
-		for _, row := range *rows.from {
-			if strings.Contains(row.Value, domain.SecretMask) {
-				return errors.New("masked rows cannot be written; omit the field to preserve existing rows")
-			}
-			values = append(values, domain.Row{ID: ids(), Name: row.Name, Value: row.Value, Enabled: true})
-		}
-		*rows.to = values
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, body); err != nil {
+		return "", fmt.Errorf("invalid JSON body: %w", err)
 	}
+	return compact.String(), nil
+}
+
+// patchForm replaces the enabled text fields of a form. File fields and disabled rows stay: the
+// agent neither sees the files nor is told about rows switched off.
+func patchForm(node *domain.CollectionNode, rows *[]Header) error {
+	if rows == nil {
+		return nil
+	}
+	if node.BodyKind != domain.BodyForm {
+		return errors.New("form fields require bodyKind form")
+	}
+	kept := make([]domain.FormRow, 0, len(node.Form)+len(*rows))
+	for _, row := range node.Form {
+		if row.File || !row.Enabled {
+			kept = append(kept, row)
+		}
+	}
+	ids := platform.NewIDGen()
+	for _, row := range *rows {
+		if strings.Contains(row.Name, domain.SecretMask) || strings.Contains(row.Value, domain.SecretMask) {
+			return errors.New("masked form fields cannot be written; omit form to preserve existing fields")
+		}
+		kept = append(kept, domain.FormRow{ID: ids(), Name: row.Name, Value: row.Value, Enabled: true})
+	}
+	node.Form = kept
+	return nil
+}
+
+// patchRows replaces headers or query parameters as a whole, every row enabled.
+func patchRows(to *[]domain.Row, from *[]Header) error {
+	if from == nil {
+		return nil
+	}
+	values := make([]domain.Row, 0, len(*from))
+	ids := platform.NewIDGen()
+	for _, row := range *from {
+		if strings.Contains(row.Value, domain.SecretMask) {
+			return errors.New("masked rows cannot be written; omit the field to preserve existing rows")
+		}
+		values = append(values, domain.Row{ID: ids(), Name: row.Name, Value: row.Value, Enabled: true})
+	}
+	*to = values
 	return nil
 }
 
