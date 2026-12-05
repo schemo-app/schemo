@@ -2,6 +2,7 @@ package script
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -117,7 +118,7 @@ func extract(response *domain.Response, rule domain.Capture) (string, error) {
 	case domain.CaptureBody:
 		doc, err := lens.Open(response.ContentType, response.Body)
 		if err != nil {
-			return "", fmt.Errorf("the body is not a document that can be read")
+			return "", errors.New("the body is not a document that can be read")
 		}
 		value, err := doc.Text(rule.Path)
 		if err != nil {

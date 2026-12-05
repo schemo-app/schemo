@@ -1,6 +1,7 @@
 package request
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
@@ -35,7 +36,17 @@ func rpcRecord(body string, in SendInput) (string, *domain.ReplayOptions, string
 	return body, in.RecordOptions, strings.TrimPrefix(in.RecordOptions.RPCMethod, "/")
 }
 
-func rpcClient(raw string, cfg EngineConfig) (*grpc.ClientConn, error) {
+// rpcTarget is a gRPC address read as a host and port, and whether it is reached over TLS.
+type rpcTarget struct {
+	host   string
+	port   string
+	secure bool
+}
+
+func (t rpcTarget) hostPort() string { return net.JoinHostPort(t.host, t.port) }
+
+// parseRPCAddress reads `host:port` or `scheme://host:port`; a bare address is plaintext gRPC.
+func parseRPCAddress(raw string) (rpcTarget, error) {
 	address := strings.TrimSpace(raw)
 	if !strings.Contains(address, "://") {
 		address = "grpc://" + address
@@ -43,56 +54,77 @@ func rpcClient(raw string, cfg EngineConfig) (*grpc.ClientConn, error) {
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" ||
 		parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") {
-		return nil, fmt.Errorf("gRPC address must be a host and port")
+		return rpcTarget{}, errors.New("gRPC address must be a host and port")
 	}
-	port := parsed.Port()
-	creds := insecure.NewCredentials()
-	var options []grpc.DialOption
+	target := rpcTarget{host: parsed.Hostname(), port: parsed.Port()}
 	switch parsed.Scheme {
 	case "grpc", "http":
-		if port == "" {
-			port = "80"
-		}
+		target.port = cmp.Or(target.port, "80")
 	case "grpcs", "https":
-		if port == "" {
-			port = "443"
-		}
-		if cfg.TrustLocalhost && domain.LocalName(parsed.Hostname()) && !cfg.SkipTLSVerify {
+		target.port = cmp.Or(target.port, "443")
+		target.secure = true
+	default:
+		return rpcTarget{}, fmt.Errorf("unsupported gRPC scheme %q", parsed.Scheme)
+	}
+	return target, nil
+}
+
+func rpcClient(raw string, cfg EngineConfig) (*grpc.ClientConn, error) {
+	target, err := parseRPCAddress(raw)
+	if err != nil {
+		return nil, err
+	}
+	creds := insecure.NewCredentials()
+	var options []grpc.DialOption
+	if target.secure {
+		if cfg.TrustLocalhost && domain.LocalName(target.host) && !cfg.SkipTLSVerify {
 			cfg.SkipTLSVerify = true
-			options = append(options, grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
-				return loopbackDial(ctx, "tcp", addr)
-			}))
+			options = append(options, grpc.WithContextDialer(tcpDialer(loopbackDial)))
 		}
 		tlsConfig := tlsConfigFor(cfg)
 		if tlsConfig == nil {
 			tlsConfig = &tls.Config{}
 		}
 		creds = credentials.NewTLS(tlsConfig)
-	default:
-		return nil, fmt.Errorf("unsupported gRPC scheme %q", parsed.Scheme)
 	}
-	// A custom dialer owns routing for the localhost exception and SOCKS.
-	if len(options) != 0 || cfg.Proxy.Mode == domain.ProxyOff ||
-		(cfg.Proxy.Mode == domain.ProxyManual && cfg.Proxy.Address() == "") {
-		options = append(options, grpc.WithNoProxy())
-	} else if cfg.Proxy.Mode == domain.ProxyManual && cfg.Proxy.Protocol == domain.ProxySOCKS5 {
-		dial := socksDial(cfg.Proxy)
-		options = append(options, grpc.WithNoProxy(), grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
-			return dial(ctx, "tcp", addr)
-		}))
-	} else if cfg.Proxy.Mode == domain.ProxyManual {
-		target := &http.Request{URL: &url.URL{Scheme: "https", Host: net.JoinHostPort(parsed.Hostname(), port)}}
-		proxy, err := proxyOf(cfg.Proxy)(target)
-		if err != nil {
-			return nil, err
-		}
-		if proxy != nil {
-			return nil, fmt.Errorf("gRPC supports direct connections, the system proxy and SOCKS5")
-		}
-		options = append(options, grpc.WithNoProxy())
+	routing, err := rpcRouting(cfg.Proxy, target, len(options) != 0)
+	if err != nil {
+		return nil, err
 	}
-	target := "passthrough:///" + net.JoinHostPort(parsed.Hostname(), port)
-	return grpc.NewClient(target, append(options, grpc.WithTransportCredentials(creds))...)
+	options = append(options, routing...)
+	options = append(options, grpc.WithTransportCredentials(creds))
+	return grpc.NewClient("passthrough:///"+target.hostPort(), options...)
+}
+
+// rpcRouting is how the connection finds its way to the target. gRPC reads the system proxy from
+// the environment by itself; a custom dialer (the localhost exception, SOCKS) owns routing, and an
+// HTTP proxy, which gRPC cannot tunnel through here, is refused rather than bypassed in silence.
+func rpcRouting(proxy domain.ProxySettings, target rpcTarget, customDialer bool) ([]grpc.DialOption, error) {
+	switch {
+	case customDialer || proxy.Mode == domain.ProxyOff ||
+		(proxy.Mode == domain.ProxyManual && proxy.Address() == ""):
+		return []grpc.DialOption{grpc.WithNoProxy()}, nil
+	case proxy.Mode != domain.ProxyManual:
+		return nil, nil
+	case proxy.Protocol == domain.ProxySOCKS5:
+		return []grpc.DialOption{grpc.WithNoProxy(), grpc.WithContextDialer(tcpDialer(socksDial(proxy)))}, nil
+	}
+	request := &http.Request{URL: &url.URL{Scheme: "https", Host: target.hostPort()}}
+	via, err := proxyOf(proxy)(request)
+	if err != nil {
+		return nil, err
+	}
+	if via != nil {
+		return nil, errors.New("gRPC supports direct connections, the system proxy and SOCKS5")
+	}
+	return []grpc.DialOption{grpc.WithNoProxy()}, nil
+}
+
+// tcpDialer adapts a network dialer to the address-only dialer gRPC takes.
+func tcpDialer(dial func(context.Context, string, string) (net.Conn, error)) func(context.Context, string) (net.Conn, error) {
+	return func(ctx context.Context, address string) (net.Conn, error) {
+		return dial(ctx, "tcp", address)
+	}
 }
 
 func rpcContext(ctx context.Context, headers []domain.HeaderPair) (context.Context, error) {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -76,9 +77,9 @@ func identityValue(field string) (string, error) {
 func checkVersion(version string) error {
 	switch {
 	case version == "":
-		return fmt.Errorf("-version is required, e.g. -version 0.1.3")
+		return errors.New("-version is required, e.g. -version 0.1.3")
 	case version == "dev":
-		return fmt.Errorf("-version got the dev default; pass the release tag without its leading v")
+		return errors.New("-version got the dev default; pass the release tag without its leading v")
 	case strings.HasPrefix(version, "v"):
 		return fmt.Errorf("-version got %q; drop the leading v from the tag", version)
 	case !semver.IsValid("v"+version) || semver.Canonical("v"+version) != "v"+version:
