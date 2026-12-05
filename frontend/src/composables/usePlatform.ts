@@ -1,15 +1,11 @@
 import { computed, ref } from 'vue'
 import { System } from '@wailsio/runtime'
 
-export type Platform = 'darwin' | 'windows' | 'linux'
+import { platformFromAgent, type Platform } from '../lib/platform'
 
-function fromAgent(userAgent: string): Platform {
-  if (/Windows/i.test(userAgent)) return 'windows'
-  if (/Android|Linux|X11/i.test(userAgent)) return 'linux'
-  return 'darwin'
-}
+export type { Platform }
 
-const platform = ref<Platform>(fromAgent(navigator.userAgent))
+const platform = ref<Platform>(platformFromAgent())
 
 System.Environment()
   .then((env) => {

@@ -1,19 +1,5 @@
 import { rem } from './units'
 
-export function markPlatform(): void {
-  if (navigator.userAgent.includes('Mac')) {
-    document.documentElement.dataset.mac = '1'
-  } else {
-    delete document.documentElement.dataset.mac
-  }
-
-  if (/Linux|X11/.test(navigator.userAgent)) {
-    document.documentElement.dataset.linux = '1'
-  } else {
-    delete document.documentElement.dataset.linux
-  }
-}
-
 // Look settings Go writes on a window's address, for windows that draw without loading settings.
 
 /** The four choices, as the settings carry them. */

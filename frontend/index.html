@@ -7,41 +7,7 @@
 
     <title>Schemo</title>
 
-    <script>
-        (() => {
-            const root = document.documentElement
-            const params = new URLSearchParams(location.search)
-
-            const resolveTheme = () => {
-                const theme = params.get('theme') || localStorage.getItem('schemo-theme')
-
-                if (theme === 'dark' || theme === 'light') {
-                    return theme
-                }
-
-                return window.matchMedia?.('(prefers-color-scheme: dark)').matches
-                    ? 'dark'
-                    : 'light'
-            }
-
-            const resolveLanguage = () => {
-                const language = params.get('lang') || localStorage.getItem('schemo-lang')
-                return language && language !== 'system' ? language : (navigator.language || 'en')
-            }
-
-            try {
-                root.classList.add(resolveTheme())
-                root.lang = resolveLanguage()
-
-                if (params.get('translucent') === '1') {
-                    root.classList.add('window-translucent')
-                }
-            } catch {
-                root.classList.add('light')
-                root.lang = 'en'
-            }
-        })()
-    </script>
+    <script src="/window-boot.js"></script>
     <style>
         #app {
             background: var(--winbg);
@@ -94,7 +60,7 @@
     </style>
 </head>
 
-<body class="bg-background text-foreground selection:bg-primary/20">
+<body>
 <div id="splash">
     <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">
         <defs>
