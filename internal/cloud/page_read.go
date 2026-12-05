@@ -198,7 +198,7 @@ func formRows(from *snapshotv1.Body) []domain.FormRow {
 	}
 
 	var rows []domain.FormRow
-	for _, pair := range strings.Split(strings.TrimSpace(from.Example), "&") {
+	for pair := range strings.SplitSeq(strings.TrimSpace(from.Example), "&") {
 		if pair == "" {
 			continue
 		}

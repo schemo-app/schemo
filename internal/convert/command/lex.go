@@ -249,10 +249,7 @@ func readAnsiC(input string, at int) (readResult, bool) {
 			text.WriteByte('\r')
 		case 'u':
 			// Four characters after the `\u`, clamped at the end of the string.
-			end := i + 6
-			if end > len(input) {
-				end = len(input)
-			}
+			end := min(i+6, len(input))
 			text.WriteString(codeUnit(ansiCodeUnit(input[i+2 : end])))
 		default:
 			text.WriteByte(nx)

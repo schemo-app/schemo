@@ -4,6 +4,7 @@ package lens
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -48,10 +49,8 @@ func candidates(contentType, text string) []domain.DocKind {
 	head := strings.TrimSpace(text)
 	var out []domain.DocKind
 	add := func(kind domain.DocKind) {
-		for _, have := range out {
-			if have == kind {
-				return
-			}
+		if slices.Contains(out, kind) {
+			return
 		}
 		out = append(out, kind)
 	}

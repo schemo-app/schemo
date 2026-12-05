@@ -166,7 +166,7 @@ type QueryPair struct {
 // is a bare name. Nothing is decoded (see Decoded).
 func QueryPairs(query string) []QueryPair {
 	var pairs []QueryPair
-	for _, part := range strings.Split(query, "&") {
+	for part := range strings.SplitSeq(query, "&") {
 		if part == "" {
 			continue
 		}

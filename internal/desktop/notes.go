@@ -6,7 +6,7 @@ import "strings"
 // Non-bullet lines, headers, and empty items are ignored.
 func ParseNotes(body string) []string {
 	var notes []string
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimSpace(line)
 		item, ok := strings.CutPrefix(line, "- ")
 		if !ok {

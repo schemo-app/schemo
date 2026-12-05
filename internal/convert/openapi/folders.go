@@ -60,7 +60,7 @@ func tagSegments(tag string, shouldSplit bool) []string {
 		return []string{tag}
 	}
 	out := []string{}
-	for _, segment := range strings.Split(tag, "/") {
+	for segment := range strings.SplitSeq(tag, "/") {
 		if trimmed := strings.TrimSpace(segment); trimmed != "" {
 			out = append(out, trimmed)
 		}

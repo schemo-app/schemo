@@ -258,7 +258,7 @@ func holesOf(address string) []hole {
 	path, query, _ := strings.Cut(address, "?")
 	var out []hole
 	before := ""
-	for _, segment := range strings.Split(path, "/") {
+	for segment := range strings.SplitSeq(path, "/") {
 		if name, ok := holeName(segment); ok {
 			out = append(out, hole{raw: segment, name: name, before: before})
 			continue
@@ -267,7 +267,7 @@ func holesOf(address string) []hole {
 			before = segment
 		}
 	}
-	for _, pair := range strings.Split(query, "&") {
+	for pair := range strings.SplitSeq(query, "&") {
 		key, value, ok := strings.Cut(pair, "=")
 		if !ok {
 			continue

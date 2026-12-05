@@ -85,7 +85,7 @@ func checkVersion(version string) error {
 		return fmt.Errorf("-version must be a complete semantic version without build metadata: %q", version)
 	}
 	numeric, _, _ := strings.Cut(version, "-")
-	for _, part := range strings.Split(numeric, ".") {
+	for part := range strings.SplitSeq(numeric, ".") {
 		if _, err := strconv.ParseUint(part, 10, 16); err != nil {
 			return fmt.Errorf("-version component %q does not fit Windows version metadata", part)
 		}

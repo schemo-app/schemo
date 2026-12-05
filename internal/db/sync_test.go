@@ -352,7 +352,7 @@ func TestMirroringTheSameWorkspaceTwiceMakesOneRow(t *testing.T) {
 		ID: "00000000-0000-0000-0000-0000000000aa", Name: "Payments", Version: 3,
 	}
 
-	for turn := 0; turn < 2; turn++ {
+	for range 2 {
 		if err := store.Mirror(ctx, server, account); err != nil {
 			t.Fatalf("Mirror: %v", err)
 		}
@@ -900,7 +900,7 @@ func TestARecordTravelsWithItsBodiesAndTheRunThatProducedIt(t *testing.T) {
 		t.Fatalf("SaveRun: %v", err)
 	}
 	if err := store.AppendRunResult(ctx, "run-1", domain.CollectionRunResult{
-		NodeID: "r-1", RecordID: "rec-1", OK: true, Status: code(200),
+		NodeID: "r-1", RecordID: "rec-1", OK: true, Status: new(200),
 	}); err != nil {
 		t.Fatalf("AppendRunResult: %v", err)
 	}
@@ -1752,8 +1752,8 @@ func TestARunTheLogBroughtIsWrittenAndNotOfferedBack(t *testing.T) {
 		ID: "run-1", CollectionID: "col-1", NodeID: "req-1", Environment: "local",
 		StartedAt: 2_000, FinishedAt: 2_500, Passed: 1, Failed: 1, DurationUs: 500,
 		Results: []domain.CollectionRunResult{
-			{NodeID: "req-1", Position: 0, Status: code(200), OK: true, RecordID: "rec-1"},
-			{NodeID: "req-2", Position: 1, Status: code(500), Error: "boom"},
+			{NodeID: "req-1", Position: 0, Status: new(200), OK: true, RecordID: "rec-1"},
+			{NodeID: "req-2", Position: 1, Status: new(500), Error: "boom"},
 		},
 	}
 	if _, err := store.ApplyHistoryPage(ctx, ws,

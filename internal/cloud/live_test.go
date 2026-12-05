@@ -72,7 +72,7 @@ func newLive(t *testing.T) (*Sync, *db.Store, *streams, *syncEvents) {
 // TestAPokeAsksForARoundAndAppliesNothing verifies that a poke only wakes the sync round.
 func TestAPokeAsksForARoundAndAppliesNothing(t *testing.T) {
 	engine, store, server, _ := newLive(t)
-	for at := 0; at < 50; at++ {
+	for at := range 50 {
 		server.give = append(server.give,
 			domain.Signal{Poke: domain.Poke{WorkspaceID: remote, Content: int64(41 + at)}})
 	}
@@ -203,7 +203,7 @@ func TestAStreamThatEndedIsOpenedAgain(t *testing.T) {
 	defer cancel()
 	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
 
-	for at := 0; at < 2; at++ {
+	for range 2 {
 		select {
 		case <-server.called:
 		case <-ctx.Done():
@@ -256,7 +256,7 @@ func TestAnOrdinaryRefusalWaitsForTheNextRound(t *testing.T) {
 	defer cancel()
 	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
 
-	for at := 0; at < 2; at++ {
+	for range 2 {
 		select {
 		case <-server.called:
 		case <-ctx.Done():

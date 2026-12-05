@@ -584,7 +584,7 @@ func TestConcurrentRequestsCancelIndependently(t *testing.T) {
 	}
 
 	got := map[string]bool{}
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		select {
 		case r := <-results:
 			got[r] = true

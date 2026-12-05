@@ -124,7 +124,7 @@ func isFormPairs(body string) bool {
 	if !strings.Contains(body, "=") {
 		return false
 	}
-	for _, pair := range strings.Split(body, "&") {
+	for pair := range strings.SplitSeq(body, "&") {
 		if pair == "" || strings.ContainsAny(pair, " \t") {
 			return false
 		}
