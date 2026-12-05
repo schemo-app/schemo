@@ -16,6 +16,7 @@ import type { RequestSource } from '../../lib/requestSource'
 import { BodyKind, RowKind, type FormRow } from '../../../bindings/schemo/internal/domain'
 import { useIndent } from '../../composables/useIndent'
 import { fileName } from '../../lib/format'
+import { isComposing } from '../../lib/keys'
 
 // The body, as the pane draws it: the one section whose subject is a format rather than a list. Five
 // branches in one file, because they share every style below and are never used apart.
@@ -166,7 +167,9 @@ async function pickBody() {
           class="find-input"
           :placeholder="t('request.body.findInBody')"
           spellcheck="false"
-          @keydown.enter.prevent="find"
+          autocorrect="off"
+          autocapitalize="off"
+          @keydown.enter.prevent="!isComposing($event) && find()"
           @keydown.esc="findOpen = false"
         />
         <button v-if="canFormat" type="button" class="tool" @click="format">
@@ -198,6 +201,8 @@ async function pickBody() {
         wrap="off"
         :placeholder="kind === BodyKind.BodyRaw ? t('request.body.rawPlaceholder') : ''"
         spellcheck="false"
+        autocorrect="off"
+        autocapitalize="off"
         @keydown.tab.prevent="insert"
         @input="onInput"
         @blur="source.flush()"
@@ -329,7 +334,7 @@ async function pickBody() {
   @apply outline-none;
   width: 10.625rem;
   height: 1.625rem;
-  margin-right: 0.25rem;
+  margin-inline-end: 0.25rem;
   padding: 0 0.5rem;
   border: 1px solid var(--border-strong);
   border-radius: 0.375rem;
@@ -351,9 +356,9 @@ async function pickBody() {
 }
 
 .gutter {
-  @apply flex flex-col flex-none text-right select-none text-text-tertiary;
+  @apply flex flex-col flex-none text-end select-none text-text-tertiary;
   width: 2.25rem;
-  padding-right: 1rem;
+  padding-inline-end: 1rem;
   opacity: 0.7;
 }
 

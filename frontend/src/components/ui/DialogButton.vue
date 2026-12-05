@@ -70,4 +70,12 @@ defineExpose({ focus: () => el.value?.focus() })
   outline: none;
   box-shadow: 0 0 0 3px var(--red-soft);
 }
+
+/* The soft rings above are shadows, which a forced palette drops. */
+@media (forced-colors: active) {
+  .primary:focus-visible,
+  .danger:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
 </style>

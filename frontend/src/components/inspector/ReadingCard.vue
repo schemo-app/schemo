@@ -120,12 +120,12 @@ const expired = (row: ReadingRow): boolean => row.key === 'exp' && Date.parse(ro
 }
 
 .flag {
-  @apply ml-2 rounded-sm px-1.5 text-11 font-semibold text-red;
+  @apply ms-2 rounded-sm px-1.5 text-11 font-semibold text-red;
   background: var(--red-soft);
 }
 
 .swatch {
-  @apply inline-block align-middle mr-2 rounded-sm;
+  @apply inline-block align-middle me-2 rounded-sm;
   width: 0.875rem;
   height: 0.875rem;
   border: 1px solid var(--border-strong);

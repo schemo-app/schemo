@@ -146,7 +146,7 @@ function pick(id: string) {
 }
 
 .row {
-  @apply flex items-center flex-none border-0 bg-transparent text-left text-text cursor-default;
+  @apply flex items-center flex-none border-0 bg-transparent text-start text-text cursor-default;
   padding: 0.375rem 0.625rem;
   gap: 0.625rem;
   border-radius: 0.4375rem;

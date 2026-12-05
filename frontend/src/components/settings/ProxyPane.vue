@@ -13,6 +13,7 @@ import { useSetting, useSettings, type SettingsPatch } from '../../composables/u
 import { useSheetNotice } from '../../composables/useSheetNotice'
 import { proxyProbeText } from '../../lib/proxyStatus'
 import { t } from '../../i18n'
+import { isComposing } from '../../lib/keys'
 
 const { loadSettings, save, revealProxyPassword } = useSettings()
 const { withNotice } = useSheetNotice()
@@ -224,8 +225,10 @@ onMounted(async () => {
             v-model="host"
             class="part"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             placeholder="proxy.example.com"
-            @keydown.enter="commitHost"
+            @keydown.enter="!isComposing($event) && commitHost()"
             @blur="commitHost"
           />
           <span class="colon">:</span>
@@ -233,8 +236,10 @@ onMounted(async () => {
             v-model="port"
             class="port"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             :placeholder="String(proxy.defaultPort)"
-            @keydown.enter="commitPort"
+            @keydown.enter="!isComposing($event) && commitPort()"
             @blur="commitPort"
           />
         </span>
@@ -261,7 +266,9 @@ onMounted(async () => {
             <Input
               v-model="user"
               spellcheck="false"
-              @keydown.enter="commitUser"
+              autocorrect="off"
+              autocapitalize="off"
+              @keydown.enter="!isComposing($event) && commitUser()"
               @blur="commitUser"
             />
           </label>
@@ -272,10 +279,12 @@ onMounted(async () => {
                 v-model="password"
                 :type="shown ? 'text' : 'password'"
                 spellcheck="false"
+                autocorrect="off"
+                autocapitalize="off"
                 autocomplete="off"
                 :placeholder="proxy.hasPassword ? t('settings.proxy.passwordSet') : ''"
                 @input="passwordTouched = true"
-                @keydown.enter="commitPassword"
+                @keydown.enter="!isComposing($event) && commitPassword()"
                 @blur="commitPassword"
               />
               <button
@@ -310,9 +319,11 @@ onMounted(async () => {
             v-model="destination"
             :disabled="probing"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             placeholder="example.com:443"
             @update:model-value="probe = null"
-            @keydown.enter="!probing && test()"
+            @keydown.enter="!isComposing($event) && !probing && test()"
           />
         </label>
         <div class="foot">
@@ -407,7 +418,7 @@ onMounted(async () => {
 }
 
 .mode {
-  @apply flex items-start gap-2.5 text-left cursor-pointer rounded-[0.625rem] bg-bg-panel;
+  @apply flex items-start gap-2.5 text-start cursor-pointer rounded-[0.625rem] bg-bg-panel;
   font: inherit;
   padding: 0.75rem 0.875rem;
   border: 1px solid var(--border);
@@ -516,8 +527,8 @@ onMounted(async () => {
 }
 
 .protocol {
-  @apply relative inline-flex items-center flex-none rounded-l-md;
-  border-right: 1px solid var(--border-strong);
+  @apply relative inline-flex items-center flex-none rounded-s-md;
+  border-inline-end: 1px solid var(--border-strong);
   background: var(--bg-hover);
 }
 
@@ -531,7 +542,7 @@ onMounted(async () => {
 
 .protocol :deep(svg) {
   @apply absolute pointer-events-none text-text-tertiary;
-  right: 0.5rem;
+  inset-inline-end: 0.5rem;
 }
 
 .part {
@@ -561,11 +572,11 @@ onMounted(async () => {
 
 .veiled :deep(.inp) {
   @apply flex-1 min-w-0;
-  padding-right: 1.625rem;
+  padding-inline-end: 1.625rem;
 }
 
 .eye {
-  @apply absolute right-1 inline-flex items-center justify-center w-5 h-5
+  @apply absolute end-1 inline-flex items-center justify-center w-5 h-5
          rounded-md cursor-pointer text-text-tertiary;
   background: transparent;
   border: 0;

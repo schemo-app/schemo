@@ -62,8 +62,10 @@ const hintArmed = useHoverArrival(hintEl)
 <template>
   <Tooltip v-if="hint && !disabled" side="top" :disabled="!hintArmed">
     <template #trigger>
+      <!-- The tip is a description that comes and goes, so the hint also names the button. -->
       <button
         ref="hintEl"
+        :aria-label="hint"
         v-bind="$attrs"
         type="button"
         :class="['icon-btn', `icon-btn--${variant}`, `icon-btn--${size}`]"

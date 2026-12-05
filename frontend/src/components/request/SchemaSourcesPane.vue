@@ -212,7 +212,7 @@ function toggle(row: SourceRow) {
 .schema-skeleton-meta {
   width: 3.5rem;
   height: 0.5rem;
-  margin-left: auto;
+  margin-inline-start: auto;
   border-radius: 0.25rem;
 }
 
@@ -220,7 +220,7 @@ function toggle(row: SourceRow) {
   @apply flex items-center;
   height: 2rem;
   gap: 0.625rem;
-  padding-left: 1.25rem;
+  padding-inline-start: 1.25rem;
 }
 
 .schema-skeleton-icon {
@@ -281,7 +281,7 @@ function toggle(row: SourceRow) {
 
 .schema-meta {
   @apply truncate text-12 text-text-tertiary;
-  margin-right: 0.375rem;
+  margin-inline-end: 0.375rem;
 }
 
 .schema-source {
@@ -298,7 +298,7 @@ function toggle(row: SourceRow) {
 }
 
 .schema-source.nested {
-  padding-left: 1.625rem;
+  padding-inline-start: 1.625rem;
 }
 
 .schema-source-caret {
@@ -317,7 +317,7 @@ function toggle(row: SourceRow) {
 }
 
 .schema-source-name {
-  @apply flex-none whitespace-nowrap text-left text-text;
+  @apply flex-none whitespace-nowrap text-start text-text;
   max-width: 60%;
   overflow: hidden;
   text-overflow: ellipsis;

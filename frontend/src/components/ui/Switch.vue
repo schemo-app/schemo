@@ -63,6 +63,16 @@ defineOptions({ inheritAttrs: false })
   inset-inline-start: calc(100% - 1.125rem - 0.125rem);
 }
 
+@media (forced-colors: active) {
+  .switch {
+    outline: 1px solid ButtonText;
+  }
+
+  .switch[data-state='checked'] .thumb {
+    background: Highlight;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .switch,
   .thumb {

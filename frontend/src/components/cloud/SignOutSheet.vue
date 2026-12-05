@@ -103,7 +103,7 @@ function onOpenChange(value: boolean) {
 }
 
 .out-option {
-  @apply flex items-start gap-2.5 text-left cursor-pointer rounded-[0.5625rem];
+  @apply flex items-start gap-2.5 text-start cursor-pointer rounded-[0.5625rem];
   padding: 0.6875rem 0.75rem;
   font-family: inherit;
   background: var(--bg-panel);

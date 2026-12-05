@@ -167,7 +167,7 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
         <div class="cap-filters">
           <label class="cap-search">
             <Icon name="Search" :size="12" />
-            <input v-model="query" :aria-label="t('common.search')" :placeholder="t('history.filterPlaceholder')" spellcheck="false" />
+            <input v-model="query" :aria-label="t('common.search')" :placeholder="t('history.filterPlaceholder')" spellcheck="false" autocorrect="off" autocapitalize="off" />
           </label>
           <button type="button" class="cap-chip cap-quick" :class="{ selected: errorsOnly, quiet: !errorCount && !errorsOnly }" :aria-pressed="errorsOnly" @click="errorsOnly = !errorsOnly">
             <span class="cap-dot error"></span>{{ t('history.errors') }} <span class="text-text-tertiary">{{ errorCount }}</span>
@@ -287,10 +287,10 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
                 ×{{ row.repeatCount }}<Icon :name="row.expanded ? 'ChevronDown' : 'ChevronRight'" :size="9" :stroke-width="1.5" />
               </span>
             </span>
-            <span class="text-right">
+            <span class="text-end">
               <StatusBadge :status="row.record.status" :failed="!!row.record.error" />
             </span>
-            <span class="cap-num text-right">
+            <span class="cap-num text-end">
               <span v-if="!row.expanded" :class="isSlow(row.record) && !row.repeatCount ? 'cap-slow' : 'text-text-secondary'">{{ durationLabel(row.record) }}</span>
               <span v-if="!row.repeatCount && row.record.responseBody?.size" class="text-text-tertiary"> · {{ responseSize(row.record) }}</span>
             </span>
@@ -302,7 +302,7 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
                 :tab-key="tabKeyOf(row.record)"
               />
             </span>
-            <span class="cap-num text-right text-text-tertiary">{{ formatClock(row.record.startedAt) }}</span>
+            <span class="cap-num text-end text-text-tertiary">{{ formatClock(row.record.startedAt) }}</span>
           </button>
         </template>
         <div
@@ -513,7 +513,7 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
 }
 
 .cap-chip--tab {
-  padding-left: 0.3125rem;
+  padding-inline-start: 0.3125rem;
 }
 
 .cap-chip:hover,
@@ -551,7 +551,7 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
 }
 
 .cap-row {
-  @apply grid items-center min-w-0 w-full rounded-lg border-0 bg-transparent text-text text-left cursor-pointer;
+  @apply grid items-center min-w-0 w-full rounded-lg border-0 bg-transparent text-text text-start cursor-pointer;
   grid-template-columns: 3.25rem minmax(0, 1fr) 3.5rem minmax(4.25rem, 9.375rem) 1.625rem 2.875rem;
   column-gap: 0.5rem;
   height: 2rem;
@@ -559,7 +559,7 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
 }
 
 .cap-row.indented {
-  padding-left: 1.625rem;
+  padding-inline-start: 1.625rem;
 }
 
 @container (max-width: 30rem) {
@@ -570,7 +570,7 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
   }
 
   .cap-row.indented {
-    padding-left: 1.125rem;
+    padding-inline-start: 1.125rem;
   }
 }
 

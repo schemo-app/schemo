@@ -80,6 +80,6 @@ const note = computed(() => {
 }
 
 .search-note {
-  @apply flex-none ml-auto text-11 text-text-tertiary whitespace-nowrap;
+  @apply flex-none ms-auto text-11 text-text-tertiary whitespace-nowrap;
 }
 </style>

@@ -48,6 +48,10 @@ const SKELETON_ROWS = [
 
 const shown = computed(() => filterTree(collections.tree, collections.filter))
 const visible = computed(() => flattenTree(shown.value, (id) => !!collections.expanded[id]))
+// One row takes Tab into the tree, the arrows walk the rest (the tree pattern's roving tabindex).
+const focusId = computed(() =>
+  visible.value.some((row) => row.id === collections.selectedId) ? collections.selectedId : visible.value[0]?.id ?? null
+)
 
 const walkable = computed(() => flattenTree(shown.value, () => true))
 const allRows = computed(() => flattenTree(collections.tree, () => true))
@@ -192,14 +196,21 @@ defineExpose({ cancelTop })
       </IconButton>
     </div>
 
-    <div ref="treeEl" class="tree-scroll" :style="methodStyle" @click.capture="onClickCapture">
-      <div v-if="firstSync" class="tree-skeleton" :title="t('status.syncing')">
-        <div v-for="([indent, method, width], index) in SKELETON_ROWS" :key="index" class="tree-skeleton-row" :style="{ paddingLeft: `${0.5 + indent}rem` }">
+    <div
+      ref="treeEl"
+      class="tree-scroll"
+      role="tree"
+      :aria-label="t('collections.title')"
+      :style="methodStyle"
+      @click.capture="onClickCapture"
+    >
+      <div v-if="firstSync" class="tree-skeleton" role="none" :title="t('status.syncing')">
+        <div v-for="([indent, method, width], index) in SKELETON_ROWS" :key="index" class="tree-skeleton-row" :style="{ paddingInlineStart: `${0.5 + indent}rem` }">
           <span v-if="method" class="sk tree-skeleton-method"></span>
           <span class="sk tree-skeleton-name" :style="{ width: `${width}%` }"></span>
         </div>
       </div>
-      <div v-for="row in visible" :key="row.id" class="tree-node">
+      <div v-for="row in visible" :key="row.id" class="tree-node" role="none">
         <ContextMenu @update:open="(open: boolean) => onMenuOpen(row, open)">
           <ContextMenuTrigger as-child>
             <div
@@ -212,9 +223,12 @@ defineExpose({ cancelTop })
                 'row-menu-open': menuRow === row.id,
                 ...dropClass(row),
               }"
-              :style="{ paddingLeft: indentDepth(row.depth) }"
-              role="button"
-              tabindex="0"
+              :style="{ paddingInlineStart: indentDepth(row.depth) }"
+              role="treeitem"
+              :aria-level="row.depth + 1"
+              :aria-expanded="row.expandable ? row.expanded : undefined"
+              :aria-selected="row.id === collections.selectedId"
+              :tabindex="row.id === focusId ? 0 : -1"
               @pointerdown="workspaces.canWrite && press($event, row)"
               @click="pick(row, $event)"
               @keydown.enter="pick(row)"
@@ -251,6 +265,8 @@ defineExpose({ cancelTop })
                 class="row-rename"
                 :class="{ invalid: renameInvalid }"
                 spellcheck="false"
+                autocorrect="off"
+                autocapitalize="off"
                 @pointerdown.stop
                 @click.stop
                 @dblclick.stop
@@ -288,7 +304,9 @@ defineExpose({ cancelTop })
         <div
           v-if="creatingAt && creatingAt.after === row.id"
           class="panel-row row-creating"
-          :style="{ paddingLeft: indentDepth(creatingAt.depth) }"
+          role="treeitem"
+          :aria-level="creatingAt.depth + 1"
+          :style="{ paddingInlineStart: indentDepth(creatingAt.depth) }"
         >
           <span class="panel-method"></span>
           <input
@@ -297,6 +315,8 @@ defineExpose({ cancelTop })
             class="row-rename"
             :class="{ invalid: creatingInvalid }"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             @keydown="onCreatingKeydown"
             @blur="commitCreating"
           />
@@ -377,7 +397,7 @@ defineExpose({ cancelTop })
   @apply flex-none inline-flex items-center justify-center text-text-tertiary transition-transform duration-150;
   width: 0.875rem;
   height: 1.125rem;
-  margin-left: -0.25rem;
+  margin-inline-start: -0.25rem;
 }
 
 .caret.open {
@@ -388,12 +408,12 @@ defineExpose({ cancelTop })
   @apply flex-none;
   width: 0.875rem;
   height: 1.125rem;
-  margin-left: -0.25rem;
+  margin-inline-start: -0.25rem;
 }
 
 .row-rename {
   @apply flex-1 min-w-0 h-6 box-border text-13 outline-none;
-  margin-left: -0.3125rem;
+  margin-inline-start: -0.3125rem;
   padding: 0 0.3125rem;
   border-radius: 0.25rem;
   border: 1px solid var(--accent);
@@ -443,7 +463,7 @@ defineExpose({ cancelTop })
 .drop-before::after,
 .drop-after::after {
   content: '';
-  @apply absolute left-0 right-0 h-0.5 rounded-full;
+  @apply absolute start-0 end-0 h-0.5 rounded-full;
   background: var(--accent);
 }
 

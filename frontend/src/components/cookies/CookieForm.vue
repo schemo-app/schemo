@@ -104,6 +104,8 @@ function save() {
             :value="name"
             class="input"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             autocomplete="off"
             placeholder="session_id"
             @input="typeName($event.target as HTMLInputElement)"
@@ -111,7 +113,7 @@ function save() {
         </label>
         <label class="field">
           <span class="field-label">{{ t('cookies.value') }}</span>
-          <input v-model="value" class="input" spellcheck="false" autocomplete="off" />
+          <input v-model="value" class="input" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" />
         </label>
       </div>
 
@@ -122,13 +124,15 @@ function save() {
             v-model="domain"
             class="input"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             autocomplete="off"
             :placeholder="t('cookies.domainPlaceholder')"
           />
         </label>
         <label class="field path">
           <span class="field-label">{{ t('cookies.path') }}</span>
-          <input v-model="path" class="input" spellcheck="false" autocomplete="off" placeholder="/" />
+          <input v-model="path" class="input" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" placeholder="/" />
         </label>
       </div>
 
@@ -139,6 +143,8 @@ function save() {
             v-model="expires"
             class="input"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             autocomplete="off"
             :placeholder="t('cookies.expiryPlaceholder')"
           />

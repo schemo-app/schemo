@@ -278,8 +278,8 @@ function patchValue(id: string, value: string) {
 
 .paste-hint {
   @apply truncate text-text-tertiary;
-  margin-left: auto;
-  padding-left: 0.75rem;
+  margin-inline-start: auto;
+  padding-inline-start: 0.75rem;
   font-family: inherit;
   font-size: var(--text-12);
   opacity: 0;
@@ -309,7 +309,7 @@ function patchValue(id: string, value: string) {
 
 .kv-path .kv-row {
   grid-template-columns: var(--key-width) minmax(0, 1fr) 1.75rem;
-  padding-left: 1.375rem;
+  padding-inline-start: 1.375rem;
 }
 
 .kv-path {
@@ -323,7 +323,7 @@ function patchValue(id: string, value: string) {
 
 .rows-pane :deep(.kv-anchor) {
   position: absolute;
-  left: -0.75rem;
+  inset-inline-start: -0.75rem;
   width: 0.75rem;
 }
 
@@ -379,7 +379,7 @@ button.header-auto-badge:hover {
   gap: 0.3125rem;
   height: 1.75rem;
   padding: 0 0.5rem 0 0.25rem;
-  margin-left: -0.25rem;
+  margin-inline-start: -0.25rem;
   border-radius: 0.4375rem;
   background: transparent;
   font-family: inherit;

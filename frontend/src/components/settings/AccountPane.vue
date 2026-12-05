@@ -14,6 +14,7 @@ import { useAccount } from '../../composables/useAccount'
 import { usePlan } from '../../composables/usePlan'
 import { formatDate, t } from '../../i18n'
 import { metaLine } from '../../lib/format'
+import { isComposing } from '../../lib/keys'
 
 const {
   state,
@@ -210,8 +211,10 @@ watch(signOutOpen, (leaving) => {
               v-model="chosen"
               class="addr-field"
               spellcheck="false"
+              autocorrect="off"
+              autocapitalize="off"
               :placeholder="t('account.out.addressHint')"
-              @keydown.enter="probe()"
+              @keydown.enter="!isComposing($event) && probe()"
             />
             <Button
               variant="outline"

@@ -133,7 +133,7 @@ function toggleMethod(method: string, checked: boolean) {
       <div class="overview-filters">
         <label class="overview-search">
           <Icon name="Search" :size="12" />
-          <input v-model="query" :aria-label="t('collections.filterPlaceholder')" :placeholder="t('collections.filterPlaceholder')" spellcheck="false" />
+          <input v-model="query" :aria-label="t('collections.filterPlaceholder')" :placeholder="t('collections.filterPlaceholder')" spellcheck="false" autocorrect="off" autocapitalize="off" />
         </label>
         <DropdownMenuRoot>
           <DropdownMenuTrigger as-child>
@@ -308,7 +308,7 @@ function toggleMethod(method: string, checked: boolean) {
 }
 
 .overview-count {
-  @apply ml-auto text-12 text-text-tertiary whitespace-nowrap;
+  @apply ms-auto text-12 text-text-tertiary whitespace-nowrap;
 }
 
 .overview-group {
@@ -350,7 +350,7 @@ function toggleMethod(method: string, checked: boolean) {
   background: transparent;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: default;
 }
 
@@ -375,12 +375,12 @@ function toggleMethod(method: string, checked: boolean) {
 
 .when {
   @apply whitespace-nowrap text-text-tertiary;
-  text-align: right;
+  text-align: end;
   font-size: var(--text-12);
 }
 
 .right {
-  text-align: right;
+  text-align: end;
 }
 
 .none {

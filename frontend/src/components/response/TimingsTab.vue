@@ -148,7 +148,7 @@ const connectionNote = computed(() => {
 }
 
 .timing-value {
-  @apply text-right text-text;
+  @apply text-end text-text;
   font-family: var(--mono);
   font-size: var(--text-13);
   font-variant-numeric: tabular-nums;

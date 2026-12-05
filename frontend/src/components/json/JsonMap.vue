@@ -94,12 +94,12 @@ const TYPE_INK: Record<JsonKind, string> = {
 }
 
 .map-path-head {
-  padding-left: 0.625rem;
+  padding-inline-start: 0.625rem;
 }
 
 .map-size-head {
-  text-align: right;
-  padding-right: 0.625rem;
+  text-align: end;
+  padding-inline-end: 0.625rem;
 }
 
 .map-row {
@@ -123,7 +123,7 @@ const TYPE_INK: Record<JsonKind, string> = {
 
 .map-addr {
   @apply min-w-0 truncate;
-  padding-left: 0.625rem;
+  padding-inline-start: 0.625rem;
   font-size: var(--text-13);
 }
 
@@ -156,8 +156,8 @@ const TYPE_INK: Record<JsonKind, string> = {
 
 .map-size {
   @apply whitespace-nowrap;
-  text-align: right;
-  padding-right: 0.625rem;
+  text-align: end;
+  padding-inline-end: 0.625rem;
   font-size: var(--text-12);
   color: var(--text-tertiary);
 }

@@ -192,7 +192,7 @@ function msOf(test: { durationUs: number }): string {
 .test-ms {
   @apply flex-none whitespace-nowrap text-text-tertiary;
   width: 2.5rem;
-  text-align: right;
+  text-align: end;
   font-family: var(--mono);
   font-size: var(--text-12);
 }

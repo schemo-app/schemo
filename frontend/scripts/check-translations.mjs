@@ -83,7 +83,7 @@ function readJson(path) {
   try {
     return JSON.parse(readFileSync(path, 'utf8'))
   } catch (error) {
-    throw new Error(`${path}: ${error.message}`)
+    throw new Error(`${path}: ${error.message}`, { cause: error })
   }
 }
 

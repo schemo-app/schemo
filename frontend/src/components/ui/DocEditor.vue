@@ -11,6 +11,7 @@ import { markdownHeadings } from '../../lib/markdown'
 import { useMarkdownEditor, type DocCommand } from '../../composables/useMarkdownEditor'
 import { usePlatform } from '../../composables/usePlatform'
 import { t, type MessageKey } from '../../i18n'
+import { isCommitEnter } from '../../lib/keys'
 
 // Local to the editor, not in the shortcut registry; matched by physical key like the rest.
 const LINK_COMBO = 'mod+K'
@@ -169,7 +170,7 @@ function applyLink() {
 }
 
 function onLinkKey(event: KeyboardEvent) {
-  if (event.key === 'Enter') {
+  if (isCommitEnter(event)) {
     event.preventDefault()
     applyLink()
   }
@@ -381,6 +382,8 @@ defineExpose({
         v-model="linkUrl"
         class="doc-link-input"
         spellcheck="false"
+        autocorrect="off"
+        autocapitalize="off"
         placeholder="https://"
         @keydown="onLinkKey"
       />
@@ -403,6 +406,7 @@ defineExpose({
         class="doc-src"
         language="markdown"
         :placeholder="`# ${t('request.docs.heading1')}`"
+        :label="t('request.docs.source')"
         :model-value="modelValue"
         @update:model-value="emit('update:modelValue', $event)"
       />
@@ -427,7 +431,7 @@ defineExpose({
               type="button"
               class="doc-toc-item"
               :class="{ lead: head.level === shallowestLevel }"
-              :style="{ paddingLeft: `calc(0.5rem + ${(head.level - shallowestLevel) * 12}px)` }"
+              :style="{ paddingInlineStart: `calc(0.5rem + ${(head.level - shallowestLevel) * 12}px)` }"
               @click="scrollToHeading(i)"
             >
               {{ head.label }}
@@ -539,7 +543,7 @@ defineExpose({
 }
 
 .doc-blk-pop {
-  left: 0;
+  inset-inline-start: 0;
   top: 2rem;
   width: 12.5rem;
 }
@@ -562,7 +566,7 @@ defineExpose({
 }
 
 .doc-more-pop {
-  right: 0;
+  inset-inline-end: 0;
   top: 2rem;
   width: 12.5rem;
 }
@@ -689,7 +693,7 @@ defineExpose({
 }
 
 .doc-toc-item {
-  @apply block cursor-default border-0 bg-transparent text-left text-text-secondary;
+  @apply block cursor-default border-0 bg-transparent text-start text-text-secondary;
   padding: 0.25rem 0.5rem;
   border-radius: 0.3125rem;
   font-family: inherit;

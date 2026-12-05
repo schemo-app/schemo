@@ -148,7 +148,7 @@ function pick(message: StreamMessage) {
     <div v-if="searching" class="stream-search">
       <Icon name="Search" :size="12" />
       <input
-        ref="searchInput" v-model="query" spellcheck="false" :aria-label="t('request.protocol.logSearch')"
+        ref="searchInput" v-model="query" spellcheck="false" autocorrect="off" autocapitalize="off" :aria-label="t('request.protocol.logSearch')"
         :placeholder="stream ? t(stream.search) : ''"
         @keydown.esc.stop="closeSearch"
       />
@@ -245,7 +245,7 @@ function pick(message: StreamMessage) {
 .stream-filters {
   @apply flex flex-wrap;
   gap: 0.375rem;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .stream-filter {
@@ -275,7 +275,7 @@ function pick(message: StreamMessage) {
 
 .stream-count {
   @apply text-12 text-text-tertiary whitespace-nowrap;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .stream-status {
@@ -283,18 +283,18 @@ function pick(message: StreamMessage) {
   padding: 0.125rem 0.4375rem;
   line-height: 1rem;
   border-radius: 0.3125rem;
-  margin-left: auto;
-  margin-right: 0.5rem;
+  margin-inline-start: auto;
+  margin-inline-end: 0.5rem;
 }
 
 .stream-count ~ .stream-status,
 .stream-status ~ .stream-tools {
-  margin-left: 0;
+  margin-inline-start: 0;
 }
 
 .stream-tools {
   @apply flex items-center flex-none;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .stream-disconnect {
@@ -303,7 +303,7 @@ function pick(message: StreamMessage) {
 
 .stream-filters ~ .stream-tools,
 .stream-count ~ .stream-tools {
-  margin-left: 0;
+  margin-inline-start: 0;
 }
 
 .stream-search {
@@ -341,7 +341,7 @@ function pick(message: StreamMessage) {
 }
 
 .stream-row {
-  @apply grid flex-none w-full items-center min-w-0 rounded-lg text-left cursor-pointer;
+  @apply grid flex-none w-full items-center min-w-0 rounded-lg text-start cursor-pointer;
   grid-template-columns: 1rem minmax(0, 1fr) 3.5rem 4rem;
   column-gap: 0.75rem;
   height: 2rem;
@@ -369,7 +369,7 @@ function pick(message: StreamMessage) {
 }
 
 .stream-metric {
-  @apply truncate text-right text-12 text-text-tertiary tabular-nums;
+  @apply truncate text-end text-12 text-text-tertiary tabular-nums;
 }
 
 .stream-detail {
@@ -386,7 +386,7 @@ function pick(message: StreamMessage) {
   }
 
   .stream-filters {
-    margin-left: 0;
+    margin-inline-start: 0;
   }
 
   .stream-row {

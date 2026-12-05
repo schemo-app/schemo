@@ -18,6 +18,7 @@ import { useWorkspacesStore } from '../../stores/workspaces'
 import { useNameField } from '../../composables/useNameField'
 import { useSheetNotice } from '../../composables/useSheetNotice'
 import { t } from '../../i18n'
+import { isComposing } from '../../lib/keys'
 
 // Laid out like a workspace's page: the name and the colour as a form, the variables under them, and
 // the way to delete it at the foot. The globals have no name or colour of their own, only variables.
@@ -160,9 +161,11 @@ defineExpose({ cancelTop })
             :class="{ invalid }"
             maxlength="40"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             :placeholder="t('environments.namePlaceholder')"
             :disabled="!workspaces.canWrite"
-            @keydown.enter="commit"
+            @keydown.enter="!isComposing($event) && commit()"
             @keydown.esc.stop.prevent="cancelName"
             @blur="commit"
           />

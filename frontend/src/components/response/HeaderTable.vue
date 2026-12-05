@@ -79,8 +79,8 @@ function capture(header: { name: string; value: string }) {
 .header-name {
   @apply select-text;
   overflow-wrap: anywhere;
-  padding-left: 0.5rem;
-  padding-right: 0.75rem;
+  padding-inline-start: 0.5rem;
+  padding-inline-end: 0.75rem;
   color: var(--tok-key);
 }
 

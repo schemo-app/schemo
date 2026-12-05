@@ -86,7 +86,7 @@ const paneEl = useTemplateRef<HTMLElement>('paneEl')
 const toolbar = useTemplateRef<HTMLElement>('toolbar')
 
 // Start at the rendered height, which can be limited by the available workspace.
-const { startDrag, dragging } = useResizeDrag(height, {
+const { startDrag, dragging, onKey: onGripKey, handle: gripHandle } = useResizeDrag(height, {
   axis: 'y',
   side: 'top',
   min: REQUEST.min,
@@ -163,7 +163,15 @@ function resetPaneHeight() {
     </div>
 
     <!-- The strip between the pane and the answer is what the pane is dragged by. -->
-    <div v-if="!expanded" class="req-grip" :title="t('request.pane.resize')" @mousedown.prevent="startDrag" @dblclick="resetPaneHeight"></div>
+    <div
+      v-if="!expanded"
+      class="req-grip"
+      v-bind="gripHandle"
+      :title="t('request.pane.resize')"
+      @keydown="onGripKey"
+      @mousedown.prevent="startDrag"
+      @dblclick="resetPaneHeight"
+    ></div>
   </div>
 </template>
 
@@ -189,7 +197,7 @@ function resetPaneHeight() {
 
 .req-toolbar {
   @apply flex flex-none items-center;
-  margin-left: auto;
+  margin-inline-start: auto;
   margin-bottom: 0.4375rem;
 }
 

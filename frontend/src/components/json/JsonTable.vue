@@ -297,7 +297,7 @@ table {
 
 th,
 td {
-  text-align: left;
+  text-align: start;
   padding: 0 0.75rem;
   border-bottom: 1px solid var(--border);
   height: 2rem;
@@ -366,6 +366,6 @@ tbody tr.selected {
 }
 
 .table-page {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 </style>

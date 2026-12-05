@@ -26,6 +26,7 @@ import { useToast } from '../../composables/useToast'
 import { textOf, t } from '../../i18n'
 import { looksLikeCommand } from '../../lib/commandPaste'
 import { provideVarContext } from '../../composables/useVarContext'
+import { isComposing } from '../../lib/keys'
 
 const { source, expanded = false } = defineProps<{ source: RequestSource; expanded?: boolean }>()
 
@@ -196,8 +197,10 @@ function useWholeWidth(target: MaybeRefOrGetter<HTMLElement | null | undefined>,
             :placeholder="placeholder"
             :aria-label="placeholder"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             @input="source.setUrl(($event.target as HTMLInputElement).value); syncUrlScroll()"
-            @keydown.enter.exact="!$event.repeat && onSend()"
+            @keydown.enter.exact="!$event.repeat && !isComposing($event) && onSend()"
             @blur="source.flush()"
             @paste="onUrlPaste"
             @scroll="syncUrlScroll"
@@ -322,13 +325,13 @@ function useWholeWidth(target: MaybeRefOrGetter<HTMLElement | null | undefined>,
 
 .url-field {
   min-width: 0;
-  padding-right: 0;
+  padding-inline-end: 0;
 }
 
 .operation-slot {
   @apply shrink-0 min-w-0;
   max-width: min(18.75rem, 38%);
-  margin-right: 0.25rem;
+  margin-inline-end: 0.25rem;
 }
 
 .url-text {
@@ -415,7 +418,7 @@ function useWholeWidth(target: MaybeRefOrGetter<HTMLElement | null | undefined>,
   width: 0.4375rem;
   height: 0.4375rem;
   top: 0.5rem;
-  right: 0.5rem;
+  inset-inline-end: 0.5rem;
   box-shadow: 0 0 0 2px var(--bg);
 }
 
@@ -477,7 +480,7 @@ function useWholeWidth(target: MaybeRefOrGetter<HTMLElement | null | undefined>,
 .send-more::before {
   content: '';
   position: absolute;
-  left: 0;
+  inset-inline-start: 0;
   top: 0.5625rem;
   bottom: 0.5625rem;
   width: 1px;

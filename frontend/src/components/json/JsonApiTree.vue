@@ -205,20 +205,21 @@ const noResults = computed(
           <button
             v-for="tc in visibleTypeChips"
             :key="tc.type"
+            type="button"
             class="type-chip"
             :class="{ active: typeFilter === tc.type }"
             @click="toggleTypeFilter(tc.type)"
           >
             {{ tc.type }} {{ tc.count }}
           </button>
-          <button v-if="hiddenTypeCount && !showAllTypes" class="type-chip more" @click="showAllTypes = true">
+          <button v-if="hiddenTypeCount && !showAllTypes" type="button" class="type-chip more" @click="showAllTypes = true">
             {{ t('json.more', { n: hiddenTypeCount }) }}
           </button>
         </span>
       </div>
 
       <div v-for="g in includedGroups" :key="g.type" class="included-group">
-        <button class="included-group-head" @click="toggleGroup(g.type)">
+        <button type="button" class="included-group-head" @click="toggleGroup(g.type)">
           <span class="ja-caret" :class="{ open: isGroupOpen(g.type) }" aria-hidden="true">›</span>
           <span class="ja-type-badge">{{ g.type }}</span>
           <span class="group-res-count">
@@ -280,7 +281,7 @@ const noResults = computed(
 }
 
 .included-group-head {
-  @apply flex items-center gap-2 py-2 px-3 rounded-lg text-left cursor-pointer select-none;
+  @apply flex items-center gap-2 py-2 px-3 rounded-lg text-start cursor-pointer select-none;
   width: calc(100% - 2rem);
   margin: 0.25rem 1rem;
   border: 1px solid var(--border);

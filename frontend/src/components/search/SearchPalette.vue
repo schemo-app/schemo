@@ -9,6 +9,7 @@ import Dialog from '../ui/Dialog.vue'
 import Icon from '../ui/Icon.vue'
 import Input from '../ui/Input.vue'
 import SearchRow from './SearchRow.vue'
+import { isComposing } from '../../lib/keys'
 
 const { open } = defineProps<{ open: boolean }>()
 
@@ -56,7 +57,7 @@ function onKeydown(e: KeyboardEvent) {
     search.move(e.key === 'ArrowDown' ? 1 : -1)
     return
   }
-  if (e.key !== 'Enter') return
+  if (e.key !== 'Enter' || isComposing(e)) return
   if (e.target instanceof HTMLElement && e.target.closest('button')) return
   e.preventDefault()
   e.stopPropagation()
@@ -77,13 +78,14 @@ function onKeydown(e: KeyboardEvent) {
         :placeholder="t('search.placeholder')"
         @update:model-value="search.setText"
       />
-      <button class="keycap search-esc" @mousedown.prevent @click="$emit('close')">Esc</button>
+      <button type="button" class="keycap search-esc" @mousedown.prevent @click="$emit('close')">Esc</button>
     </div>
 
     <div class="search-chips">
       <button
         v-for="chip in chips"
         :key="chip.label"
+        type="button"
         class="search-chip"
         :class="{ 'search-chip-on': search.kind === chip.kind }"
         @mousedown.prevent
@@ -193,6 +195,6 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 .search-hint-end {
-  @apply ml-auto;
+  @apply ms-auto;
 }
 </style>

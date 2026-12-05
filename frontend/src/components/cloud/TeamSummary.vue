@@ -64,7 +64,7 @@ const second = computed(() => {
 @reference "../../style.css";
 
 .summary {
-  @apply flex items-center gap-3.5 rounded-xl text-left text-13 text-text;
+  @apply flex items-center gap-3.5 rounded-xl text-start text-13 text-text;
   height: 3.75rem;
   padding: 0 0.875rem;
   box-shadow: inset 0 0 0 1px var(--border);
@@ -72,7 +72,7 @@ const second = computed(() => {
 
 .summary.open {
   @apply w-full border-0 bg-transparent cursor-pointer;
-  padding-right: 0.625rem;
+  padding-inline-end: 0.625rem;
   font: inherit;
 }
 
@@ -93,7 +93,7 @@ const second = computed(() => {
 }
 
 .face + .face {
-  margin-left: -0.375rem;
+  margin-inline-start: -0.375rem;
 }
 
 .lines {

@@ -9,6 +9,7 @@ import { useCommands } from '../../composables/useCommands'
 import { useToast } from '../../composables/useToast'
 import { t } from '../../i18n'
 import { collectionPlaces } from '../../lib/collectionPlaces'
+import { isComposing } from '../../lib/keys'
 
 const { url, defaultName, draftId } = defineProps<{
   url: string
@@ -157,7 +158,9 @@ async function save() {
           type="text"
           :placeholder="t('collections.saveNamePlaceholder')"
           spellcheck="false"
-          @keydown.enter.prevent="save"
+          autocorrect="off"
+          autocapitalize="off"
+          @keydown.enter.prevent="!isComposing($event) && save()"
         />
 
         <div class="head">{{ t('collections.saveCollection') }}</div>
@@ -170,6 +173,8 @@ async function save() {
             type="text"
             :placeholder="t('collections.saveFindPlace')"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             @keydown="onSearchKeydown"
           />
         </label>
@@ -263,7 +268,7 @@ async function save() {
 }
 
 .place {
-  @apply flex items-center gap-[0.5625rem] w-full min-h-9 px-2 rounded-[0.4375rem] border-none bg-transparent text-text text-left cursor-pointer;
+  @apply flex items-center gap-[0.5625rem] w-full min-h-9 px-2 rounded-[0.4375rem] border-none bg-transparent text-text text-start cursor-pointer;
   font: inherit;
   --wails-draggable: no-drag;
 }

@@ -123,7 +123,11 @@ function useListKeys(keys: ListKeys): void {
       () => keys.current(),
       () => {
         void nextTick(() => {
-          document.querySelector<HTMLElement>(keys.selected)?.scrollIntoView({ block: 'nearest' })
+          const row = document.querySelector<HTMLElement>(keys.selected)
+          // Focus follows the selection while it is in the list, so assistive technology reads the
+          // row the arrows moved to.
+          if (row && document.activeElement?.closest('[role="tree"], [role="listbox"]') === row.closest('[role="tree"], [role="listbox"]')) row.focus()
+          row?.scrollIntoView({ block: 'nearest' })
         })
       }
   )

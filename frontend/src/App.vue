@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useEnvironmentsStore } from './stores/environments'
 import { useCollectionKeys } from './composables/useTreeNavigation'
 import { useRecordsStore } from './stores/records'
@@ -25,13 +25,8 @@ import AppSidebarRail from './components/layout/AppSidebarRail.vue'
 import AppHeader from './components/layout/AppHeader.vue'
 import AppContent from './components/layout/AppContent.vue'
 import AppStatusBar from './components/layout/AppStatusBar.vue'
-import EnvironmentsSheet from './components/environments/EnvironmentsSheet.vue'
 import SearchPalette from './components/search/SearchPalette.vue'
-import WorkspacesSheet from './components/workspaces/WorkspacesSheet.vue'
-import CookiesSheet from './components/cookies/CookiesSheet.vue'
 import UnsavedDialog from './components/ui/UnsavedDialog.vue'
-import SignInModal from './components/cloud/SignInModal.vue'
-import SignOutSheet from './components/cloud/SignOutSheet.vue'
 import McpConfirmSheet from './components/settings/McpConfirmSheet.vue'
 import UnpublishDialog from './components/cloud/UnpublishDialog.vue'
 import ImportDialog from './components/transfer/ImportDialog.vue'
@@ -48,6 +43,13 @@ import { useCommands } from './composables/useCommands'
 import { usePlatform } from './composables/usePlatform'
 import { useWailsEvent } from './composables/useWailsEvent'
 import { useAppMenu } from './composables/useAppMenu'
+
+// Sheets that only mount once asked for load with their first opening, not with the window.
+const EnvironmentsSheet = defineAsyncComponent(() => import('./components/environments/EnvironmentsSheet.vue'))
+const WorkspacesSheet = defineAsyncComponent(() => import('./components/workspaces/WorkspacesSheet.vue'))
+const CookiesSheet = defineAsyncComponent(() => import('./components/cookies/CookiesSheet.vue'))
+const SignInModal = defineAsyncComponent(() => import('./components/cloud/SignInModal.vue'))
+const SignOutSheet = defineAsyncComponent(() => import('./components/cloud/SignOutSheet.vue'))
 
 const { loadPlan, refreshPlan } = usePlan()
 

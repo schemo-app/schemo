@@ -201,6 +201,8 @@ watch(() => records.workspaceId, collapseRepeats)
             v-model="records.historyQuery"
             class="hist-search-input"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             :placeholder="t('history.filterPlaceholder')"
             :aria-label="t('history.filterPlaceholder')"
         />
@@ -319,7 +321,7 @@ watch(() => records.workspaceId, collapseRepeats)
       >
         {{ captureAction }}
       </button>
-      <button class="hist-rec-btn" @click="exportHar()">
+      <button type="button" class="hist-rec-btn" @click="exportHar()">
         {{ t('files.exportHar') }}
       </button>
     </div>
@@ -541,7 +543,7 @@ watch(() => records.workspaceId, collapseRepeats)
 
 .hist-actions {
   @apply flex items-center min-w-0;
-  margin-left: auto;
+  margin-inline-start: auto;
   gap: 0.625rem;
 }
 
@@ -680,7 +682,7 @@ watch(() => records.workspaceId, collapseRepeats)
 }
 
 .hist-row {
-  @apply grid w-full items-center border-0 bg-transparent text-left cursor-pointer;
+  @apply grid w-full items-center border-0 bg-transparent text-start cursor-pointer;
   grid-template-columns: 3.25rem minmax(0, 1fr) 3.5rem min(9.375rem, 25%) 1.625rem var(--clock-width);
   column-gap: 0.5rem;
   height: 2rem;
@@ -706,7 +708,7 @@ watch(() => records.workspaceId, collapseRepeats)
 }
 
 .hist-row.indented {
-  padding-left: 1.75rem;
+  padding-inline-start: 1.75rem;
 }
 
 .hist-group {

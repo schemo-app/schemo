@@ -31,7 +31,7 @@ const { view } = useEditorView({
       history(),
       keymap.of([...defaultKeymap, ...historyKeymap]),
       ...(placeholder ? [placeholderExt(placeholder)] : []),
-      EditorView.contentAttributes.of({ spellcheck: 'false', ...(label ? { 'aria-label': label } : {}) }),
+      EditorView.contentAttributes.of({ spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off', ...(label ? { 'aria-label': label } : {}) }),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) emit('update:modelValue', update.state.doc.toString())
       }),

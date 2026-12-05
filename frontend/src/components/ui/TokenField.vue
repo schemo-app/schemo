@@ -33,6 +33,8 @@ function syncScroll(e: Event) {
       :class="[valueClass, { 'row-input-veiled': hasTokens }]"
       :placeholder
       spellcheck="false"
+      autocorrect="off"
+      autocapitalize="off"
       @input="emit('change', ($event.target as HTMLInputElement).value); syncScroll($event)"
       @scroll="syncScroll"
     />

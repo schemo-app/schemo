@@ -91,7 +91,7 @@ const INK: Record<string, string> = {
       <div
         class="tree-row"
         :class="{ selected: node.path === selected, hit: matchesSearch(node) }"
-        :style="{ paddingLeft: `${0.75 + (node.depth - 1) * 1.125}rem`, '--guides': `${(node.depth - 1) * 1.125}rem` }"
+        :style="{ paddingInlineStart: `${0.75 + (node.depth - 1) * 1.125}rem`, '--guides': `${(node.depth - 1) * 1.125}rem` }"
         @click="pick(node, $event)"
         @dblclick="wantToggle(node)"
         @contextmenu.prevent="emit('inspect', node.path, $event)"
@@ -131,7 +131,7 @@ const INK: Record<string, string> = {
 .tree-row {
   @apply flex items-center cursor-default;
   height: 1.75rem;
-  padding-right: 1rem;
+  padding-inline-end: 1rem;
   white-space: nowrap;
   min-width: 0;
   background-image: repeating-linear-gradient(to right, transparent 0 0.46875rem, var(--border) 0.46875rem 0.53125rem, transparent 0.53125rem 1.125rem);
@@ -184,7 +184,7 @@ const INK: Record<string, string> = {
 
 .tree-colon {
   @apply flex-none text-text-tertiary;
-  margin-right: 0.3125rem;
+  margin-inline-end: 0.3125rem;
 }
 
 .tree-val {

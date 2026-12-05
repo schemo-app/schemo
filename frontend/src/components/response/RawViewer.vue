@@ -150,6 +150,7 @@ function buildState(doc: string, look: ReaderLook): EditorState {
         'Unfold line': t('response.raw.unfoldLine'),
       }),
       EditorState.readOnly.of(true),
+      EditorView.contentAttributes.of({ 'aria-label': t('response.tabs.body') }),
       EditorView.editable.of(false),
       queryField,
       matchField,

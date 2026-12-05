@@ -79,7 +79,7 @@ const LINES = [22, 58, 34, 46, 28, 52]
 .skeleton-meta {
   @apply flex flex-none items-center self-center;
   gap: 0.625rem;
-  padding-left: 0.5rem;
+  padding-inline-start: 0.5rem;
 }
 
 .skeleton-status {

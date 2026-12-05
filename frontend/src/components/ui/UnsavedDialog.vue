@@ -62,7 +62,7 @@ watch(
   @apply border-0 cursor-pointer;
   height: 2rem;
   padding: 0 0.75rem;
-  margin-left: -0.75rem;
+  margin-inline-start: -0.75rem;
   border-radius: 0.5rem;
   background: transparent;
   color: var(--text-secondary);

@@ -440,6 +440,8 @@ useEventListener(window, 'keydown', onWindowKeydown)
           class="resp-search-input mono"
           :placeholder="searchPlaceholder"
           spellcheck="false"
+          autocorrect="off"
+          autocapitalize="off"
           @keydown="onSearchKey"
         />
         <span v-if="searchCount" class="resp-search-count">{{ searchCount }}</span>

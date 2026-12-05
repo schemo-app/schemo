@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import Icon from '../ui/Icon.vue'
 import { t } from '../../i18n'
+import { isCommitEnter } from '../../lib/keys'
 
 // Short words written one at a time: Enter or a comma makes a chip, Backspace on an empty field
 // takes the last one back, and leaving the field keeps what was written.
@@ -22,7 +23,7 @@ function remove(value: string) {
 }
 
 function onKey(event: KeyboardEvent) {
-  if (event.key === 'Enter' || event.key === ',') {
+  if (isCommitEnter(event) || event.key === ',') {
     event.preventDefault()
     addChip()
   } else if (event.key === 'Backspace' && !draft.value && values.length) {
@@ -43,6 +44,8 @@ function onKey(event: KeyboardEvent) {
       v-model="draft"
       type="text"
       spellcheck="false"
+      autocorrect="off"
+      autocapitalize="off"
       :placeholder="placeholder"
       @keydown="onKey"
       @blur="addChip"

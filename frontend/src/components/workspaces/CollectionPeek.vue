@@ -8,6 +8,7 @@ import { useCollectionsStore } from '../../stores/collections'
 import { t } from '../../i18n'
 import Icon from '../ui/Icon.vue'
 import SearchField from '../ui/SearchField.vue'
+import { isComposing } from '../../lib/keys'
 
 const { collection } = defineProps<{ collection: Collection }>()
 const emit = defineEmits<{ open: [id: string] }>()
@@ -45,7 +46,7 @@ function openFirst() {
 </script>
 
 <template>
-  <SearchField v-model="query" :label="searchLabel" @keydown.enter.prevent="openFirst">
+  <SearchField v-model="query" :label="searchLabel" @keydown.enter.prevent="!isComposing($event) && openFirst()">
     <span class="navigation-popover-count">{{ query.trim() ? `${rows.length} / ${count}` : count }}</span>
   </SearchField>
   <div class="navigation-popover-list">
@@ -83,7 +84,7 @@ function openFirst() {
 }
 
 .peek-row.folder {
-  padding-left: calc(0.3125rem + var(--peek-depth) * 1.0625rem);
+  padding-inline-start: calc(0.3125rem + var(--peek-depth) * 1.0625rem);
 }
 
 .peek-row:hover,

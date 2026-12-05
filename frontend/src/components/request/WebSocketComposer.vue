@@ -115,7 +115,7 @@ function oneLine(text: string) {
 
 .ws-saved-row {
   gap: 0.5rem;
-  padding-right: 0.25rem;
+  padding-inline-end: 0.25rem;
 }
 
 .ws-saved-text {
