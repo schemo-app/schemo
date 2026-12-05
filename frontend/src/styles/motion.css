@@ -1,0 +1,33 @@
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+@keyframes busy-bar {
+  0% {
+    inset-inline-start: -34%;
+  }
+  100% {
+    inset-inline-start: 100%;
+  }
+}
+
+@keyframes panel-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}

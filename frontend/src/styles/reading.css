@@ -1,0 +1,47 @@
+.cookie-added {
+  color: var(--green-text);
+}
+
+.cookie-replaced {
+  color: var(--accent);
+}
+
+.cookie-deleted {
+  color: var(--red-text);
+}
+
+.cookie-kept-out {
+  color: var(--text-tertiary);
+}
+
+.reading-strip {
+  @apply relative flex items-stretch;
+  gap: 2px;
+}
+
+.reading-tab {
+  @apply grid items-center justify-items-start whitespace-nowrap text-text-secondary cursor-pointer bg-transparent border-0;
+  padding: 0 0.5rem;
+  font-size: var(--text-13);
+  font-weight: 400;
+  box-shadow: inset 0 -2px 0 transparent;
+  --wails-draggable: no-drag;
+  transition: color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.reading-tab:hover {
+  @apply text-text;
+}
+
+.reading-tab[data-state='active'] {
+  @apply font-medium text-text;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.reading-tab-count {
+  @apply font-normal text-text-tertiary;
+}
+
+.reading-tab-count.failed {
+  color: var(--red-text);
+}

@@ -1,0 +1,178 @@
+.ja-root {
+  @apply py-2;
+}
+
+.ja-section-title {
+  @apply text-11 uppercase tracking-wider text-text-tertiary pt-2 px-4 pb-1;
+}
+
+/* A title inside an already indented block starts at the block's edge. */
+.ja-section-title.flush {
+  padding-inline-start: 0;
+}
+
+.ja-link {
+  @apply flex items-baseline gap-2 py-0.5 px-4;
+}
+
+.ja-link-name {
+  @apply flex-none min-w-13 text-12 text-text-secondary;
+}
+
+.ja-meta-value {
+  @apply text-12 text-text;
+}
+
+mark.search-match {
+  @apply rounded-xs;
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  color: inherit;
+}
+
+mark.search-match.current {
+  @apply text-white;
+  background: var(--orange);
+}
+
+.ja-resource {
+  @apply mx-4 my-1.5 rounded-lg bg-bg overflow-hidden;
+  border: 1px solid var(--border);
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.ja-resource.highlight {
+  animation: ja-highlight-flash 1.4s ease-out;
+}
+
+@keyframes ja-highlight-flash {
+  from {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  to {
+    border-color: var(--border);
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
+.ja-resource-head {
+  @apply flex items-center gap-2 py-2 px-3 cursor-pointer select-none w-full text-start border-none bg-transparent text-text;
+  font: inherit;
+}
+
+.ja-resource-head:hover {
+  @apply bg-bg-hover;
+}
+
+.ja-caret {
+  @apply inline-grid place-items-center w-3 h-3 flex-none text-text-tertiary;
+  font: var(--mono-size)/1 var(--mono);
+  transition: transform 0.12s ease;
+}
+
+.ja-caret.open {
+  @apply rotate-90;
+}
+
+.ja-type-badge {
+  @apply text-11 text-purple py-px px-1.5 rounded-sm;
+  font-family: var(--mono);
+  background: color-mix(in srgb, var(--purple) 14%, transparent);
+}
+
+.ja-id {
+  @apply text-12 text-text-secondary;
+  font-family: var(--mono);
+}
+
+.ja-label {
+  @apply text-text font-medium overflow-hidden text-ellipsis whitespace-nowrap;
+}
+
+.ja-body {
+  @apply pt-1 px-3 pb-2.5 ps-7.5 border-t border-border;
+}
+
+.ja-attr {
+  @apply flex gap-2 py-0.5 text-12;
+  font-family: var(--mono);
+}
+
+.ja-attr-key,
+.ja-attr-val {
+  @apply cursor-pointer rounded-xs py-0 px-0.5 -mx-0.5;
+}
+
+.ja-attr-key:hover,
+.ja-attr-val:hover {
+  @apply bg-bg-hover;
+}
+
+.ja-attr-key.copied,
+.ja-attr-val.copied {
+  @apply bg-accent-soft;
+}
+
+.ja-attr-key {
+  @apply text-text-secondary min-w-30 flex-none;
+}
+
+.ja-attr-val {
+  @apply text-text break-words select-text;
+}
+
+.ja-attr-val.str {
+  @apply text-tok-str;
+}
+
+.ja-attr-val.num,
+.ja-attr-val.bool {
+  @apply text-tok-num;
+}
+
+.ja-attr-val.null {
+  @apply text-tok-null;
+}
+
+.ja-rel {
+  @apply py-0.5;
+}
+
+.ja-rel-name {
+  @apply text-text-secondary text-12 font-medium me-1.5;
+}
+
+.ja-rel-targets {
+  @apply inline-flex flex-wrap gap-1.5;
+}
+
+.rel-chip {
+  @apply inline-flex items-center gap-1.5 text-11 py-0.5 px-2 rounded-xl cursor-pointer select-none;
+  font-family: var(--mono);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-inset);
+  transition: border-color 0.15s ease;
+}
+
+.rel-chip:hover {
+  border-color: var(--accent);
+}
+
+.rel-chip.in-doc {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.rel-chip.fetchable {
+  @apply border-dashed;
+  color: var(--orange);
+  border-color: color-mix(in srgb, var(--orange) 50%, transparent);
+}
+
+.rel-chip.missing {
+  @apply text-text-tertiary cursor-default;
+}
+
+.rel-chip-empty {
+  @apply text-text-tertiary italic;
+}

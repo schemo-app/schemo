@@ -1,0 +1,111 @@
+.cap-btn {
+  @apply flex items-center justify-center w-11.5 h-full border-none bg-transparent text-text cursor-pointer;
+  --wails-draggable: no-drag;
+}
+
+.cap-btn:hover {
+  @apply bg-bg-hover;
+}
+
+.cap-btn.cap-close:hover {
+  background: #c42b1c;
+  @apply text-white;
+}
+
+.cap-icon {
+  @apply relative block;
+}
+
+.cap-icon-minus {
+  @apply w-2.5 h-px bg-current;
+}
+
+.cap-icon-square {
+  @apply w-2.5 h-2.5 border border-current box-border;
+}
+
+.cap-icon-restore {
+  @apply w-2.5 h-2.5;
+}
+
+.cap-icon-restore-back {
+  @apply absolute top-0 end-0 w-1.5 h-1.5 border-t border-e border-current box-border;
+}
+
+.cap-icon-restore-front {
+  @apply absolute bottom-0 start-0 w-1.5 h-1.5 border border-current box-border;
+}
+
+.cap-icon-close {
+  @apply w-2.5 h-2.5;
+}
+
+.cap-icon-close-bar {
+  @apply absolute top-1/2 start-1/2 w-3.5 h-px bg-current;
+  transform-origin: center;
+}
+
+.cap-icon-close-bar-1 {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.cap-icon-close-bar-2 {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+:root[data-linux] .header-caps {
+  align-items: center;
+  gap: 0.75rem;
+  padding-inline-start: 0.5rem;
+}
+
+:root[data-linux] .cap-btn {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--chip);
+  color: var(--text);
+  cursor: default;
+}
+
+:root[data-linux] .cap-btn.cap-close {
+  margin-inline-end: 0.625rem;
+}
+
+:root[data-linux] .cap-btn:hover,
+:root[data-linux] .cap-btn.cap-close:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+:root[data-linux] .cap-btn:active {
+  background: var(--bg-active);
+}
+
+:root[data-linux] .cap-icon-minus {
+  width: 0.5rem;
+}
+
+:root[data-linux] .cap-icon-square,
+:root[data-linux] .cap-icon-restore,
+:root[data-linux] .cap-icon-close {
+  width: 0.5rem;
+  height: 0.5rem;
+}
+
+:root[data-linux] .cap-icon-restore-back,
+:root[data-linux] .cap-icon-restore-front {
+  width: 0.375rem;
+  height: 0.375rem;
+}
+
+:root[data-linux] .cap-icon-close-bar {
+  width: 0.75rem;
+}
+
+:root[data-linux] .about-bar .cap-btn,
+:root[data-linux] .settings-bar .cap-btn,
+:root[data-linux] .update-bar .cap-btn {
+  top: 50%;
+  transform: translateY(-50%);
+}

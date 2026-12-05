@@ -1,0 +1,59 @@
+.panel-method {
+  @apply flex-none;
+  width: calc(var(--method-chars) * 1ch);
+  line-height: normal;
+  font-family: var(--mono);
+  font-size: var(--text-10);
+  font-weight: 550;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.method-get {
+  color: var(--m-get);
+}
+
+.method-plate.method-get {
+  background: var(--green-soft);
+}
+
+.method-post {
+  color: var(--m-post);
+}
+
+.method-plate.method-post {
+  background: var(--orange-soft);
+}
+
+.method-put {
+  color: var(--m-put);
+}
+
+.method-plate.method-put,
+.method-plate.method-other {
+  background: var(--accent-soft);
+}
+
+.method-patch {
+  color: var(--m-patch);
+}
+
+.method-plate.method-patch {
+  background: color-mix(in srgb, var(--purple) 14%, transparent);
+}
+
+.method-delete {
+  color: var(--m-del);
+}
+
+.method-plate.method-delete {
+  background: var(--red-soft);
+}
+
+.method-ws {
+  color: var(--m-ws);
+}
+
+.method-other {
+  color: var(--m-put);
+}

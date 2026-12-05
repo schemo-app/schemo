@@ -1,0 +1,21 @@
+.toolbar {
+  @apply flex items-center justify-end gap-2 h-11 px-5 border-b bg-bg;
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.toolbar .btn {
+  height: 1.875rem;
+  padding: 0 0.75rem;
+  border-radius: 0.4375rem;
+  font-size: var(--text-13);
+  font-weight: 500;
+  background: var(--bg-inset);
+  border-color: var(--border);
+  box-shadow: none;
+}
+
+.toolbar .icon-btn--outline {
+  background: var(--bg-inset);
+  border-color: var(--border);
+  box-shadow: none;
+}
