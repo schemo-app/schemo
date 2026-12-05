@@ -121,7 +121,7 @@ type VariableInput struct {
 	Collection  string `json:"collection,omitempty" jsonschema:"collection id: write the environment's value for that collection only"`
 	Name        string `json:"name"`
 	Value       string `json:"value"`
-	Secret      bool   `json:"secret,omitempty" jsonschema:"store as a secret; its value is never returned to MCP"`
+	Secret      bool   `json:"secret,omitzero" jsonschema:"store as a secret; its value is never returned to MCP"`
 }
 
 // A workspace is explicit on every edit; a guessed id cannot escape the allowed scope.

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"schemo/internal/convert/command"
 	"schemo/internal/db"
-	"schemo/internal/desktop"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
 	"schemo/internal/workspace"
@@ -28,7 +27,7 @@ type Drafts struct {
 	ids         platform.IDGen
 	collections *workspace.Collections
 	records     *History
-	host        *desktop.Host
+	dialogs     Dialogs
 }
 
 // DraftDeps is what a Drafts is made of; the window's composition fills it once.
@@ -44,13 +43,13 @@ type DraftDeps struct {
 	IDs         platform.IDGen
 	Collections *workspace.Collections
 	History     *History
-	Host        *desktop.Host
+	Dialogs     Dialogs
 }
 
 func NewDrafts(d DraftDeps) *Drafts {
 	return &Drafts{store: d.Store, scope: d.Scope, vars: d.Vars, jar: d.Jar, files: d.Files,
 		auth: d.Auth, net: d.Net, engine: d.Engine, ids: d.IDs, collections: d.Collections, records: d.History,
-		host: d.Host}
+		dialogs: d.Dialogs}
 }
 
 // Preview is what a draft implies without sending: unresolved names, added rows, the token state and
@@ -366,7 +365,7 @@ func (s *Drafts) FormatBody(kind domain.BodyKind, text string, indent domain.Ind
 // PickBodyFile asks for the file a body carries and answers with its path, or with nothing when
 // the dialog was closed. The filter is deliberately wide: a form field can be any file.
 func (s *Drafts) PickBodyFile(title string, kindName string) (string, error) {
-	return s.host.OpenFile(title, application.FileFilter{DisplayName: kindName, Pattern: "*"})
+	return s.dialogs.OpenFile(title, application.FileFilter{DisplayName: kindName, Pattern: "*"})
 }
 
 // above is what the levels around a saved request answer. A tab's draft is in no tree.

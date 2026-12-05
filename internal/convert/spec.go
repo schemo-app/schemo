@@ -11,7 +11,6 @@ import (
 
 	"schemo/internal/convert/merge"
 	"schemo/internal/convert/openapi"
-	"schemo/internal/desktop"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
 	"schemo/internal/workspace"
@@ -25,7 +24,7 @@ type Specs struct {
 	files        *platform.FileReader
 	remote       Remote
 	ids          platform.IDGen
-	host         *desktop.Host
+	host         Host
 	staged       pending[stagedSpec]
 }
 
@@ -42,7 +41,7 @@ func NewSpecs(
 	files *platform.FileReader,
 	remote Remote,
 	ids platform.IDGen,
-	host *desktop.Host,
+	host Host,
 ) *Specs {
 	return &Specs{
 		collections: collections, environments: environments, files: files, remote: remote,

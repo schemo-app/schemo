@@ -160,11 +160,11 @@ func sampleRecord(id string, source domain.RecordSource) domain.Record {
 			TabID:      7,
 			TabTitle:   "Example",
 		},
-		DNSUs:      micros(1000),
-		ConnectUs:  micros(2000),
-		TLSUs:      micros(3000),
-		WaitUs:     micros(4000),
-		DownloadUs: micros(5000),
+		DNSUs:      new(int64(1000)),
+		ConnectUs:  new(int64(2000)),
+		TLSUs:      new(int64(3000)),
+		WaitUs:     new(int64(4000)),
+		DownloadUs: new(int64(5000)),
 		RequestHeaders: []domain.HeaderPair{
 			{Name: "Accept", Value: "application/vnd.api+json"},
 		},
@@ -180,14 +180,6 @@ func sampleRecord(id string, source domain.RecordSource) domain.Record {
 		ResponseBody: &domain.BodyRef{Inline: `{"data":[]}`, Size: 11},
 	}
 }
-
-// micros is a phase length for the fixtures: the field is a pointer, because a phase that did not
-// happen is not the same as one that took no time.
-func micros(us int64) *int64 { return &us }
-
-// code is a status for the fixtures, a pointer for the same reason: a request that never came back
-// has no status, which is not the same as one that came back with a zero in it.
-func code(status int) *int { return &status }
 
 func ids(rows []domain.Record) []string {
 	out := make([]string, len(rows))

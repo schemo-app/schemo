@@ -16,7 +16,7 @@ type WindowPlacement struct {
 	Y         int  `json:"y"`
 	Width     int  `json:"width"`
 	Height    int  `json:"height"`
-	Maximised bool `json:"maximised,omitempty"`
+	Maximised bool `json:"maximised,omitzero"`
 }
 
 func (p WindowPlacement) known() bool {

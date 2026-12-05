@@ -8,8 +8,8 @@ import (
 	"strconv"
 
 	"schemo/internal/convert/har"
-	"schemo/internal/desktop"
 	"schemo/internal/domain"
+	"schemo/internal/platform"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -25,7 +25,7 @@ func (s *History) ExportHar(ctx context.Context, title, tabKey string) (bool, er
 	if err != nil {
 		return false, err
 	}
-	path, err := s.host.SaveFile(title, harFileName(name), harFilter...)
+	path, err := s.dialogs.SaveFile(title, harFileName(name), harFilter...)
 	if err != nil || path == "" {
 		return false, err
 	}
@@ -38,7 +38,7 @@ func (s *History) ExportHar(ctx context.Context, title, tabKey string) (bool, er
 // harFileName is a name the page can be recognised by and no file system refuses: `/` and `:` are
 // legal in a host and not in a file's.
 func harFileName(name string) string {
-	return desktop.SafeFileName(name, "session", ".har")
+	return platform.SafeFileName(name, "session", ".har")
 }
 
 // har exports one tab's capture (or all of it, for an empty key) as HAR. Tab keys must match

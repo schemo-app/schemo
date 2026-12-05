@@ -430,12 +430,12 @@ type SyncStatus struct {
 	Waiting    map[string][]domain.QueuedChange `json:"waiting,omitempty"`
 	Failure    *domain.Failure                  `json:"failure,omitempty"`
 	Conflict   *Conflict                        `json:"conflict,omitempty"`
-	RoundAt    int64                            `json:"roundAt,omitempty"`
-	ContentAt  int64                            `json:"contentAt,omitempty"`
-	HistoryAt  int64                            `json:"historyAt,omitempty"`
+	RoundAt    int64                            `json:"roundAt,omitzero"`
+	ContentAt  int64                            `json:"contentAt,omitzero"`
+	HistoryAt  int64                            `json:"historyAt,omitzero"`
 	// RetryAt is when the engine will try the round that failed again, zero when the last round was
 	// fine: the row counts the seconds down from it.
-	RetryAt int64 `json:"retryAt,omitempty"`
+	RetryAt int64 `json:"retryAt,omitzero"`
 }
 
 // Conflict represents a local change overwritten by the server.

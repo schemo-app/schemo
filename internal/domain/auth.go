@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"maps"
 	"net/http"
 )
 
@@ -80,9 +81,7 @@ func (a Auth) Normalized() Auth {
 		return NewAuth(a.Type)
 	}
 	out := make(map[string]string, len(a.Fields)+len(scheme.Fields))
-	for key, value := range a.Fields {
-		out[key] = value
-	}
+	maps.Copy(out, a.Fields)
 	for _, field := range scheme.Fields {
 		if _, given := out[field.Key]; !given && field.Default != "" {
 			out[field.Key] = field.Default
@@ -93,9 +92,7 @@ func (a Auth) Normalized() Auth {
 
 func (a Auth) With(key, value string) Auth {
 	fields := make(map[string]string, len(a.Fields)+1)
-	for k, v := range a.Fields {
-		fields[k] = v
-	}
+	maps.Copy(fields, a.Fields)
 	fields[key] = value
 	return Auth{Type: a.Type, Fields: fields}
 }
@@ -123,10 +120,10 @@ type Field struct {
 	Hint        string     `json:"hint,omitempty"`
 	Options     []Option   `json:"options,omitempty"`
 	Default     string     `json:"default,omitempty"`
-	Secret      bool       `json:"secret,omitempty"`
-	Full        bool       `json:"full,omitempty"`
-	Mono        bool       `json:"mono,omitempty"`
-	Height      int        `json:"height,omitempty"`
+	Secret      bool       `json:"secret,omitzero"`
+	Full        bool       `json:"full,omitzero"`
+	Mono        bool       `json:"mono,omitzero"`
+	Height      int        `json:"height,omitzero"`
 	When        *Condition `json:"when,omitempty"`
 }
 
@@ -144,8 +141,8 @@ type Scheme struct {
 	Note        string   `json:"note,omitempty"`
 	Fields      []Field  `json:"fields"`
 	Primary     bool     `json:"primary"`
-	NeedsParent bool     `json:"needsParent,omitempty"`
-	Fetches     bool     `json:"fetches,omitempty"`
+	NeedsParent bool     `json:"needsParent,omitzero"`
+	Fetches     bool     `json:"fetches,omitzero"`
 }
 
 // grants is the condition "only for these grants": OAuth 2 asks different questions of each of its
@@ -353,7 +350,7 @@ type AuthOutput struct {
 
 type AuthToken struct {
 	Held      bool  `json:"held"`
-	ExpiresAt int64 `json:"expiresAt,omitempty"`
+	ExpiresAt int64 `json:"expiresAt,omitzero"`
 }
 
 type SignInPage struct {

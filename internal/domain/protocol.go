@@ -74,14 +74,14 @@ type SchemaSource struct {
 	// slashes. Files added to the folder later are read.
 	Skipped []string `json:"skipped,omitempty"`
 	// What the source gave when it was last read, so the list of sources shows it without reading.
-	LoadedAt int64        `json:"loadedAt,omitempty"`
-	Methods  int          `json:"methods,omitempty"`
+	LoadedAt int64        `json:"loadedAt,omitzero"`
+	Methods  int          `json:"methods,omitzero"`
 	Files    []SchemaFile `json:"files,omitempty"`
 }
 
 type SchemaFile struct {
 	Name    string `json:"name"`
-	Methods int    `json:"methods,omitempty"`
+	Methods int    `json:"methods,omitzero"`
 }
 
 type MessageFormat string
@@ -104,7 +104,7 @@ type StreamMessage struct {
 	Name      string `json:"name,omitempty"`
 	ID        string `json:"id,omitempty"`
 	Data      string `json:"data"`
-	Binary    bool   `json:"binary,omitempty"`
+	Binary    bool   `json:"binary,omitzero"`
 	Bytes     int    `json:"bytes"`
 }
 
@@ -113,7 +113,7 @@ type ProtocolRecord struct {
 	Protocol     Protocol       `json:"protocol,omitempty"`
 	Options      *ReplayOptions `json:"options,omitempty"`
 	Operation    string         `json:"operation,omitempty"`
-	MessageCount int            `json:"messageCount,omitempty"`
+	MessageCount int            `json:"messageCount,omitzero"`
 }
 
 // ReplayOptions keeps the settings needed to repeat an exchange from history.

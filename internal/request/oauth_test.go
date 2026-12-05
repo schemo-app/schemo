@@ -159,7 +159,7 @@ func TestATokenIsAskedForOnceAndKept(t *testing.T) {
 	auth := oauthAuth(map[string]string{
 		"grant": "client_credentials", "tokenUrl": srv.URL, "clientId": "id", "clientSecret": "secret",
 	})
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		if _, err := materializer.Materialize(context.Background(), auth,
 			domain.AuthRequest{}); err != nil {
 			t.Fatalf("Materialize: %v", err)
@@ -203,7 +203,7 @@ func TestATokenAboutToDieIsAskedForAgain(t *testing.T) {
 	auth := oauthAuth(map[string]string{
 		"grant": "client_credentials", "tokenUrl": srv.URL, "clientId": "id", "clientSecret": "secret",
 	})
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if _, err := materializer.Materialize(context.Background(), auth,
 			domain.AuthRequest{}); err != nil {
 			t.Fatalf("Materialize: %v", err)

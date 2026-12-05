@@ -74,75 +74,31 @@ func (s *History) executeAttempt(
 	if err != nil {
 		return domain.Record{}, err
 	}
-	cancelled := domain.Record{
-		RecordSummary: domain.RecordSummary{ID: id, ProtocolRecord: domain.ProtocolRecord{Protocol: in.Protocol}},
-		Cancelled:     true,
-	}
+	cancelled := cancelledRecord(id, in.Protocol)
 	if ctx.Err() != nil {
 		return cancelled, nil
 	}
-	pass := domain.ScriptPass{
-		// The scripts of a run share one scope, and a request sent on its own is a run of one: what
-		// the record keeps is the run it names, which for a send on its own is none.
-		Run:      runScope(in.Run, id),
-		RecordID: id,
-		NodeID:   in.Node,
-		Request: &domain.ScriptRequest{
-			Method:   in.Method,
-			URL:      in.URL,
-			Headers:  in.Headers,
-			Body:     in.Body,
-			BodyKind: in.BodyKind,
-		},
-	}
-
+	pass := scriptPassOf(in, id)
 	if s.screen != nil {
 		skip, err := s.screen.Before(ctx, workspace, &pass)
-		if ctx.Err() != nil {
+		switch {
+		case ctx.Err() != nil:
 			return cancelled, nil
-		}
-		if err != nil {
+		case err != nil:
 			return domain.Record{}, err
-		}
-		if skip {
-			// Nothing was sent: return the attempt's shape so the caller learns it was stopped, not failed.
-			return domain.Record{
-				RecordSummary: domain.RecordSummary{
-					ProtocolRecord: domain.ProtocolRecord{Protocol: in.Protocol},
-					ID:             id,
-					Source:         domain.SourceManual,
-					Method:         pass.Request.Method,
-					URL:            in.MaskedURL,
-					StartedAt:      started,
-				},
-				Skipped: true,
-			}, nil
+		case skip:
+			return skippedRecord(active, in, pass), nil
 		}
 	}
 
 	masked := s.masked(ctx, in, pass.Request)
-	if stream := active.stream; stream != nil {
-		stream.opened = func(response *domain.Response) {
-			record := s.recordFrom(id, workspace, started, in, pass, masked, response)
-			record.SenderID = senderID
-			record.Active = true
-			stream.setRecord(record)
-			s.notifier.Publish(TopicStreamOpened, RequestFinished{ID: id, Record: record})
+	if active.stream != nil {
+		active.stream.opened = func(response *domain.Response) {
+			s.openStream(active, in, pass, masked, senderID, response)
 		}
 	}
 
-	resp, err := s.executor.Execute(ctx, Request{
-		Protocol: in.Protocol, rpc: in.rpc, Stream: active.stream,
-		ID:      id,
-		Method:  pass.Request.Method,
-		URL:     pass.Request.URL,
-		Headers: pass.Request.Headers,
-		Body:    pass.Request.Body,
-		Digest:  in.Digest,
-		// The jar the engine reads and writes on the way is this workspace's: a redirect is a second
-		// request, and the workspace is what the two hops have in common.
-		Workspace: workspace,
-	})
+	resp, err := s.executor.Execute(ctx, sentRequest(active, in, pass))
 	if err != nil {
 		return domain.Record{}, err
 	}
@@ -170,6 +126,79 @@ func (s *History) executeAttempt(
 	}
 	s.offer(ctx, workspace, rec.ID)
 	return rec, nil
+}
+
+func cancelledRecord(id string, protocol domain.Protocol) domain.Record {
+	return domain.Record{
+		RecordSummary: domain.RecordSummary{ID: id, ProtocolRecord: domain.ProtocolRecord{Protocol: protocol}},
+		Cancelled:     true,
+	}
+}
+
+// scriptPassOf is the request as the scripts see it before it is sent. The scripts of a run share
+// one scope, and a request sent on its own is a run of one: what the record keeps is the run it
+// names, which for a send on its own is none.
+func scriptPassOf(in SendInput, id string) domain.ScriptPass {
+	return domain.ScriptPass{
+		Run:      runScope(in.Run, id),
+		RecordID: id,
+		NodeID:   in.Node,
+		Request: &domain.ScriptRequest{
+			Method:   in.Method,
+			URL:      in.URL,
+			Headers:  in.Headers,
+			Body:     in.Body,
+			BodyKind: in.BodyKind,
+		},
+	}
+}
+
+// skippedRecord is an attempt a script stopped before anything was sent: it has the attempt's shape
+// so the caller learns it was stopped, not failed.
+func skippedRecord(active *attempt, in SendInput, pass domain.ScriptPass) domain.Record {
+	return domain.Record{
+		RecordSummary: domain.RecordSummary{
+			ProtocolRecord: domain.ProtocolRecord{Protocol: in.Protocol},
+			ID:             active.id,
+			Source:         domain.SourceManual,
+			Method:         pass.Request.Method,
+			URL:            in.MaskedURL,
+			StartedAt:      active.started,
+		},
+		Skipped: true,
+	}
+}
+
+// openStream tells the window a stream is open, with the record it will grow into.
+func (s *History) openStream(
+	active *attempt,
+	in SendInput,
+	pass domain.ScriptPass,
+	masked Masked,
+	senderID string,
+	response *domain.Response,
+) {
+	record := s.recordFrom(active.id, active.workspace, active.started, in, pass, masked, response)
+	record.SenderID = senderID
+	record.Active = true
+	active.stream.setRecord(record)
+	s.notifier.Publish(TopicStreamOpened, RequestFinished{ID: active.id, Record: record})
+}
+
+// sentRequest is what the engine sends: the request as the scripts left it.
+func sentRequest(active *attempt, in SendInput, pass domain.ScriptPass) Request {
+	return Request{
+		Protocol: in.Protocol, rpc: in.rpc, Stream: active.stream,
+		ID:      active.id,
+		Method:  pass.Request.Method,
+		URL:     pass.Request.URL,
+		Headers: pass.Request.Headers,
+		Body:    pass.Request.Body,
+		Digest:  in.Digest,
+		// The jar the engine reads and writes on the way is this workspace's: a redirect is a second
+		// request, and the workspace is what the two hops have in common.
+		Workspace: active.workspace,
+	}
 }
 
 // masked is the request as history keeps it. If masking fails the unmasked copy is not stored, since

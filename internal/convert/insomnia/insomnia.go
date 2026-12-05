@@ -96,7 +96,7 @@ type resource struct {
 	Environment    map[string]any `json:"environment,omitempty"`
 	Data           map[string]any `json:"data,omitempty" yaml:"-"`
 	Color          string         `json:"color,omitempty" yaml:"-"`
-	IsPrivate      bool           `json:"isPrivate,omitempty" yaml:"-"`
+	IsPrivate      bool           `json:"isPrivate,omitzero" yaml:"-"`
 }
 
 // field is a header, a parameter or a form field. Insomnia writes `disabled` and leaves it out when
@@ -104,7 +104,7 @@ type resource struct {
 type field struct {
 	Name        string `json:"name"`
 	Value       string `json:"value,omitempty"`
-	Disabled    bool   `json:"disabled,omitempty"`
+	Disabled    bool   `json:"disabled,omitzero"`
 	Type        string `json:"type,omitempty"`
 	FileName    string `json:"fileName,omitempty" yaml:"fileName"`
 	Description string `json:"description,omitempty"`
@@ -119,7 +119,7 @@ type body struct {
 
 type auth struct {
 	Type     string `json:"type,omitempty"`
-	Disabled bool   `json:"disabled,omitempty"`
+	Disabled bool   `json:"disabled,omitzero"`
 	Token    string `json:"token,omitempty"`
 	Prefix   string `json:"prefix,omitempty"`
 	Username string `json:"username,omitempty"`

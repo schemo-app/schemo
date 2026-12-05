@@ -6,7 +6,6 @@ import (
 	"sync/atomic"
 
 	"schemo/internal/db"
-	"schemo/internal/desktop"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
 )
@@ -34,7 +33,7 @@ type History struct {
 	secrets   SecretMasker
 	ids       platform.IDGen
 	build     platform.BuildInfo
-	host      *desktop.Host
+	dialogs   Dialogs
 
 	// sincePrune counts saves between retention checks; atomic because sends and runs save concurrently.
 	sincePrune atomic.Int32
@@ -43,7 +42,7 @@ type History struct {
 	stopping   bool
 }
 
-// HistoryDeps is what history is assembled from. Jar, Source, Screen, Secrets, Retention and Host may be nil
+// HistoryDeps is what history is assembled from. Jar, Source, Screen, Secrets, Retention and Dialogs may be nil
 // in a test that does not reach them.
 type HistoryDeps struct {
 	Store     *db.Store
@@ -57,14 +56,14 @@ type HistoryDeps struct {
 	Secrets   SecretMasker
 	IDs       platform.IDGen
 	Build     platform.BuildInfo
-	Host      *desktop.Host
+	Dialogs   Dialogs
 }
 
 func NewHistory(d HistoryDeps) *History {
 	return &History{
 		store: d.Store, scope: d.Scope, jar: d.Jar, executor: d.Executor, notifier: d.Notifier,
 		retention: d.Retention, source: d.Source, screen: d.Screen, secrets: d.Secrets, ids: d.IDs,
-		build: d.Build, host: d.Host,
+		build: d.Build, dialogs: d.Dialogs,
 		attempts: make(map[string]*attempt),
 	}
 }
@@ -103,10 +102,10 @@ type IngestInput struct {
 	DurationMs      int64               `json:"durationMs"`
 	// Everything below only exists for a record that came from a browser tab. `omitempty` is what
 	// says so on the wire, so a caller with no tab names none of them instead of spelling out zeros.
-	StartedAt  int64  `json:"startedAt,omitempty"`
-	WaitMs     int64  `json:"waitMs,omitempty"`
-	DownloadMs int64  `json:"downloadMs,omitempty"`
-	TabID      int    `json:"tabId,omitempty"`
+	StartedAt  int64  `json:"startedAt,omitzero"`
+	WaitMs     int64  `json:"waitMs,omitzero"`
+	DownloadMs int64  `json:"downloadMs,omitzero"`
+	TabID      int    `json:"tabId,omitzero"`
 	TabTitle   string `json:"tabTitle,omitempty"`
 	TabURL     string `json:"tabURL,omitempty"`
 	FavIconURL string `json:"favIconUrl,omitempty"`

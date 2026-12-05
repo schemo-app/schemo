@@ -124,7 +124,7 @@ func isFormPairs(body string) bool {
 	if !strings.Contains(body, "=") {
 		return false
 	}
-	for _, pair := range strings.Split(body, "&") {
+	for pair := range strings.SplitSeq(body, "&") {
 		if pair == "" || strings.ContainsAny(pair, " \t") {
 			return false
 		}
@@ -185,16 +185,11 @@ func pickURL(positionals []string) string {
 // hasLeftover reports positionals other than the chosen URL, so a second URL or a stray file name
 // is an error rather than a silently dropped argument.
 func hasLeftover(positionals []string, url string) bool {
-	rest := make([]string, 0, len(positionals))
-	removed := false
-	for _, p := range positionals {
-		if !removed && p == url {
-			removed = true
-			continue
-		}
-		rest = append(rest, p)
+	rest := len(positionals)
+	if slices.Contains(positionals, url) {
+		rest--
 	}
-	return len(rest) > 0
+	return rest > 0
 }
 
 // curlArgs is what the flags of a command said, before any of it is put together into a request.
@@ -239,89 +234,97 @@ func readCurlFlags(tokens []string) (curlArgs, Reason) {
 			raw = tokens[cursor]
 		}
 
-		flag, inline := splitFlag(raw)
-		if inline == nil && !strings.HasPrefix(raw, "-") {
+		if !strings.HasPrefix(raw, "-") {
 			args.positionals = append(args.positionals, raw)
 			continue
 		}
-
-		switch flag {
-		case "-X", "--request":
-			if v := take(tokens, &cursor, inline); v.set {
-				args.method = optString{value: strings.ToUpper(v.value), set: true}
-			}
-		case "-H", "--header":
-			// An empty argument is not a header; anything else is one even without a colon.
-			if v := take(tokens, &cursor, inline); v.set && v.value != "" {
-				args.entries = append(args.entries, parseHeaderArg(v.value))
-			}
-		case "-d", "--data", "--data-raw", "--data-binary", "--data-ascii":
-			if v := take(tokens, &cursor, inline); v.set {
-				args.data = append(args.data, v.value)
-			}
-		case "--data-urlencode":
-			if v := take(tokens, &cursor, inline); v.set {
-				args.data = append(args.data, urlencodeData(v.value))
-			}
-		case "--json":
-			if v := take(tokens, &cursor, inline); v.set {
-				args.data = append(args.data, v.value)
-				args.entries = append(args.entries,
-					headerEntry{name: "Content-Type", value: domain.MediaJSON})
-			}
-		case "--url":
-			if v := take(tokens, &cursor, inline); v.set {
-				args.explicitURL = v
-			}
-		case "-I", "--head":
-			args.method = optString{value: "HEAD", set: true}
-		case "-T", "--upload-file":
-			// curl uploads a file with PUT. The path itself goes: this app sends a body, and a file
-			// on the pasting machine's disk is what a command line cannot carry over.
-			if v := take(tokens, &cursor, inline); v.set && !args.method.set {
-				args.method = optString{value: "PUT", set: true}
-			}
-		case "-G", "--get":
-			args.get = true
-		case "-u", "--user":
-			if v := take(tokens, &cursor, inline); v.set {
-				args.user = v
-			}
-		case "-A", "--user-agent":
-			if v := take(tokens, &cursor, inline); v.set {
-				args.entries = append(args.entries, headerEntry{name: "User-Agent", value: v.value})
-			}
-		case "-b", "--cookie":
-			// A value without `=` names a cookie *file*, not a cookie.
-			if v := take(tokens, &cursor, inline); v.set && v.value != "" && strings.Contains(v.value, "=") {
-				args.entries = append(args.entries, headerEntry{name: "Cookie", value: v.value})
-			}
-		case "-F", "--form", "--form-string":
-			if v := take(tokens, &cursor, inline); v.set {
-				name, value, _ := strings.Cut(v.value, "=")
-				// `-F 'file=@path'` is an upload this app has no way to reproduce.
-				if strings.HasPrefix(value, "@") || strings.HasPrefix(value, "<") {
-					return curlArgs{}, ReasonUnsupportedMultipart
-				}
-				args.forms = append(args.forms, headerEntry{name: name, value: value})
-			}
-		case "--digest":
-			args.digest = true
-		case "--oauth2-bearer":
-			if v := take(tokens, &cursor, inline); v.set {
-				args.bearer = v
-			}
-		case "--ntlm", "--negotiate", "--anyauth", "--proxy-anyauth":
-			// Schemes this app has no answer for. Inventing a Basic credential for them would be
-			// sending one the command never asked for, so `-u` is left alone.
-			args.nonBasicAuth = true
-		default:
-			if curlFlags[flag] {
-				take(tokens, &cursor, inline)
-			}
+		flag, inline := splitFlag(raw)
+		value := func() optString { return take(tokens, &cursor, inline) }
+		if reason := args.apply(flag, value); reason != "" {
+			return curlArgs{}, reason
 		}
 	}
 	return args, ""
+}
+
+// apply records what one flag says. value takes the flag's argument; a flag that has none must not
+// call it, or the next operand would be swallowed.
+func (a *curlArgs) apply(flag string, value func() optString) Reason {
+	switch flag {
+	case "-X", "--request":
+		if v := value(); v.set {
+			a.method = optString{value: strings.ToUpper(v.value), set: true}
+		}
+	case "-H", "--header":
+		// An empty argument is not a header; anything else is one even without a colon.
+		if v := value(); v.set && v.value != "" {
+			a.entries = append(a.entries, parseHeaderArg(v.value))
+		}
+	case "-d", "--data", "--data-raw", "--data-binary", "--data-ascii":
+		if v := value(); v.set {
+			a.data = append(a.data, v.value)
+		}
+	case "--data-urlencode":
+		if v := value(); v.set {
+			a.data = append(a.data, urlencodeData(v.value))
+		}
+	case "--json":
+		if v := value(); v.set {
+			a.data = append(a.data, v.value)
+			a.entries = append(a.entries, headerEntry{name: "Content-Type", value: domain.MediaJSON})
+		}
+	case "--url":
+		if v := value(); v.set {
+			a.explicitURL = v
+		}
+	case "-I", "--head":
+		a.method = optString{value: "HEAD", set: true}
+	case "-T", "--upload-file":
+		// curl uploads a file with PUT. The path itself goes: this app sends a body, and a file
+		// on the pasting machine's disk is what a command line cannot carry over.
+		if v := value(); v.set && !a.method.set {
+			a.method = optString{value: "PUT", set: true}
+		}
+	case "-G", "--get":
+		a.get = true
+	case "-u", "--user":
+		if v := value(); v.set {
+			a.user = v
+		}
+	case "-A", "--user-agent":
+		if v := value(); v.set {
+			a.entries = append(a.entries, headerEntry{name: "User-Agent", value: v.value})
+		}
+	case "-b", "--cookie":
+		// A value without `=` names a cookie *file*, not a cookie.
+		if v := value(); v.set && strings.Contains(v.value, "=") {
+			a.entries = append(a.entries, headerEntry{name: "Cookie", value: v.value})
+		}
+	case "-F", "--form", "--form-string":
+		if v := value(); v.set {
+			name, field, _ := strings.Cut(v.value, "=")
+			// `-F 'file=@path'` is an upload this app has no way to reproduce.
+			if strings.HasPrefix(field, "@") || strings.HasPrefix(field, "<") {
+				return ReasonUnsupportedMultipart
+			}
+			a.forms = append(a.forms, headerEntry{name: name, value: field})
+		}
+	case "--digest":
+		a.digest = true
+	case "--oauth2-bearer":
+		if v := value(); v.set {
+			a.bearer = v
+		}
+	case "--ntlm", "--negotiate", "--anyauth", "--proxy-anyauth":
+		// Schemes this app has no answer for. Inventing a Basic credential for them would be
+		// sending one the command never asked for, so `-u` is left alone.
+		a.nonBasicAuth = true
+	default:
+		if curlFlags[flag] {
+			value()
+		}
+	}
+	return ""
 }
 
 // request puts what the flags said together: where it goes, what it carries, who it says it is and

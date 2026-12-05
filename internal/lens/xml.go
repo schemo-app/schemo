@@ -2,6 +2,7 @@ package lens
 
 import (
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -21,7 +22,7 @@ func parseXML(text string) (*node, error) {
 	prev := 0
 	for {
 		token, err := dec.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
@@ -114,56 +115,50 @@ func addAttributes(el *node, attrs []xml.Attr, tag string, base int) {
 
 // attributeSpans finds each attribute's extent in a start tag, name to end of value.
 func attributeSpans(tag string) [][2]int {
+	const space = " \t\r\n"
 	var spans [][2]int
-	i := 1
-	for i < len(tag) && !strings.ContainsRune(" \t\r\n/>", rune(tag[i])) {
-		i++
-	}
-	for i < len(tag) {
-		for i < len(tag) && strings.ContainsRune(" \t\r\n", rune(tag[i])) {
-			i++
-		}
+	i := skipUntil(tag, 1, space+"/>")
+	for {
+		i = skipWhile(tag, i, space)
 		if i >= len(tag) || tag[i] == '>' || tag[i] == '/' {
-			break
+			return spans
 		}
 		nameStart := i
-		for i < len(tag) && !strings.ContainsRune("= \t\r\n>/", rune(tag[i])) {
-			i++
-		}
-		nameEnd := i
-		for i < len(tag) && strings.ContainsRune(" \t\r\n", rune(tag[i])) {
-			i++
-		}
+		nameEnd := skipUntil(tag, i, "="+space+">/")
+		i = skipWhile(tag, nameEnd, space)
 		if i >= len(tag) || tag[i] != '=' {
 			// An attribute with no value is its name alone.
 			spans = append(spans, [2]int{nameStart, nameEnd})
 			continue
 		}
-		i++
-		for i < len(tag) && strings.ContainsRune(" \t\r\n", rune(tag[i])) {
-			i++
-		}
-		if i < len(tag) && tag[i] != '"' && tag[i] != '\'' {
-			for i < len(tag) && !strings.ContainsRune(" \t\r\n>", rune(tag[i])) {
-				i++
-			}
-			spans = append(spans, [2]int{nameStart, i})
-			continue
-		}
+		i = skipWhile(tag, i+1, space)
 		if i >= len(tag) {
-			break
+			return spans
 		}
-		quote := tag[i]
-		i++
-		for i < len(tag) && tag[i] != quote {
-			i++
-		}
-		if i < len(tag) {
-			i++
+		if quote := tag[i]; quote == '"' || quote == '\'' {
+			i = skipUntil(tag, i+1, string(quote))
+			i = min(i+1, len(tag))
+		} else {
+			i = skipUntil(tag, i, space+">")
 		}
 		spans = append(spans, [2]int{nameStart, i})
 	}
-	return spans
+}
+
+// skipWhile is the first offset from i whose byte is not one of set.
+func skipWhile(text string, i int, set string) int {
+	for i < len(text) && strings.IndexByte(set, text[i]) >= 0 {
+		i++
+	}
+	return i
+}
+
+// skipUntil is the first offset from i whose byte is one of set, or the end.
+func skipUntil(text string, i int, set string) int {
+	for i < len(text) && strings.IndexByte(set, text[i]) < 0 {
+		i++
+	}
+	return i
 }
 
 // xpath writes a node's address, with [k] among same-name siblings.

@@ -26,7 +26,7 @@ func composeURL(mine, theirs domain.CollectionNode, base string, params []domain
 		parts = append(parts, domain.EncodeQuery(pair.Name)+"="+domain.EncodeQuery(pair.Value))
 	}
 	// What the address carries and no row lists is kept as written.
-	for _, part := range strings.Split(mineQuery, "&") {
+	for part := range strings.SplitSeq(mineQuery, "&") {
 		if part == "" {
 			continue
 		}

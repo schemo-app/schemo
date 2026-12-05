@@ -38,8 +38,8 @@ const BodySniffBytes = 8000
 type BodyRef struct {
 	Inline    string `json:"inline,omitempty"`
 	Size      int64  `json:"size"`
-	Truncated bool   `json:"truncated,omitempty"`
-	Binary    bool   `json:"binary,omitempty"`
+	Truncated bool   `json:"truncated,omitzero"`
+	Binary    bool   `json:"binary,omitzero"`
 	bytes     string
 }
 
@@ -132,32 +132,32 @@ type RecordSummary struct {
 	NodeID      string       `json:"nodeId,omitempty"`
 	RunID       string       `json:"runId,omitempty"`
 	Agent       string       `json:"agent,omitempty"`
-	TabID       int          `json:"tabId,omitempty"`
+	TabID       int          `json:"tabId,omitzero"`
 	TabTitle    string       `json:"tabTitle,omitempty"`
 	TabURL      string       `json:"tabURL,omitempty"`
 	FavIconURL  string       `json:"favIconUrl,omitempty"`
-	IsRemote    bool         `json:"isRemote,omitempty"`
+	IsRemote    bool         `json:"isRemote,omitzero"`
 }
 
 // Record is one sent request with its response, timing and headers.
 type Record struct {
 	RecordSummary
 
-	Cancelled       bool          `json:"cancelled,omitempty"`
+	Cancelled       bool          `json:"cancelled,omitzero"`
 	DNSUs           *int64        `json:"dnsUs,omitempty"`
 	ConnectUs       *int64        `json:"connectUs,omitempty"`
 	TLSUs           *int64        `json:"tlsUs,omitempty"`
 	WaitUs          *int64        `json:"waitUs,omitempty"`
 	DownloadUs      *int64        `json:"downloadUs,omitempty"`
-	RequestBytes    int64         `json:"requestBytes,omitempty"`
-	ResponseBytes   int64         `json:"responseBytes,omitempty"`
+	RequestBytes    int64         `json:"requestBytes,omitzero"`
+	ResponseBytes   int64         `json:"responseBytes,omitzero"`
 	RequestHeaders  []HeaderPair  `json:"requestHeaders"`
 	ResponseHeaders []HeaderPair  `json:"responseHeaders"`
 	CookieWrites    []CookieWrite `json:"cookieWrites,omitempty"`
 	RequestBody     *BodyRef      `json:"requestBody,omitempty"`
 	ResponseBody    *BodyRef      `json:"responseBody,omitempty"`
-	Skipped         bool          `json:"skipped,omitempty"`
-	Active          bool          `json:"active,omitempty"`
+	Skipped         bool          `json:"skipped,omitzero"`
+	Active          bool          `json:"active,omitzero"`
 }
 
 // A record syncs as a JSON document without its bodies. Credential headers and written cookies are
@@ -265,7 +265,7 @@ func PairsFromMap(headers map[string]string) []HeaderPair {
 }
 
 type Response struct {
-	MessageCount  int           `json:"messageCount,omitempty"`
+	MessageCount  int           `json:"messageCount,omitzero"`
 	DNSUs         *int64        `json:"dnsUs,omitempty"`
 	ConnectUs     *int64        `json:"connectUs,omitempty"`
 	TLSUs         *int64        `json:"tlsUs,omitempty"`
@@ -281,8 +281,8 @@ type Response struct {
 	CookieWrites  []CookieWrite `json:"cookieWrites,omitempty"`
 	Status        int           `json:"status"`
 	DurationUs    int64         `json:"durationUs"`
-	Cancelled     bool          `json:"cancelled,omitempty"`
-	BodyTruncated bool          `json:"bodyTruncated,omitempty"`
+	Cancelled     bool          `json:"cancelled,omitzero"`
+	BodyTruncated bool          `json:"bodyTruncated,omitzero"`
 }
 
 // DocKind is the notation a response body was read as.

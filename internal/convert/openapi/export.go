@@ -425,7 +425,7 @@ func schemeDefinition(auth domain.Auth) map[string]any {
 		// One flow, the one the grant names, with the scopes the scheme holds read back as the map
 		// the format asks for.
 		scopes := map[string]any{}
-		for _, scope := range strings.Fields(auth.Answer("scope")) {
+		for scope := range strings.FieldsSeq(auth.Answer("scope")) {
 			scopes[scope] = ""
 		}
 		authUrl, tokenUrl := auth.Answer("authUrl"), auth.Answer("tokenUrl")

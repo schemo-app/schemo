@@ -44,7 +44,7 @@ type requestsOut struct {
 
 type historyIn struct {
 	Workspace string `json:"workspace,omitempty" jsonschema:"an id from the workspaces tool; omit for all workspaces"`
-	Limit     int    `json:"limit,omitempty" jsonschema:"how many records, newest first (default 20)"`
+	Limit     int    `json:"limit,omitzero" jsonschema:"how many records, newest first (default 20)"`
 	Record    string `json:"record,omitempty" jsonschema:"a record's id, reads what it answered"`
 }
 

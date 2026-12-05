@@ -67,7 +67,7 @@ type writtenRequest struct {
 type writtenField struct {
 	Name        string `json:"name"`
 	Value       string `json:"value"`
-	Disabled    bool   `json:"disabled,omitempty"`
+	Disabled    bool   `json:"disabled,omitzero"`
 	Type        string `json:"type,omitempty"`
 	FileName    string `json:"fileName,omitempty"`
 	Description string `json:"description,omitempty"`
@@ -118,7 +118,7 @@ func Export(
 	tree.walk(&collection, workspaceID)
 	file.Resources = append(file.Resources, tree.rows...)
 	file.Resources = append(file.Resources, writtenEnvironment{
-		writtenRow: writtenRow{ID: baseID, Type: "environment", ParentID: parentID(workspaceID)},
+		writtenRow: writtenRow{ID: baseID, Type: "environment", ParentID: new(workspaceID)},
 		Name:       "Base Environment",
 		Data:       nested(collection.Variables, secrets),
 	})
@@ -147,7 +147,7 @@ func (w *writer) walk(collection *domain.Collection, parent string) {
 			w.folders++
 			id := fmt.Sprintf("fld_%d", w.folders)
 			w.rows = append(w.rows, writtenGroup{
-				writtenRow:  writtenRow{ID: id, Type: "request_group", ParentID: parentID(parent)},
+				writtenRow:  writtenRow{ID: id, Type: "request_group", ParentID: new(parent)},
 				Name:        entry.Collection.Name,
 				Description: entry.Collection.Description,
 				Environment: map[string]any{},
@@ -166,7 +166,7 @@ func (w *writer) walk(collection *domain.Collection, parent string) {
 func exportedRequest(node domain.CollectionNode, id, parent string) writtenRequest {
 	address, query := domain.SplitQuery(node.URL)
 	return writtenRequest{
-		writtenRow:     writtenRow{ID: id, Type: "request", ParentID: parentID(parent)},
+		writtenRow:     writtenRow{ID: id, Type: "request", ParentID: new(parent)},
 		Name:           node.Name,
 		Description:    node.Description,
 		Method:         strings.ToUpper(node.Method),
@@ -288,7 +288,7 @@ func exportedEnvironments(drafts []domain.EnvironmentDraft, secrets bool) []any 
 			writtenRow: writtenRow{
 				ID:       fmt.Sprintf("env_%d", index+1),
 				Type:     "environment",
-				ParentID: parentID(baseID),
+				ParentID: new(baseID),
 			},
 			Name:    draft.Name,
 			Color:   color,
@@ -348,10 +348,6 @@ func exportedValue(variable domain.Variable, secrets bool) string {
 	}
 	return variable.Value
 }
-
-// parentID is an id the way the format writes a parent: null where there is none, which is the
-// workspace alone.
-func parentID(id string) *string { return &id }
 
 // appTemplate is this app's `{{name}}`, which Insomnia names `{{ _.name }}`. The class is the
 // reader's own, so the two forms convert each other exactly.

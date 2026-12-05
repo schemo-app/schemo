@@ -17,7 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -414,7 +414,7 @@ func TestRepeatedHeadersBothSurvive(t *testing.T) {
 	for _, h := range res.Headers {
 		names = append(names, h.Name)
 	}
-	if !sort.StringsAreSorted(names) {
+	if !slices.IsSorted(names) {
 		t.Errorf("header names %v are not sorted, so the order would vary between sends", names)
 	}
 }
@@ -584,7 +584,7 @@ func TestConcurrentRequestsCancelIndependently(t *testing.T) {
 	}
 
 	got := map[string]bool{}
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		select {
 		case r := <-results:
 			got[r] = true

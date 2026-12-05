@@ -287,9 +287,9 @@ type HistoryRow struct {
 	Workspace  string `json:"workspace"`
 	Method     string `json:"method"`
 	URL        string `json:"url"`
-	Status     int    `json:"status,omitempty"`
+	Status     int    `json:"status,omitzero"`
 	Error      string `json:"error,omitempty"`
-	DurationMs int64  `json:"durationMs,omitempty"`
+	DurationMs int64  `json:"durationMs,omitzero"`
 	StartedAt  int64  `json:"startedAt"`
 }
 
@@ -297,13 +297,13 @@ type HistoryRow struct {
 // against, and the agent already knows which workspace it asked about.
 type Response struct {
 	Record     string   `json:"record,omitempty"`
-	Status     int      `json:"status,omitempty"`
+	Status     int      `json:"status,omitzero"`
 	StatusText string   `json:"statusText,omitempty"`
-	DurationMs int64    `json:"durationMs,omitempty"`
+	DurationMs int64    `json:"durationMs,omitzero"`
 	Headers    []Header `json:"headers,omitempty"`
 	Body       string   `json:"body,omitempty"`
-	Binary     bool     `json:"binary,omitempty"`
-	Truncated  bool     `json:"truncated,omitempty"`
+	Binary     bool     `json:"binary,omitzero"`
+	Truncated  bool     `json:"truncated,omitzero"`
 	Error      string   `json:"error,omitempty"`
 	Workspace  string   `json:"-"`
 }

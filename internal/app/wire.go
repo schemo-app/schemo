@@ -96,14 +96,14 @@ func Assemble(cfg Config) (*Services, error) {
 	history := request.NewHistory(request.HistoryDeps{
 		Store: store, Scope: store, Jar: cookies, Executor: engineExecutor{engine: engine, jar: cookies},
 		Notifier: notifier, Retention: store, Source: sync, Screen: scripts, Secrets: environments, IDs: ids,
-		Build: info, Host: host,
+		Build: info, Dialogs: host,
 	})
 	collections := workspace.NewCollections(store, store, ids)
 	drafts := request.NewDrafts(request.DraftDeps{
 		Engine: engine,
 		Store:  store, Scope: store, Vars: environments, Jar: cookies,
 		Files: reader, Auth: auth, Net: engine, IDs: ids, Collections: collections, History: history,
-		Host: host,
+		Dialogs: host,
 	})
 	runs := request.NewRuns(store, collections, environments, drafts, history, scripts, notifier, ids)
 	members := cloud.NewMembers(store, client, account)

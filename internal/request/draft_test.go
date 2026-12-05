@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -91,9 +92,7 @@ type fakeVars struct {
 // The list arrives outermost first, and both calls read the same map, so they cannot disagree.
 func (f fakeVars) known(above domain.VarLevels) map[string]string {
 	values := map[string]string{}
-	for name, value := range f.values {
-		values[name] = value
-	}
+	maps.Copy(values, f.values)
 	for _, v := range above.Variables {
 		if v.Enabled && v.Name != "" {
 			values[v.Name] = v.Value

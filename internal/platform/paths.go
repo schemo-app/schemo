@@ -64,12 +64,10 @@ func (d DataDir) WebviewPath() string {
 // reasonOf is the system's own words for what went wrong, without the operation and path an
 // os.PathError repeats: the callers name those once, in front.
 func reasonOf(err error) error {
-	var failed *fs.PathError
-	if errors.As(err, &failed) {
+	if failed, ok := errors.AsType[*fs.PathError](err); ok {
 		return failed.Err
 	}
-	var linked *os.LinkError
-	if errors.As(err, &linked) {
+	if linked, ok := errors.AsType[*os.LinkError](err); ok {
 		return linked.Err
 	}
 	return err

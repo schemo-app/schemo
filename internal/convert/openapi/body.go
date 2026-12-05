@@ -141,9 +141,7 @@ func schemaSample(schema map[string]any, depth int) any {
 		for _, one := range all {
 			part, _ := one.(map[string]any)
 			if sample, ok := schemaSample(part, depth+1).(map[string]any); ok {
-				for key, value := range sample {
-					merged[key] = value
-				}
+				maps.Copy(merged, sample)
 			}
 		}
 		if len(merged) > 0 {

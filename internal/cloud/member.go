@@ -138,32 +138,13 @@ func (s *Members) of(
 		people[at].Self = people[at].UserID == mine.UserID
 	}
 
-	var made []domain.Invite
-	if held.Access.Invite {
-		made, err = s.server.Invites(ctx, caller, held.OrgID)
-		if err != nil {
-			return Team{}, err
-		}
+	waiting, err := s.pendingInvites(ctx, caller, held, accountID)
+	if err != nil {
+		return Team{}, err
 	}
-	waiting := make([]domain.Invite, 0, len(made))
-	for _, one := range made {
-		if one.WorkspaceID == accountID && one.Status == "pending" {
-			waiting = append(waiting, one)
-		}
-	}
-
-	var roles []domain.Role
-	if held.Access.ManageMembers {
-		roles, err = s.server.Roles(ctx, caller, held.OrgID, domain.ScopeWorkspace)
-		if err != nil {
-			// Role menus need organization permissions beyond workspace membership.
-			switch domain.CodeOf(err) {
-			case domain.CodeNotAllowed, domain.CodeWorkspaceMissing, domain.CodeNotFound:
-				roles = nil
-			default:
-				return Team{}, err
-			}
-		}
+	roles, err := s.workspaceRoles(ctx, caller, held)
+	if err != nil {
+		return Team{}, err
 	}
 	return Team{
 		WorkspaceID: local.ID,
@@ -173,6 +154,51 @@ func (s *Members) of(
 		Invites:     waiting,
 		Roles:       roles,
 	}, nil
+}
+
+// pendingInvites are the invitations to this workspace still waiting for an answer; someone who may
+// not invite sees none.
+func (s *Members) pendingInvites(
+	ctx context.Context,
+	caller domain.Caller,
+	held domain.RemoteWorkspace,
+	accountID string,
+) ([]domain.Invite, error) {
+	if !held.Access.Invite {
+		return []domain.Invite{}, nil
+	}
+	made, err := s.server.Invites(ctx, caller, held.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	waiting := make([]domain.Invite, 0, len(made))
+	for _, one := range made {
+		if one.WorkspaceID == accountID && one.Status == "pending" {
+			waiting = append(waiting, one)
+		}
+	}
+	return waiting, nil
+}
+
+// workspaceRoles are the roles a member can be given. Role menus need organization permissions
+// beyond workspace membership, so a refusal of those is no roles rather than an error.
+func (s *Members) workspaceRoles(
+	ctx context.Context,
+	caller domain.Caller,
+	held domain.RemoteWorkspace,
+) ([]domain.Role, error) {
+	if !held.Access.ManageMembers {
+		return nil, nil
+	}
+	roles, err := s.server.Roles(ctx, caller, held.OrgID, domain.ScopeWorkspace)
+	if err == nil {
+		return roles, nil
+	}
+	switch domain.CodeOf(err) {
+	case domain.CodeNotAllowed, domain.CodeWorkspaceMissing, domain.CodeNotFound:
+		return nil, nil
+	}
+	return nil, err
 }
 
 // workspace reads the workspace from the account, which owns its organisation and kind.

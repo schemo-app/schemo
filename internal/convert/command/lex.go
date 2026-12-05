@@ -43,10 +43,8 @@ func splitFlag(token string) (string, *string) {
 	if !strings.HasPrefix(token, "-") {
 		return token, nil
 	}
-	eq := strings.Index(token, "=")
-	if eq > 0 {
-		inline := token[eq+1:]
-		return token[:eq], &inline
+	if name, inline, ok := strings.Cut(token, "="); ok {
+		return name, &inline
 	}
 	return token, nil
 }
@@ -249,10 +247,7 @@ func readAnsiC(input string, at int) (readResult, bool) {
 			text.WriteByte('\r')
 		case 'u':
 			// Four characters after the `\u`, clamped at the end of the string.
-			end := i + 6
-			if end > len(input) {
-				end = len(input)
-			}
+			end := min(i+6, len(input))
 			text.WriteString(codeUnit(ansiCodeUnit(input[i+2 : end])))
 		default:
 			text.WriteByte(nx)

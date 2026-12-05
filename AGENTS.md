@@ -12,6 +12,8 @@ task test                 # gofmt, vet, staticcheck, Go tests, frontend checks
 task generate:bindings    # after changing a bound Go method or type
 task web:test             # frontend regressions
 task translations:check   # catalogues
+task modernize            # go fix: rewrite Go to the idioms of the go.mod version
+task go:guidelines        # modern Go guidelines for the go.mod version
 task list               # shows the rest.
 ```
 
@@ -29,6 +31,15 @@ task list               # shows the rest.
 - Comments say why and what must stay true, not what the next line does.
 - Source CSS stays readable: one declaration per line, a blank line between rules.
 - The app has not been publicly released: no backward compatibility for the schema or the protocol.
+
+## Modern Go
+
+The [JetBrains go-modern-guidelines](https://github.com/JetBrains/go-modern-guidelines) skill is
+vendored in [.agents/skills/use-modern-go](.agents/skills/use-modern-go/SKILL.md). Before editing Go,
+run `task go:guidelines` (or the skill's `run-tool.sh list --file-path <file>`), read the whole list
+and follow it: `new(value)` over pointer helpers, `errors.AsType`, `wg.Go`, `t.Context()`,
+`for range n`, `slices`/`maps`, `min`/`max`, `cmp.Or`, `strings.Cut`/`SplitSeq`. `task lint` fails
+while `go fix` still has something to modernize.
 
 ## Secrets
 

@@ -15,7 +15,7 @@ func (s *Sync) pull(ctx context.Context, caller domain.Caller, workspace domain.
 	cursor := workspace.Cursor
 	started := false
 
-	for page := 0; page < maxPages; page++ {
+	for range maxPages {
 		answer, err := s.server.Pull(ctx, caller, workspace.RemoteID, cursor, pullLimit)
 		if err != nil {
 			return err
