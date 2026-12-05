@@ -27,14 +27,7 @@ func parseCSV(text string) (*node, error) {
 		return nil, fmt.Errorf("%w: not a table", domain.ErrUnreadable)
 	}
 
-	// A table is rows of one width; text that merely has commas is not.
-	width, agree := len(rows[0]), 0
-	for _, row := range rows {
-		if len(row) == width {
-			agree++
-		}
-	}
-	if agree*10 < len(rows)*7 {
+	if !oneWidth(rows) {
 		return nil, fmt.Errorf("%w: the rows differ in width", domain.ErrUnreadable)
 	}
 
@@ -44,24 +37,7 @@ func parseCSV(text string) (*node, error) {
 		if len(cells) == 0 {
 			continue
 		}
-		row := &node{
-			kind: domain.NodeArray, parent: root, keyStart: -1,
-			start: cells[0].start, end: cells[len(cells)-1].end,
-		}
-		if header != nil {
-			row.kind = domain.NodeObject
-		}
-		for i, cell := range cells {
-			kid := &node{
-				kind: cell.kind(), parent: row, keyStart: -1, start: cell.start, end: cell.end,
-				scalar: cell.text,
-			}
-			if header != nil {
-				kid.name = columnName(header, i)
-			}
-			row.kids = append(row.kids, kid)
-		}
-		root.kids = append(root.kids, row)
+		root.kids = append(root.kids, rowNode(root, cells, header))
 	}
 	if len(root.kids) == 0 {
 		return nil, fmt.Errorf("%w: no rows", domain.ErrUnreadable)
@@ -71,6 +47,40 @@ func parseCSV(text string) (*node, error) {
 		root.header = header
 	}
 	return root, nil
+}
+
+// oneWidth says whether the rows make a table: at least seven in ten have the width of the first.
+// Text that merely has commas in it does not.
+func oneWidth(rows [][]cell) bool {
+	width, agree := len(rows[0]), 0
+	for _, row := range rows {
+		if len(row) == width {
+			agree++
+		}
+	}
+	return agree*10 >= len(rows)*7
+}
+
+// rowNode is one row: an object keyed by the header when there is one, an array of cells when not.
+func rowNode(root *node, cells []cell, header []string) *node {
+	row := &node{
+		kind: domain.NodeArray, parent: root, keyStart: -1,
+		start: cells[0].start, end: cells[len(cells)-1].end,
+	}
+	if header != nil {
+		row.kind = domain.NodeObject
+	}
+	for i, cell := range cells {
+		kid := &node{
+			kind: cell.kind(), parent: row, keyStart: -1, start: cell.start, end: cell.end,
+			scalar: cell.text,
+		}
+		if header != nil {
+			kid.name = columnName(header, i)
+		}
+		row.kids = append(row.kids, kid)
+	}
+	return row
 }
 
 // uniform gives a column one kind: a number only if every cell is one.

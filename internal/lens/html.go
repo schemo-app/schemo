@@ -35,15 +35,7 @@ func init() {
 func parseHTML(text string) (*node, error) {
 	z := html.NewTokenizer(strings.NewReader(text))
 	root := &node{kind: domain.NodeElement, name: "#document", start: 0, end: len(text), keyStart: -1}
-	stack := []*node{root}
-	pos := 0
-
-	closeTo := func(depth, at int) {
-		for len(stack) > depth {
-			stack[len(stack)-1].end = at
-			stack = stack[:len(stack)-1]
-		}
-	}
+	b := htmlBuilder{text: text, stack: []*node{root}}
 
 	for {
 		tt := z.Next()
@@ -51,55 +43,20 @@ func parseHTML(text string) (*node, error) {
 			break
 		}
 		raw := z.Raw()
-		start := pos
-		pos += len(raw)
+		start := b.pos
+		b.pos += len(raw)
 
 		switch tt {
 		case html.StartTagToken, html.SelfClosingTagToken:
-			name, hasAttr := z.TagName()
-			tag := string(name)
-			var attrs [][2]string
-			for hasAttr {
-				var key, value []byte
-				key, value, hasAttr = z.TagAttr()
-				attrs = append(attrs, [2]string{string(key), string(value)})
-			}
-
-			for len(stack) > 1 && slices.Contains(closedBy[tag], stack[len(stack)-1].name) {
-				closeTo(len(stack)-1, start)
-			}
-			el := &node{
-				kind: domain.NodeElement, name: tag, parent: stack[len(stack)-1], start: start,
-				end: pos, keyStart: -1,
-			}
-			el.parent.kids = append(el.parent.kids, el)
-			addHTMLAttributes(el, attrs, text[start:pos], start)
-			if tt == html.StartTagToken && !voidTags[tag] && len(stack) < maxDepth {
-				stack = append(stack, el)
-			}
+			b.open(z, start, tt == html.SelfClosingTagToken)
 		case html.EndTagToken:
 			name, _ := z.TagName()
-			for depth := len(stack) - 1; depth >= 1; depth-- {
-				if stack[depth].name == string(name) {
-					closeTo(depth+1, start)
-					stack[depth].end = pos
-					stack = stack[:depth]
-					break
-				}
-			}
+			b.close(string(name), start)
 		case html.TextToken:
-			run := strings.TrimSpace(string(z.Text()))
-			if run == "" {
-				break
-			}
-			lead := len(raw) - len(strings.TrimLeft(string(raw), " \t\r\n"))
-			at := stack[len(stack)-1]
-			at.kids = append(at.kids, &node{
-				kind: domain.NodeText, parent: at, start: start + lead, end: pos, keyStart: -1, scalar: run,
-			})
+			b.addText(string(raw), string(z.Text()), start)
 		}
 	}
-	closeTo(1, len(text))
+	b.closeTo(1, len(text))
 
 	if len(root.kids) == 0 {
 		return nil, fmt.Errorf("%w: no elements", domain.ErrUnreadable)
@@ -112,6 +69,75 @@ func parseHTML(text string) (*node, error) {
 		return page, nil
 	}
 	return root, nil
+}
+
+// htmlBuilder is one parse: the open elements, innermost last, and how far into the text it is.
+type htmlBuilder struct {
+	text  string
+	stack []*node
+	pos   int
+}
+
+func (b *htmlBuilder) top() *node { return b.stack[len(b.stack)-1] }
+
+// closeTo ends every element deeper than depth at the offset at.
+func (b *htmlBuilder) closeTo(depth, at int) {
+	for len(b.stack) > depth {
+		b.top().end = at
+		b.stack = b.stack[:len(b.stack)-1]
+	}
+}
+
+// open adds an element. It first closes the elements its tag implies the end of, and stays open
+// unless it is void, self-closing or deeper than a reading goes.
+func (b *htmlBuilder) open(z *html.Tokenizer, start int, selfClosing bool) {
+	name, hasAttr := z.TagName()
+	tag := string(name)
+	var attrs [][2]string
+	for hasAttr {
+		var key, value []byte
+		key, value, hasAttr = z.TagAttr()
+		attrs = append(attrs, [2]string{string(key), string(value)})
+	}
+
+	for len(b.stack) > 1 && slices.Contains(closedBy[tag], b.top().name) {
+		b.closeTo(len(b.stack)-1, start)
+	}
+	el := &node{
+		kind: domain.NodeElement, name: tag, parent: b.top(), start: start,
+		end: b.pos, keyStart: -1,
+	}
+	el.parent.kids = append(el.parent.kids, el)
+	addHTMLAttributes(el, attrs, b.text[start:b.pos], start)
+	if !selfClosing && !voidTags[tag] && len(b.stack) < maxDepth {
+		b.stack = append(b.stack, el)
+	}
+}
+
+// close ends the innermost open element of that name and every element opened inside it. An end
+// tag nothing opened is dropped.
+func (b *htmlBuilder) close(name string, start int) {
+	for depth := len(b.stack) - 1; depth >= 1; depth-- {
+		if b.stack[depth].name == name {
+			b.closeTo(depth+1, start)
+			b.stack[depth].end = b.pos
+			b.stack = b.stack[:depth]
+			return
+		}
+	}
+}
+
+// addText adds a run of text, trimmed, positioned at its first character that is not space.
+func (b *htmlBuilder) addText(raw, decoded string, start int) {
+	run := strings.TrimSpace(decoded)
+	if run == "" {
+		return
+	}
+	lead := len(raw) - len(strings.TrimLeft(raw, " \t\r\n"))
+	at := b.top()
+	at.kids = append(at.kids, &node{
+		kind: domain.NodeText, parent: at, start: start + lead, end: b.pos, keyStart: -1, scalar: run,
+	})
 }
 
 // settle gives an element of only text that text as its value.
