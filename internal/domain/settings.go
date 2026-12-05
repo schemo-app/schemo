@@ -3,6 +3,7 @@ package domain
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -323,52 +324,68 @@ func (s *Settings) Normalize() {
 
 	s.CaptureFilters.Hosts = OrEmpty(s.CaptureFilters.Hosts)
 	s.Onboarding.Done = onboardingSet(s.Onboarding.Done)
-	for id, combo := range s.Shortcuts {
-		if id == "" || !ValidShortcut(combo) {
-			delete(s.Shortcuts, id)
-		}
-	}
+	maps.DeleteFunc(s.Shortcuts, func(id, combo string) bool { return id == "" || !ValidShortcut(combo) })
 	if len(s.Shortcuts) == 0 {
 		s.Shortcuts = nil
 	}
 
-	// These say whether a secret is set; they are worked out for the window, never stored.
-	s.MCP.HasToken, s.MCP.TokenTail, s.Proxy.HasPassword = false, "", false
-	s.MCP.Token = strings.TrimSpace(s.MCP.Token)
-	s.MCP.Workspaces = cleanList(s.MCP.Workspaces, true)
-	if !ValidMCPPort(s.MCP.Port) {
-		s.MCP.Port = DefaultMCPPort
+	s.MCP.normalize()
+	s.Proxy.normalize()
+	s.Certificates.normalize()
+	s.Requests.normalize()
+	s.Appearance.normalize()
+}
+
+func (m *MCPSettings) normalize() {
+	// HasToken and TokenTail say whether a secret is set; they are worked out for the window, never
+	// stored.
+	m.HasToken, m.TokenTail = false, ""
+	m.Token = strings.TrimSpace(m.Token)
+	m.Workspaces = cleanList(m.Workspaces, true)
+	if !ValidMCPPort(m.Port) {
+		m.Port = DefaultMCPPort
 	}
-	orDefault(&s.MCP.Mode, MCPSend)
-	if s.MCP.Enabled && s.MCP.Token == "" {
+	orDefault(&m.Mode, MCPSend)
+	if m.Enabled && m.Token == "" {
 		// Without a token the guard refuses every call, so the server is not really on.
-		s.MCP.Enabled = false
+		m.Enabled = false
 	}
+}
 
-	orDefault(&s.Proxy.Mode, ProxySystem)
-	orDefault(&s.Proxy.Protocol, ProxyHTTP)
-	s.Proxy.DefaultPort = s.Proxy.Protocol.DefaultPort()
-	s.Proxy.Host = strings.TrimSpace(s.Proxy.Host)
-	s.Proxy.User = strings.TrimSpace(s.Proxy.User)
-	s.Proxy.Bypass = cleanList(s.Proxy.Bypass, false)
+func (p *ProxySettings) normalize() {
+	// HasPassword is worked out for the window, never stored.
+	p.HasPassword = false
+	orDefault(&p.Mode, ProxySystem)
+	orDefault(&p.Protocol, ProxyHTTP)
+	p.DefaultPort = p.Protocol.DefaultPort()
+	p.Host = strings.TrimSpace(p.Host)
+	p.User = strings.TrimSpace(p.User)
+	p.Bypass = cleanList(p.Bypass, false)
+}
 
-	roots := make([]Root, 0, len(s.Certificates.Roots))
-	for _, root := range s.Certificates.Roots {
+// normalize drops roots with no certificate in them.
+func (c *Certificates) normalize() {
+	roots := make([]Root, 0, len(c.Roots))
+	for _, root := range c.Roots {
 		if strings.TrimSpace(root.PEM) != "" {
 			roots = append(roots, root)
 		}
 	}
-	s.Certificates.Roots = roots
+	c.Roots = roots
+}
 
-	orDefault(&s.Requests.HTTPVersion, HTTPAuto)
-	s.Requests.UserAgent = strings.TrimSpace(s.Requests.UserAgent)
-	s.Requests.Timeout = clamp(s.Requests.Timeout, 0, MaxRequestTimeout)
-	s.Requests.MaxRedirects = clamp(s.Requests.MaxRedirects, 0, MaxRequestRedirect)
+func (r *Requests) normalize() {
+	orDefault(&r.HTTPVersion, HTTPAuto)
+	r.UserAgent = strings.TrimSpace(r.UserAgent)
+	r.Timeout = clamp(r.Timeout, 0, MaxRequestTimeout)
+	r.MaxRedirects = clamp(r.MaxRedirects, 0, MaxRequestRedirect)
+}
 
-	orDefault(&s.Appearance.Accent, AccentBlue)
-	orDefault(&s.Appearance.Size, SizeMedium)
-	orDefault(&s.Appearance.MonoFont, MonoSystem)
-	s.Appearance.MonoSize = clamp(s.Appearance.MonoSize, MinMonoSize, MaxMonoSize)
+func (a *Appearance) normalize() {
+	orDefault(&a.Accent, AccentBlue)
+	orDefault(&a.Size, SizeMedium)
+	orDefault(&a.MonoFont, MonoSystem)
+	a.MonoSize = clamp(a.MonoSize, MinMonoSize, MaxMonoSize)
 }
 
 // Network is the part of the settings the HTTP engine applies.
