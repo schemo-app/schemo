@@ -60,6 +60,7 @@ tasks:
       they are off by default
     deps:
       - 'fmt:check'
+      - 'modernize:check'
     cmds:
       - 'go run {{.GO_BUILD_FLAGS}} honnef.co/go/tools/cmd/staticcheck@{{.STATICCHECK_VER}} {{.GO_BUILD_FLAGS}} -checks=inherit,ST1020,ST1021,ST1022 ./...'
   'bindings:check':
@@ -102,6 +103,19 @@ tasks:
           printf '%s\n' "$files"
           exit 1
         fi
+  modernize:
+    desc: Rewrite Go code to the idioms of the go.mod version (go fix modernizers)
+    cmds:
+      - go fix {{.GO_BUILD_FLAGS}} ./...
+  'modernize:check':
+    desc: Fail when go fix would still modernize something
+    cmds:
+      - go fix {{.GO_BUILD_FLAGS}} -diff ./...
+  'go:guidelines':
+    desc: >-
+      List the modern Go guidelines for the go.mod version (JetBrains go-modern-guidelines)
+    cmds:
+      - sh .agents/skills/use-modern-go/scripts/run-tool.sh list --file-path main.go
   'web:test':
     desc: Run frontend regressions
     dir: frontend
