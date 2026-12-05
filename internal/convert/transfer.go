@@ -147,35 +147,15 @@ func (s *Transfer) Apply(
 	}
 
 	summary := Summary{Collections: len(document.Collections), CreatedEnvironments: []string{}}
-	targets, created := []string{}, []string{}
-	if len(document.Collections) > 0 {
-		imported, err := s.collections.ImportCollections(ctx, document.Collections, parentID)
-		if err != nil {
-			return Summary{}, err
-		}
-		summary.Tree, targets, created = imported.Tree, imported.Targets, imported.Created
-		requests, _ := countDocument(domain.Document{Collections: document.Collections})
-		summary.Requests = requests
+	targets, created, err := s.importCollections(ctx, document.Collections, parentID, &summary)
+	if err != nil {
+		return Summary{}, err
 	}
-	if len(document.Environments) > 0 {
-		report, err := s.environments.ImportDrafts(ctx, document.Environments, targets, readonlySuffix)
-		if err != nil {
-			return Summary{}, err
-		}
-		summary.EnvState = &report.State
-		summary.Environments = len(document.Environments)
-		summary.CreatedEnvironments = report.Created
+	if err := s.importEnvironments(ctx, document.Environments, targets, readonlySuffix, &summary); err != nil {
+		return Summary{}, err
 	}
-	if len(document.Globals) > 0 {
-		if _, err := s.environments.ImportVariables(ctx, domain.EnvScope{}, document.Globals); err != nil {
-			return Summary{}, err
-		}
-		state, err := s.environments.State(ctx)
-		if err != nil {
-			return Summary{}, err
-		}
-		summary.EnvState = &state
-		summary.Globals = len(document.Globals)
+	if err := s.importGlobals(ctx, document.Globals, &summary); err != nil {
+		return Summary{}, err
 	}
 	if len(document.Collections) > 0 && len(document.Collections[0].Name) > 0 {
 		summary.Name = document.Collections[0].Name
@@ -190,6 +170,62 @@ func (s *Transfer) Apply(
 		}
 	}
 	return summary, nil
+}
+
+// importCollections writes the collections under parentID and answers the collections their
+// environments may attach to and the ones created at the top.
+func (s *Transfer) importCollections(
+	ctx context.Context,
+	collections []domain.Collection,
+	parentID string,
+	summary *Summary,
+) (targets, created []string, err error) {
+	if len(collections) == 0 {
+		return []string{}, []string{}, nil
+	}
+	imported, err := s.collections.ImportCollections(ctx, collections, parentID)
+	if err != nil {
+		return nil, nil, err
+	}
+	summary.Tree = imported.Tree
+	summary.Requests, _ = countDocument(domain.Document{Collections: collections})
+	return imported.Targets, imported.Created, nil
+}
+
+func (s *Transfer) importEnvironments(
+	ctx context.Context,
+	drafts []domain.EnvironmentDraft,
+	targets []string,
+	readonlySuffix string,
+	summary *Summary,
+) error {
+	if len(drafts) == 0 {
+		return nil
+	}
+	report, err := s.environments.ImportDrafts(ctx, drafts, targets, readonlySuffix)
+	if err != nil {
+		return err
+	}
+	summary.EnvState = &report.State
+	summary.Environments = len(drafts)
+	summary.CreatedEnvironments = report.Created
+	return nil
+}
+
+func (s *Transfer) importGlobals(ctx context.Context, globals []domain.Variable, summary *Summary) error {
+	if len(globals) == 0 {
+		return nil
+	}
+	if _, err := s.environments.ImportVariables(ctx, domain.EnvScope{}, globals); err != nil {
+		return err
+	}
+	state, err := s.environments.State(ctx)
+	if err != nil {
+		return err
+	}
+	summary.EnvState = &state
+	summary.Globals = len(globals)
+	return nil
 }
 
 // nameOfFirst is what the document calls its first collection, or its first environment where it
