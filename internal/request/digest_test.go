@@ -22,12 +22,12 @@ const challenge = `Digest realm="example", qop="auth", nonce="abc123", algorithm
 func digestServer(
 	t *testing.T,
 	check func(*testing.T, *http.Request) bool,
-) (*httptest.Server, *int32) {
+) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
-	var requests int32
+	var requests atomic.Int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&requests, 1)
+		requests.Add(1)
 
 		header := r.Header.Get("Authorization")
 		if !digest.IsDigest(header) {
@@ -82,7 +82,7 @@ func TestDigestAnswersTheChallenge(t *testing.T) {
 	if res.Status != http.StatusOK {
 		t.Fatalf("status = %d, want the answer to the challenge: %+v", res.Status, res)
 	}
-	if got := atomic.LoadInt32(requests); got != 2 {
+	if got := requests.Load(); got != 2 {
 		t.Errorf("the server was asked %d times, want the refusal and then the answer", got)
 	}
 	// The header was computed by the engine and is on no list above it, so the response is where the
@@ -140,7 +140,7 @@ func TestDigestWithoutACredentialIsJustARefusal(t *testing.T) {
 	if res.Status != http.StatusUnauthorized {
 		t.Errorf("status = %d, want the refusal", res.Status)
 	}
-	if got := atomic.LoadInt32(requests); got != 1 {
+	if got := requests.Load(); got != 1 {
 		t.Errorf("the server was asked %d times, want once", got)
 	}
 	if len(res.SentHeaders) != 0 {
@@ -151,9 +151,9 @@ func TestDigestWithoutACredentialIsJustARefusal(t *testing.T) {
 // A server that refuses without saying how is a server the credential cannot be answered to. The
 // refusal stands — it is the answer — and no second request is sent into the dark.
 func TestDigestWithoutAChallengeIsNotAnswered(t *testing.T) {
-	var requests int32
+	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		atomic.AddInt32(&requests, 1)
+		requests.Add(1)
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	t.Cleanup(srv.Close)
@@ -168,16 +168,16 @@ func TestDigestWithoutAChallengeIsNotAnswered(t *testing.T) {
 	if res.Status != http.StatusUnauthorized {
 		t.Errorf("status = %d, want the refusal left standing", res.Status)
 	}
-	if got := atomic.LoadInt32(&requests); got != 1 {
+	if got := requests.Load(); got != 1 {
 		t.Errorf("the server was asked %d times, want once", got)
 	}
 }
 
 // A challenge in an algorithm this app has no answer for is not one it guesses at.
 func TestDigestRefusesAnUnknownAlgorithm(t *testing.T) {
-	var requests int32
+	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		atomic.AddInt32(&requests, 1)
+		requests.Add(1)
 		w.Header().Set("WWW-Authenticate", `Digest realm="example", nonce="abc", algorithm=SHA-3`)
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
@@ -193,7 +193,7 @@ func TestDigestRefusesAnUnknownAlgorithm(t *testing.T) {
 	if res.Status != http.StatusUnauthorized {
 		t.Errorf("status = %d, want the refusal left standing", res.Status)
 	}
-	if got := atomic.LoadInt32(&requests); got != 1 {
+	if got := requests.Load(); got != 1 {
 		t.Errorf("the server was asked %d times, want once", got)
 	}
 }

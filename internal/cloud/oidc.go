@@ -273,8 +273,7 @@ func oauthError(ctx context.Context, err error, rejected domain.Code) error {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return err
 	}
-	var response *oauth2.RetrieveError
-	if errors.As(err, &response) {
+	if response, ok := errors.AsType[*oauth2.RetrieveError](err); ok {
 		if response.ErrorCode == "temporarily_unavailable" || response.ErrorCode == "server_error" ||
 			(response.Response != nil && response.Response.StatusCode >= http.StatusInternalServerError) {
 			return domain.Refuse(domain.CodeServerUnreachable, nil, nil)
@@ -287,8 +286,10 @@ func oauthError(ctx context.Context, err error, rejected domain.Code) error {
 		}
 		return domain.Refuse(domain.CodeServerRefused, nil, nil)
 	}
-	var network interface{ Timeout() bool }
-	if errors.As(err, &network) {
+	if _, ok := errors.AsType[interface {
+		error
+		Timeout() bool
+	}](err); ok {
 		return domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 	}
 	return domain.Refuse(domain.CodeServerRefused, nil, nil)

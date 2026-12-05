@@ -152,11 +152,8 @@ func Refuse(code Code, sentinel error, args Args) error {
 }
 
 func AsFailure(err error) *Failure {
-	var failure *Failure
-	if errors.As(err, &failure) {
-		return failure
-	}
-	return nil
+	failure, _ := errors.AsType[*Failure](err)
+	return failure
 }
 
 // FailureOf converts an error into a Failure: the code and the values its sentence needs. An error
