@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"io"
 	"strings"
 
@@ -100,7 +101,7 @@ func xmlPieces(text string) ([]xmlPiece, bool) {
 	for {
 		before := decoder.InputOffset()
 		token, err := decoder.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return pieces, len(pieces) > 0
 		}
 		if err != nil {

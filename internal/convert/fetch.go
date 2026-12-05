@@ -61,8 +61,7 @@ func (f *Fetcher) Fetch(ctx context.Context, address string) ([]byte, error) {
 // reasonOf is the error without the address in it: the sentence already names the URL, and the
 // client's own wrapper says it a second time.
 func reasonOf(err error) string {
-	var failed *url.Error
-	if errors.As(err, &failed) {
+	if failed, ok := errors.AsType[*url.Error](err); ok {
 		return failed.Err.Error()
 	}
 	return err.Error()

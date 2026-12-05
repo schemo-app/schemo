@@ -21,8 +21,7 @@ func (s *Sync) exchangeRound(ctx context.Context, only []string) error {
 	// signed out is already said, and a round run just before a sign-in completes would otherwise
 	// leave "the server refused" on screen next to an account that works. An unreachable server, and
 	// every other failure, goes to the loop to be retried with backoff.
-	var quiet signedOut
-	if errors.As(err, &quiet) {
+	if _, quiet := errors.AsType[signedOut](err); quiet {
 		s.finishRound(nil)
 		return nil
 	}

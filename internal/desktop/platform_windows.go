@@ -27,10 +27,8 @@ func prepareGlassWindow(window *application.WebviewWindow, _ domain.Theme) {
 		return
 	}
 	setTransitions(hwnd, false)
-	var restore sync.Once
-	window.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
-		restore.Do(func() { setTransitions(hwnd, true) })
-	})
+	restore := sync.OnceFunc(func() { setTransitions(hwnd, true) })
+	window.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) { restore() })
 }
 
 func setTransitions(hwnd w32.HWND, enabled bool) {

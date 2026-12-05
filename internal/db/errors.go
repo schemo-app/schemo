@@ -8,8 +8,8 @@ import (
 )
 
 func isUniqueViolation(err error) bool {
-	var sqliteError *sqlite.Error
-	if !errors.As(err, &sqliteError) {
+	sqliteError, ok := errors.AsType[*sqlite.Error](err)
+	if !ok {
 		return false
 	}
 	return sqliteError.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE ||

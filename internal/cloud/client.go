@@ -5,6 +5,7 @@ package cloud
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"maps"
 	"net/url"
@@ -280,7 +281,7 @@ func (c *Client) Connect(
 
 	for {
 		answer, err := stream.Recv()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
