@@ -24,17 +24,8 @@ func (s *Environments) MoveVariable(ctx context.Context, collectionID, variableI
 	if !ok || collection.ParentID != "" {
 		return false, collectionNotFound(collectionID)
 	}
-	for _, id := range []string{from, into} {
-		if id == "" {
-			continue
-		}
-		env, ok := state.Find(id)
-		if !ok {
-			return false, environmentNotFound(id)
-		}
-		if env.Readonly {
-			return false, domain.Refuse(domain.CodeEnvironmentReadOnly, domain.ErrNotAllowed, nil)
-		}
+	if err := writableEnvironments(state, from, into); err != nil {
+		return false, err
 	}
 	variables := func(id string) []domain.Variable {
 		if id == "" {
@@ -85,4 +76,22 @@ func (s *Environments) MoveVariable(ctx context.Context, collectionID, variableI
 		})
 	}
 	return replaced, s.store.SaveScopes(ctx, workspace, changes)
+}
+
+// writableEnvironments refuses an environment that is missing or read-only. An empty id is the
+// collection itself, which is always writable here.
+func writableEnvironments(state domain.EnvState, ids ...string) error {
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		env, ok := state.Find(id)
+		if !ok {
+			return environmentNotFound(id)
+		}
+		if env.Readonly {
+			return domain.Refuse(domain.CodeEnvironmentReadOnly, domain.ErrNotAllowed, nil)
+		}
+	}
+	return nil
 }

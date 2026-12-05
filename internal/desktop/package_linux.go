@@ -78,6 +78,12 @@ func installDebPackage(ctx context.Context, path string) error {
 		uint64(0), []string{path}).Err; err != nil {
 		return fmt.Errorf("updater: install package: %w", err)
 	}
+	return awaitTransaction(ctx, signals, owner, transaction)
+}
+
+// awaitTransaction follows a PackageKit transaction to its end. An ErrorCode signal arrives before
+// Finished, which then carries no more than a status; the error is the one to report.
+func awaitTransaction(ctx context.Context, signals <-chan *dbus.Signal, owner string, transaction dbus.ObjectPath) error {
 	var failure error
 	for {
 		select {
