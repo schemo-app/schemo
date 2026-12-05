@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"io"
+	"maps"
 	"net/url"
 	"schemo/internal/domain"
 	"slices"
@@ -423,9 +424,7 @@ func named(held *status.Status) domain.Args {
 			continue
 		}
 		args := domain.Args{}
-		for name, value := range info.GetMetadata() {
-			args[name] = value
-		}
+		maps.Copy(args, info.GetMetadata())
 		args["reason"] = info.GetReason()
 		return args
 	}

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"maps"
 	"net/http"
 )
 
@@ -80,9 +81,7 @@ func (a Auth) Normalized() Auth {
 		return NewAuth(a.Type)
 	}
 	out := make(map[string]string, len(a.Fields)+len(scheme.Fields))
-	for key, value := range a.Fields {
-		out[key] = value
-	}
+	maps.Copy(out, a.Fields)
 	for _, field := range scheme.Fields {
 		if _, given := out[field.Key]; !given && field.Default != "" {
 			out[field.Key] = field.Default
@@ -93,9 +92,7 @@ func (a Auth) Normalized() Auth {
 
 func (a Auth) With(key, value string) Auth {
 	fields := make(map[string]string, len(a.Fields)+1)
-	for k, v := range a.Fields {
-		fields[k] = v
-	}
+	maps.Copy(fields, a.Fields)
 	fields[key] = value
 	return Auth{Type: a.Type, Fields: fields}
 }

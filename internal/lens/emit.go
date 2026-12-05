@@ -242,7 +242,7 @@ var pythonKeywords = wordSet("and as assert break class continue def del elif el
 
 func wordSet(words string) map[string]bool {
 	out := map[string]bool{}
-	for _, word := range strings.Fields(words) {
+	for word := range strings.FieldsSeq(words) {
 		out[word] = true
 	}
 	return out

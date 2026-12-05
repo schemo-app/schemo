@@ -60,9 +60,6 @@ func (f searchFixture) find(in Query) domain.SearchResult {
 	return result
 }
 
-// narrowed is an area chosen: the query takes a pointer, and no area at all is nil.
-func narrowed(kind domain.SearchKind) *domain.SearchKind { return &kind }
-
 // group pulls the one group a test is asking about out of the answer.
 func group(t *testing.T, result domain.SearchResult, kind domain.SearchKind) domain.SearchGroup {
 	t.Helper()
@@ -117,7 +114,7 @@ func TestQueryWidensTheAreaThatWasChosen(t *testing.T) {
 	}
 	f.request(f.collection("Shop"), "/users")
 
-	result := f.find(Query{Text: "user", Kind: narrowed(domain.SearchCollection)})
+	result := f.find(Query{Text: "user", Kind: new(domain.SearchCollection)})
 	if len(result.Groups) != 1 {
 		t.Fatalf("groups = %+v, want the chosen area alone", result.Groups)
 	}
@@ -150,7 +147,7 @@ func TestQueryAnswersAnEmptyFieldInTheAreaThatWasChosen(t *testing.T) {
 	f.collection("Users")
 	f.collection("Orders")
 
-	result := f.find(Query{Kind: narrowed(domain.SearchCollection)})
+	result := f.find(Query{Kind: new(domain.SearchCollection)})
 	if got := group(t, result, domain.SearchCollection).Total; got != 2 {
 		t.Fatalf("total = %d, want every collection of the area", got)
 	}

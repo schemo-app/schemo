@@ -102,7 +102,7 @@ func parseSetCookie(line string, at time.Time) (ResponseCookie, bool) {
 
 	cookie := ResponseCookie{Name: strings.TrimSpace(name), Value: strings.TrimSpace(value)}
 	maxAge := ""
-	for _, attribute := range strings.Split(attributes, ";") {
+	for attribute := range strings.SplitSeq(attributes, ";") {
 		key, value, _ := strings.Cut(strings.TrimSpace(attribute), "=")
 		switch strings.ToLower(strings.TrimSpace(key)) {
 		case "domain":

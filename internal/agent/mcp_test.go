@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -137,12 +138,7 @@ func (r *recorder) Publish(topic string, payload any) {
 func (r *recorder) any(topic string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, seen := range r.topics {
-		if seen == topic {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(r.topics, topic)
 }
 
 // freePort is a port nothing is listening on at the moment it is asked.
@@ -626,11 +622,11 @@ func TestAReadCarriesTheMaskAndNotTheValue(t *testing.T) {
 // structured is the answer as an agent reads it — the JSON the tool put in content.
 func structured(t *testing.T, result *sdk.CallToolResult) string {
 	t.Helper()
-	var text string
+	var text strings.Builder
 	for _, content := range result.Content {
 		if piece, ok := content.(*sdk.TextContent); ok {
-			text += piece.Text
+			text.WriteString(piece.Text)
 		}
 	}
-	return text
+	return text.String()
 }

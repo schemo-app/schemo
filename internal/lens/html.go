@@ -24,7 +24,7 @@ var closedBy = map[string][]string{
 }
 
 func init() {
-	for _, block := range strings.Fields("address article aside blockquote details div dl fieldset " +
+	for block := range strings.FieldsSeq("address article aside blockquote details div dl fieldset " +
 		"figure footer form h1 h2 h3 h4 h5 h6 header hr main nav ol pre section table ul") {
 		closedBy[block] = append(closedBy[block], "p")
 	}

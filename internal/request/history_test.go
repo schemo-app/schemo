@@ -1002,7 +1002,7 @@ func TestPruneRunsEverySoManySaves(t *testing.T) {
 		return err == nil
 	}
 
-	for i := 0; i < pruneEvery-1; i++ {
+	for i := range pruneEvery - 1 {
 		if err := history.save(ctx, domain.WorkspacePersonalID, fresh("rec-"+string(rune('a'+i)))); err != nil {
 			t.Fatalf("save: %v", err)
 		}
