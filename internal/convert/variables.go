@@ -16,8 +16,8 @@ import (
 	"schemo/internal/convert/insomnia"
 	"schemo/internal/convert/postman"
 	"schemo/internal/convert/schemofile"
-	"schemo/internal/desktop"
 	"schemo/internal/domain"
+	"schemo/internal/platform"
 )
 
 // VariablesImport is what a variables file did to a scope.
@@ -66,7 +66,7 @@ func (s *Transfer) ExportVariablesFile(ctx context.Context, title string, scope 
 			return "", domain.Refuse(domain.CodeNotFound, domain.ErrNotFound, nil)
 		}
 		name, vars = environment.Name, overlay(environment.Vars, environment.Block(scope.Collection))
-		file = desktop.SafeFileName(name, "environment", ".postman_environment.json")
+		file = platform.SafeFileName(name, "environment", ".postman_environment.json")
 	}
 	data, err := postman.ExportEnvironment(name, globals, vars)
 	if err != nil {

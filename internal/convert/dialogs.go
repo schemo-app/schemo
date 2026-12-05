@@ -16,9 +16,17 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"schemo/internal/cloud"
-	"schemo/internal/desktop"
 	"schemo/internal/domain"
+	"schemo/internal/platform"
 )
+
+// Host is what import and export need from the desktop: the system file choosers, which answer ""
+// when the user closed them, and the import link parked for a window that was not ready.
+type Host interface {
+	OpenPath(title string, allowFolder bool, filters ...application.FileFilter) (string, error)
+	SaveFile(title, suggestedName string, filters ...application.FileFilter) (string, error)
+	TakeImportLink() string
+}
 
 // SaveCSV writes the table selection from the window, including its column order and filters.
 // A cancelled save dialog returns false without writing a file.
@@ -150,7 +158,7 @@ func (s *Transfer) Export(
 
 	kind := kindOf(parsed)
 	path, err := s.host.SaveFile(title,
-		desktop.SafeFileName(out.Name, "collection", kind.suffix), filterOf(parsed)...)
+		platform.SafeFileName(out.Name, "collection", kind.suffix), filterOf(parsed)...)
 	if err != nil || path == "" {
 		return "", err
 	}

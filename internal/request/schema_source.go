@@ -26,7 +26,7 @@ func (s *Drafts) ChooseSchemaFile(title string, protocol domain.Protocol) (strin
 	for _, ext := range format.extensions {
 		patterns = append(patterns, "*"+ext)
 	}
-	return s.host.OpenFile(title, application.FileFilter{DisplayName: format.name, Pattern: strings.Join(patterns, ";")})
+	return s.dialogs.OpenFile(title, application.FileFilter{DisplayName: format.name, Pattern: strings.Join(patterns, ";")})
 }
 
 type schemaFormat struct {
@@ -42,7 +42,7 @@ var schemaFormats = map[domain.Protocol]schemaFormat{
 // ChooseSchemaFolder asks for a folder whose schema files are added to a request's sources, for a
 // module that spreads its definitions over many files.
 func (s *Drafts) ChooseSchemaFolder(title string) (string, error) {
-	return s.host.OpenFolder(title)
+	return s.dialogs.OpenFolder(title)
 }
 
 // schemaSourceFiles lists the schema files a file or folder source stands for.

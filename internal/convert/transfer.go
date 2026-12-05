@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"schemo/internal/desktop"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
 	"schemo/internal/workspace"
@@ -27,7 +26,7 @@ type Transfer struct {
 	remote       Remote
 	commands     Commands
 	ids          platform.IDGen
-	host         *desktop.Host
+	host         Host
 	specs        *Specs
 	staged       pending[stagedRead]
 }
@@ -73,7 +72,7 @@ func NewTransfer(
 	remote Remote,
 	commands Commands,
 	ids platform.IDGen,
-	host *desktop.Host,
+	host Host,
 	specs *Specs,
 ) *Transfer {
 	return &Transfer{

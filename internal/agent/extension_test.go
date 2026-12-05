@@ -42,7 +42,7 @@ func startServer(t *testing.T, dir platform.DataDir) (*Extension, *db.Store) {
 	store := dbtest.New(t)
 	host := desktop.NewHost()
 	history := request.NewHistory(request.HistoryDeps{
-		Store: store, Scope: store, Notifier: host, IDs: platform.NewIDGen(), Host: host,
+		Store: store, Scope: store, Notifier: host, IDs: platform.NewIDGen(), Dialogs: host,
 	})
 	settings := workspace.NewSettings(store, host, nil, platform.NewFileReader(), nil)
 	s := NewExtension(NewCapture(host, history, settings), dir, platform.BuildInfo{Slug: "schemo", Version: "test"})
