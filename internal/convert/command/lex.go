@@ -43,10 +43,8 @@ func splitFlag(token string) (string, *string) {
 	if !strings.HasPrefix(token, "-") {
 		return token, nil
 	}
-	eq := strings.Index(token, "=")
-	if eq > 0 {
-		inline := token[eq+1:]
-		return token[:eq], &inline
+	if name, inline, ok := strings.Cut(token, "="); ok {
+		return name, &inline
 	}
 	return token, nil
 }
