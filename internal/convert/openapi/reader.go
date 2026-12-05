@@ -32,11 +32,34 @@ func (r *reader) collection() domain.Collection {
 	r.server = server
 	r.declare(domain.BaseURLVariable, base, base == "")
 
-	type operationAt struct {
-		node domain.CollectionNode
-		tags []string
+	operations := r.operations()
+	tags := r.tagOrder(operations)
+	split := r.doc.FolderTags == "slash" || sharedTagPathPrefix(tags)
+
+	r.root = newFolderNode("")
+	r.describeFolders(tags, split)
+	r.place(operations, split)
+
+	collection := r.root.collection()
+	collection.Name = cmp.Or(strings.TrimSpace(r.doc.Info.Title), "OpenAPI")
+	collection.Description = strings.TrimSpace(r.doc.Info.Description)
+	collection.Auth = r.documentAuth()
+	for _, name := range slices.Sorted(maps.Keys(r.variables)) {
+		collection.Variables = append(collection.Variables, r.variables[name])
 	}
-	operations := []operationAt{}
+	return collection
+}
+
+// taggedOperation is one operation read as a request, with the tags that decide its folder.
+type taggedOperation struct {
+	node domain.CollectionNode
+	tags []string
+}
+
+// operations reads every operation, paths in sorted order and methods in the order of methods. A
+// path item that is a reference to another document is left out and counted.
+func (r *reader) operations() []taggedOperation {
+	operations := []taggedOperation{}
 	for _, path := range slices.Sorted(maps.Keys(r.doc.Paths)) {
 		item := r.doc.Paths[path]
 		if item.Ref != "" {
@@ -48,55 +71,64 @@ func (r *reader) collection() domain.Collection {
 			if !ok {
 				continue
 			}
-			operations = append(operations, operationAt{
+			operations = append(operations, taggedOperation{
 				r.request(path, method, op, item.Parameters), op.Tags,
 			})
 		}
 	}
+	return operations
+}
 
+// tagOrder is every tag once: first the ones operations use, in the order they use them, then the
+// declared ones no operation uses.
+func (r *reader) tagOrder(operations []taggedOperation) []string {
 	tags := []string{}
 	seen := map[string]bool{}
+	add := func(tag string) {
+		if !seen[tag] {
+			seen[tag] = true
+			tags = append(tags, tag)
+		}
+	}
 	for _, one := range operations {
 		for _, tag := range one.tags {
-			if !seen[tag] {
-				seen[tag] = true
-				tags = append(tags, tag)
-			}
+			add(tag)
 		}
 	}
 	for _, declared := range r.doc.Tags {
-		if !seen[declared.Name] {
-			seen[declared.Name] = true
-			tags = append(tags, declared.Name)
+		add(declared.Name)
+	}
+	return tags
+}
+
+// describeFolders gives each tag folder the description its first declaration has. A tag without
+// one makes no folder by itself: only its operations do.
+func (r *reader) describeFolders(tags []string, split bool) {
+	descriptions := map[string]string{}
+	for _, declared := range r.doc.Tags {
+		if _, ok := descriptions[declared.Name]; !ok {
+			descriptions[declared.Name] = strings.TrimSpace(declared.Description)
 		}
 	}
-	shouldSplit := r.doc.FolderTags == "slash" || sharedTagPathPrefix(tags)
-
-	r.root = newFolderNode("")
-
 	for _, tag := range tags {
-		description := ""
-		for _, declared := range r.doc.Tags {
-			if declared.Name == tag {
-				description = strings.TrimSpace(declared.Description)
-				break
-			}
-		}
+		description := descriptions[tag]
 		if description == "" {
 			continue
 		}
-		segments := tagSegments(tag, shouldSplit)
+		segments := tagSegments(tag, split)
 		if len(segments) == 0 {
 			continue
 		}
-		folder := r.root.at(segments)
-		if folder.description == "" {
+		if folder := r.root.at(segments); folder.description == "" {
 			folder.description = description
 		}
 	}
+}
 
+// place files each operation under the folder of its longest tag; an untagged one stays at the top.
+func (r *reader) place(operations []taggedOperation, split bool) {
 	for _, one := range operations {
-		segments := longestTagSegments(one.tags, shouldSplit)
+		segments := longestTagSegments(one.tags, split)
 		if len(segments) == 0 {
 			one.node.Position = r.topItems
 			r.topItems++
@@ -106,18 +138,6 @@ func (r *reader) collection() domain.Collection {
 		folder := r.root.at(segments)
 		folder.items = append(folder.items, one.node)
 	}
-
-	collection := r.root.collection()
-	collection.Name = strings.TrimSpace(r.doc.Info.Title)
-	collection.Description = strings.TrimSpace(r.doc.Info.Description)
-	if collection.Name == "" {
-		collection.Name = "OpenAPI"
-	}
-	collection.Auth = r.documentAuth()
-	for _, name := range slices.Sorted(maps.Keys(r.variables)) {
-		collection.Variables = append(collection.Variables, r.variables[name])
-	}
-	return collection
 }
 
 func (r *reader) declare(name, value string, off bool) {

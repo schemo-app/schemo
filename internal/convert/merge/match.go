@@ -59,75 +59,110 @@ func (p pair) base() *domain.CollectionNode {
 // match pairs operations with saved requests: by what the last update recorded, then by method and
 // path. gone are recorded requests whose operation the description no longer names.
 func (r *run) match() ([]pair, []Request) {
-	saved := map[string]*placed{}
+	m := matcher{saved: map[string]*placed{}, taken: map[string]bool{}}
 	for index := range r.mine.requests {
-		saved[r.mine.requests[index].node.ID] = &r.mine.requests[index]
+		m.saved[r.mine.requests[index].node.ID] = &r.mine.requests[index]
 	}
-	byKey, byID := map[string]*Request{}, map[string]*Request{}
-	if r.in.Base != nil {
-		for index := range r.in.Base.Requests {
-			was := &r.in.Base.Requests[index]
-			if byKey[was.Key] == nil {
-				byKey[was.Key] = was
-			}
-			if was.ID != "" {
-				byID[was.ID] = was
-			}
-		}
-	}
-	r.recorded = byKey
+	m.byKey, m.byID = recordedRequests(r.in.Base)
+	r.recorded = m.byKey
 
-	pairs := make([]pair, len(r.theirs.requests))
-	taken, named := map[string]bool{}, map[string]bool{}
-	for index, theirs := range r.theirs.requests {
-		pairs[index].theirs = theirs
-		key := theirs.node.Operation
-		named[key] = true
-		if was := byKey[key]; was != nil && saved[was.ID] != nil && !taken[was.ID] {
-			pairs[index].mine, pairs[index].was = saved[was.ID], was
-			taken[was.ID] = true
-		}
-	}
-
-	// A request without a record is the operation when method and path say so: first the ones
-	// whose name agrees, then the ones that leave no choice.
+	pairs, named := m.pairByRecord(r.theirs.requests)
 	address := variableValue(r.in.Theirs.Variables, domain.BaseURLVariable)
+	m.pairByShape(pairs, r.mine.requests, address)
+	return pairs, m.gone(r.in.Base, named)
+}
+
+// matcher is one matching: the saved requests by id, the ones already paired, and the requests the
+// last update recorded, by operation and by id.
+type matcher struct {
+	saved map[string]*placed
+	taken map[string]bool
+	byKey map[string]*Request
+	byID  map[string]*Request
+}
+
+// recordedRequests indexes what the last update recorded; the first record of an operation wins.
+func recordedRequests(base *Snapshot) (byKey, byID map[string]*Request) {
+	byKey, byID = map[string]*Request{}, map[string]*Request{}
+	if base == nil {
+		return byKey, byID
+	}
+	for index := range base.Requests {
+		was := &base.Requests[index]
+		if byKey[was.Key] == nil {
+			byKey[was.Key] = was
+		}
+		if was.ID != "" {
+			byID[was.ID] = was
+		}
+	}
+	return byKey, byID
+}
+
+// pairByRecord pairs each operation with the saved request the last update recorded for it, and
+// answers the operations the description names.
+func (m *matcher) pairByRecord(theirs []placed) ([]pair, map[string]bool) {
+	pairs := make([]pair, len(theirs))
+	named := map[string]bool{}
+	for index, one := range theirs {
+		pairs[index].theirs = one
+		key := one.node.Operation
+		named[key] = true
+		if was := m.byKey[key]; was != nil && m.saved[was.ID] != nil && !m.taken[was.ID] {
+			pairs[index].mine, pairs[index].was = m.saved[was.ID], was
+			m.taken[was.ID] = true
+		}
+	}
+	return pairs, named
+}
+
+// pairByShape pairs a request without a record with the operation when method and path say so:
+// first the ones whose name agrees, then the ones that leave no choice.
+func (m *matcher) pairByShape(pairs []pair, mine []placed, address string) {
 	for _, byName := range []bool{true, false} {
 		for index := range pairs {
 			one := &pairs[index]
 			if one.mine != nil {
 				continue
 			}
-			shapes := shapesOf(one.theirs.node, address)
-			var candidates []*placed
-			for at := range r.mine.requests {
-				mine := &r.mine.requests[at]
-				if !taken[mine.node.ID] &&
-					shapes[domain.OperationKey(mine.node.Method, domain.AddressPath(mine.node.URL))] {
-					candidates = append(candidates, mine)
-				}
-			}
-			chosen := choose(candidates, one.theirs, byName)
+			chosen := choose(m.candidates(mine, shapesOf(one.theirs.node, address)), one.theirs, byName)
 			if chosen == nil {
 				continue
 			}
-			taken[chosen.node.ID] = true
+			m.taken[chosen.node.ID] = true
 			one.mine = chosen
-			if one.was = byKey[one.theirs.node.Operation]; one.was == nil {
-				one.was = byID[chosen.node.ID]
+			if one.was = m.byKey[one.theirs.node.Operation]; one.was == nil {
+				one.was = m.byID[chosen.node.ID]
 			}
 		}
 	}
+}
 
-	var gone []Request
-	if r.in.Base != nil {
-		for _, was := range r.in.Base.Requests {
-			if saved[was.ID] != nil && !taken[was.ID] && !named[was.Key] {
-				gone = append(gone, was)
-			}
+// candidates are the saved requests not yet paired whose method and path have one of the shapes.
+func (m *matcher) candidates(mine []placed, shapes map[string]bool) []*placed {
+	var candidates []*placed
+	for at := range mine {
+		request := &mine[at]
+		if !m.taken[request.node.ID] &&
+			shapes[domain.OperationKey(request.node.Method, domain.AddressPath(request.node.URL))] {
+			candidates = append(candidates, request)
 		}
 	}
-	return pairs, gone
+	return candidates
+}
+
+// gone are the recorded requests still saved and unpaired whose operation is no longer named.
+func (m *matcher) gone(base *Snapshot, named map[string]bool) []Request {
+	if base == nil {
+		return nil
+	}
+	var gone []Request
+	for _, was := range base.Requests {
+		if m.saved[was.ID] != nil && !m.taken[was.ID] && !named[was.Key] {
+			gone = append(gone, was)
+		}
+	}
+	return gone
 }
 
 // shapesOf are the keys a saved request may carry for an operation: the address as the reader
