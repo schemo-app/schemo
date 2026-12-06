@@ -5,22 +5,14 @@ import IconButton from '../ui/IconButton.vue'
 import { ContextMenuRoot as ContextMenu, ContextMenuTrigger } from 'reka-ui'
 import DeleteNodeDialog from './DeleteNodeDialog.vue'
 import TreeRowMenu from './TreeRowMenu.vue'
+import TreeSkeleton from './TreeSkeleton.vue'
 import { methodInkClass, shortMethod } from '../../lib/format'
-import { useTreeDrag, type DropTarget } from '../../composables/useTreeDrag'
-import {
-  acceptsDrop,
-  dropPlace,
-  flattenTree,
-  levelOf,
-  returnPlace,
-  standsAt,
-  type TreeRow as Row,
-} from '../../lib/treeRows'
+import { useTreeMoves } from '../../composables/useTreeMoves'
+import { flattenTree, levelOf, type TreeRow as Row } from '../../lib/treeRows'
 import { useCollectionsStore } from '../../stores/collections'
 import { usePublicationsStore } from '../../stores/publications'
 import { useWorkspacesStore } from '../../stores/workspaces'
 import { useSyncStore } from '../../stores/sync'
-import { useToast } from '../../composables/useToast'
 import { SyncState } from '../../../bindings/schemo/internal/domain'
 import { filterTree } from '../../lib/collectionTree'
 import { rem } from '../../lib/units'
@@ -32,7 +24,6 @@ const collections = useCollectionsStore()
 const publications = usePublicationsStore()
 const workspaces = useWorkspacesStore()
 const sync = useSyncStore()
-const toast = useToast()
 
 // A linked workspace that has never come down has nothing local yet: its tree is still on the way.
 const firstSync = computed(() => {
@@ -40,11 +31,6 @@ const firstSync = computed(() => {
   return Boolean(workspace?.remoteId) && !workspace?.syncedAt &&
     workspace?.state !== SyncState.SyncPaused && collections.tree.length === 0
 })
-
-// The design's placeholder rows: [indent, method bar or 0, name width in %].
-const SKELETON_ROWS = [
-  [0, 0, 55], [0.875, 0, 40], [1.75, 1, 52], [1.75, 1, 38], [1.75, 1, 46], [0, 0, 48], [0.875, 1, 42], [0.875, 1, 56],
-] as const
 
 const shown = computed(() => filterTree(collections.tree, collections.filter))
 const visible = computed(() => flattenTree(shown.value, (id) => !!collections.expanded[id]))
@@ -71,49 +57,11 @@ function elementOf(id: string): HTMLElement | null {
   return treeEl.value?.querySelector<HTMLElement>(`[data-id="${id}"]`) ?? null
 }
 
-// A move changes the tree of everyone in the workspace, so it is offered back straight away.
-async function dropOn(dragged: Row, target: DropTarget) {
-  const place = dropPlace(collections.tree, visible.value, dragged, target)
-  if (!place || standsAt(dragged, place)) return
-  if (!(await collections.move(dragged.id, place.collectionId, place.position))) return
-  const back = returnPlace(dragged, place)
-  toast.show(t('collections.moved', { name: dragged.name || t('collections.unnamedRequest') }), 'info', {
-    label: t('collections.undoMove'),
-    run: () => void collections.move(dragged.id, back.collectionId, back.position),
-  })
-}
-
-// The menu's "Move to" lands where a drag onto the collection would.
-function moveTo(row: Row, targetId: string) {
-  void dropOn(row, { id: targetId, zone: 'inside' })
-}
-
-const moveTargets = computed(() => allRows.value.filter((row) => row.kind === 'collection'))
-
-const { drag, press, swallowClick } = useTreeDrag({
-  rows: () => visible.value,
+const { drag, press, moveTo, moveTargets, onClickCapture, dropClass } = useTreeMoves({
+  visible: () => visible.value,
+  all: () => allRows.value,
   elementOf,
-  accepts: (dragged, collectionId) => acceptsDrop(collections.tree, dragged, collectionId),
-  open: (id) => {
-    collections.expanded[id] = true
-  },
-  move: (dragged, target) => void dropOn(dragged, target),
 })
-
-function onClickCapture(e: MouseEvent) {
-  if (!swallowClick()) return
-  e.stopPropagation()
-  e.preventDefault()
-}
-
-function dropClass(row: Row): Record<string, boolean> {
-  const target = drag.value?.target
-  return {
-    'drop-into': target?.id === row.id && target.zone === 'inside',
-    'drop-before': target?.id === row.id && target.zone === 'before',
-    'drop-after': target?.id === row.id && target.zone === 'after',
-  }
-}
 
 useTreeNavigation(collections, {
   rows: () => visible.value,
@@ -204,12 +152,7 @@ defineExpose({ cancelTop })
       :style="methodStyle"
       @click.capture="onClickCapture"
     >
-      <div v-if="firstSync" class="tree-skeleton" role="none" :title="t('status.syncing')">
-        <div v-for="([indent, method, width], index) in SKELETON_ROWS" :key="index" class="tree-skeleton-row" :style="{ paddingInlineStart: `${0.5 + indent}rem` }">
-          <span v-if="method" class="sk tree-skeleton-method"></span>
-          <span class="sk tree-skeleton-name" :style="{ width: `${width}%` }"></span>
-        </div>
-      </div>
+      <TreeSkeleton v-if="firstSync" />
       <div v-for="row in visible" :key="row.id" class="tree-node" role="none">
         <ContextMenu @update:open="(open: boolean) => onMenuOpen(row, open)">
           <ContextMenuTrigger as-child>
@@ -429,27 +372,6 @@ defineExpose({ cancelTop })
 
 .row-creating {
   @apply cursor-default;
-}
-
-.tree-skeleton {
-  @apply flex flex-col gap-px;
-}
-
-.tree-skeleton-row {
-  @apply flex flex-none items-center;
-  height: 1.75rem;
-  gap: 0.5rem;
-}
-
-.tree-skeleton-method {
-  width: 1.875rem;
-  height: 0.5625rem;
-  border-radius: 0.25rem;
-}
-
-.tree-skeleton-name {
-  height: 0.625rem;
-  border-radius: 0.3125rem;
 }
 
 .no-results {
