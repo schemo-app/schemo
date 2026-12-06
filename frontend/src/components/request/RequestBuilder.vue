@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
-import { useEventListener, useResizeObserver } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import Icon from '../ui/Icon.vue'
 import Spinner from '../ui/Spinner.vue'
 import RequestPane from './RequestPane.vue'
@@ -21,17 +21,15 @@ import { useRequestSend } from '../../composables/useRequestSend'
 import { useCommands } from '../../composables/useCommands'
 import { registerUrlField, saveRequest } from '../../lib/intents'
 import { urlPieces, type UrlPiece } from '../../lib/vars'
-import { Kind } from '../../../bindings/schemo/internal/convert/command'
-import { useToast } from '../../composables/useToast'
-import { textOf, t } from '../../i18n'
-import { looksLikeCommand } from '../../lib/commandPaste'
+import { t } from '../../i18n'
+import { useCommandPaste } from '../../composables/useCommandPaste'
+import { useWholeWidth } from '../../composables/useWholeWidth'
 import { provideVarContext } from '../../composables/useVarContext'
 import { isComposing } from '../../lib/keys'
 
 const { source, expanded = false } = defineProps<{ source: RequestSource; expanded?: boolean }>()
 
 const { matches } = useCommands()
-const toast = useToast()
 
 const methodLabel = computed(() => requestLabel(source))
 const protocol = computed(() => protocolOf(source.protocol))
@@ -82,6 +80,9 @@ saveRequest.on(() => {
   void save()
 })
 
+// A command pasted into the address becomes the request, and the drawn address follows the field.
+const { onPaste: onUrlPaste } = useCommandPaste(source, () => void nextTick(syncUrlScroll))
+
 function syncUrlScroll() {
   const input = urlInputRef.value
   const display = urlDisplayRef.value
@@ -103,53 +104,7 @@ function onWindowKeydown(e: KeyboardEvent) {
   }
 }
 
-async function onUrlPaste(e: ClipboardEvent) {
-  const input = e.target as HTMLInputElement
-  const text = e.clipboardData?.getData('text/plain') ?? ''
-  if (source.protocol || !looksLikeCommand(text)) return
-
-  e.preventDefault()
-  const reading = await source.pasteCommand(text)
-  if (!reading) {
-    insertAtCaret(input, text)
-    return
-  }
-
-  if (reading.kind === Kind.KindError) {
-    toast.show(t('request.pasteFailed', { reason: textOf(`request.parseError.${reading.reason}`) }), 'error')
-    return
-  }
-  if (reading.kind !== Kind.KindOK) {
-    insertAtCaret(input, text)
-    return
-  }
-
-  void nextTick(syncUrlScroll)
-  toast.show(t('request.pasteRecognised'))
-}
-
-function insertAtCaret(input: HTMLInputElement, text: string) {
-  const from = input.selectionStart ?? input.value.length
-  const to = input.selectionEnd ?? from
-  input.setRangeText(text, from, to, 'end')
-  input.dispatchEvent(new Event('input', { bubbles: true }))
-}
-
 useEventListener(window, 'keydown', onWindowKeydown)
-
-// A fractional width blurs the glyphs laid out after the box, so `--whole-width` rounds it up.
-function useWholeWidth(target: MaybeRefOrGetter<HTMLElement | null | undefined>, redo: () => unknown) {
-  function hold() {
-    const box = toValue(target)
-    if (!box) return
-    box.style.setProperty('--whole-width', '0px')
-    const natural = box.getBoundingClientRect().width
-    box.style.setProperty('--whole-width', `${Math.ceil(natural - 0.01)}px`)
-  }
-
-  useResizeObserver(target, hold)
-  watch(redo, () => void nextTick(hold))
-}
 </script>
 
 <template>
