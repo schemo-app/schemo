@@ -30,8 +30,14 @@ globalThis.captureStore = reactive({
 globalThis.captureSettings = { settings: ref({}) }
 globalThis.captureBridge = { Status: async () => ({ connected: false }), Listening: async () => true }
 
-// Only the capture and history pages and Button are real; every other component draws nothing.
-const realComponents = ['/history/CapturePage.vue', '/history/HistoryPage.vue', '/components/ui/Button.vue']
+// Only the capture and history pages (with their own parts) and Button are real; every
+// other component draws nothing.
+const realComponents = [
+  '/history/CapturePage.vue', '/history/HistoryPage.vue', '/history/HistoryToolbar.vue',
+  '/history/HistoryCaptureBar.vue', '/history/HistoryRow.vue', '/history/CaptureIntro.vue',
+  '/history/CaptureHeader.vue', '/history/CaptureStatus.vue', '/history/CaptureRow.vue',
+  '/history/CaptureRules.vue', '/components/ui/Button.vue',
+]
 const load = await vite({
   '/bindings/schemo/internal/agent/index.ts': 'export const Extension = globalThis.captureBridge',
   '/bindings/schemo/internal/domain/index.ts': `

@@ -99,6 +99,9 @@ export function repeatedRecordsByDay(
 }
 
 /** Flattened view model of a backend record with normalized collections and extracted body content. */
+/** One row of a day-grouped history list: a record, or the summary of a run of repeats. */
+export type RecordRow = ReturnType<typeof repeatedRecordsByDay>[number]['rows'][number]
+
 export type RecordView = Omit<
     RequestRecord,
     | 'requestBody'
