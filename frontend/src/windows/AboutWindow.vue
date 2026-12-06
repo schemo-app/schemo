@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { Window } from '@wailsio/runtime'
 import { clamp } from '@vueuse/core'
-import CaptionClose from '../components/ui/CaptionClose.vue'
+import WindowBar from '../components/layout/WindowBar.vue'
 import { useAppInfo } from '../composables/useAppInfo'
-import { usePlatform } from '../composables/usePlatform'
 import { t } from '../i18n'
 
-const { customTitlebar } = usePlatform()
 const { name: appName, versionLabel } = useAppInfo()
 
 const year = new Date().getFullYear()
@@ -112,7 +109,6 @@ function startAnimation() {
 }
 
 onMounted(() => {
-  void Window.SetTitle(t('about.title'))
   startAnimation()
 })
 
@@ -123,13 +119,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="about-window">
-    <header v-if="customTitlebar" class="about-bar">
-      <span class="about-bar-title">{{ t('about.title') }}</span>
-
-      <CaptionClose @close="Window.Close()" />
-    </header>
-
-    <div v-else class="about-bar-mac"></div>
+    <WindowBar :title="t('about.title')" />
 
     <main class="about-body">
       <svg
@@ -193,27 +183,9 @@ onBeforeUnmount(() => {
   @apply h-full flex flex-col bg-bg-panel text-text select-none;
 }
 
-.about-bar-mac {
-  @apply flex-none;
-  height: 3.125rem;
-  --wails-draggable: drag;
-}
 
-.about-bar {
-  @apply relative flex-none h-13 flex items-center justify-start px-3;
-  border-bottom: 1px solid var(--glass-chrome-border);
-  background: var(--glass-chrome);
-  backdrop-filter: var(--blur-chrome);
-  --wails-draggable: drag;
-}
 
-.about-bar-title {
-  @apply text-13 font-medium text-text-secondary;
-}
 
-.about-bar .cap-btn {
-  @apply absolute end-0;
-}
 
 .about-body {
   @apply flex-1 flex flex-col items-center justify-center px-7.5 pt-5.5 pb-9 text-center gap-0.5;

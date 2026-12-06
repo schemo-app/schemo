@@ -182,7 +182,7 @@ onMounted(() => {
 
 .theme.on {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
 }
 
 .preview {

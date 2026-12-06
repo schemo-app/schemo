@@ -36,7 +36,7 @@ const workspaces = useWorkspacesStore()
 @reference "../../style.css";
 
 .workspace-pill {
-  @apply flex items-center w-full flex-none cursor-pointer border-0 text-left;
+  @apply flex items-center w-full flex-none cursor-pointer border-0 text-start;
   height: 2rem;
   gap: 0.5625rem;
   padding: 0 0.5rem;

@@ -1,16 +1,14 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed } from 'vue'
 import { Window } from '@wailsio/runtime'
-import CaptionClose from '../components/ui/CaptionClose.vue'
+import WindowBar from '../components/layout/WindowBar.vue'
 import { useAppInfo } from '../composables/useAppInfo'
-import { usePlatform } from '../composables/usePlatform'
 import { useUpdateCheck } from '../composables/useUpdateCheck'
 import Button from '../components/ui/Button.vue'
 import { t } from '../i18n'
 import { formatVersion } from '../lib/format'
 import logoUrl from '../assets/logo.svg'
 
-const { customTitlebar } = usePlatform()
 const { phase, latest, available, notes, error, development, install, skip } = useUpdateCheck()
 const { name: appName, versionLabel } = useAppInfo()
 
@@ -26,12 +24,6 @@ const installLabel = computed(() => {
   }
 })
 
-// The name arrives after the window opens, so the title is written again when it does.
-watch(
-  appName,
-  () => void Window.SetTitle(t('update.title', { app: appName.value || 'Schemo' })),
-  { immediate: true }
-)
 
 async function onSkip() {
   await skip()
@@ -41,11 +33,7 @@ async function onSkip() {
 
 <template>
   <div class="update-window">
-    <header v-if="customTitlebar" class="update-bar">
-      <span class="update-bar-title">{{ t('update.title', { app: appName || 'Schemo' }) }}</span>
-      <CaptionClose @close="Window.Close()" />
-    </header>
-    <div v-else class="update-bar-mac"></div>
+    <WindowBar :title="t('update.title', { app: appName || 'Schemo' })" />
 
     <main class="update-body">
       <div class="update-head">
@@ -110,27 +98,9 @@ async function onSkip() {
   @apply h-full flex flex-col bg-bg-panel text-text select-none;
 }
 
-.update-bar-mac {
-  @apply flex-none;
-  height: 3.125rem;
-  --wails-draggable: drag;
-}
 
-.update-bar {
-  @apply relative flex-none h-13 flex items-center justify-start px-3;
-  border-bottom: 1px solid var(--glass-chrome-border);
-  background: var(--glass-chrome);
-  backdrop-filter: var(--blur-chrome);
-  --wails-draggable: drag;
-}
 
-.update-bar-title {
-  @apply text-13 font-medium text-text-secondary;
-}
 
-.update-bar .cap-btn {
-  @apply absolute end-0;
-}
 
 .update-body {
   @apply flex-1 min-h-0 flex flex-col gap-4.5 px-7.5 pt-7 pb-6;

@@ -47,7 +47,7 @@ mark.search-match.current {
 @keyframes ja-highlight-flash {
   from {
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
+    box-shadow: var(--ring-accent);
   }
   to {
     border-color: var(--border);

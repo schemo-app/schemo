@@ -287,11 +287,11 @@ watchEffect(() => (matches.value = filteredTypes.value.length))
 
 .type-card.highlight {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
 }
 
 .type-head {
-  @apply flex items-center gap-1.5 w-full border-none bg-transparent py-1 px-0 cursor-pointer text-left;
+  @apply flex items-center gap-1.5 w-full border-none bg-transparent py-1 px-0 cursor-pointer text-start;
   font: inherit;
   --wails-draggable: no-drag;
 }

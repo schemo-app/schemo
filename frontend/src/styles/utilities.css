@@ -34,3 +34,10 @@
   padding-block: 0.4em;
   margin-block: -0.4em;
 }
+
+/* The small round mark beside a state: recording, an error, a slow answer, an unsaved change. */
+@utility status-dot {
+  @apply flex-none rounded-full;
+  width: 0.4375rem;
+  height: 0.4375rem;
+}

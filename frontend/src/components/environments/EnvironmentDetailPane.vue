@@ -98,7 +98,7 @@ defineExpose({ cancelTop })
 </script>
 
 <template>
-  <div class="pane">
+  <div class="manager-pane">
     <ManagerHeader :title="env?.name ?? t('environments.globals')" @close="emit('close')">
       <template #actions>
         <span v-if="isActive" class="badge" :title="t('environments.useHint')">
@@ -150,7 +150,7 @@ defineExpose({ cancelTop })
       </template>
     </ManagerHeader>
 
-    <div class="pane-body">
+    <div class="manager-body">
       <div v-if="env" class="pair">
         <label class="field">
           <span class="field-label">{{ t('environments.nameLabel') }}</span>
@@ -188,8 +188,8 @@ defineExpose({ cancelTop })
       <VariablesTable ref="table" :env-id="environments.editedEnvId" :locked :text-mode />
     </div>
 
-    <div class="foot">
-      <span class="foot-note" :class="{ bad: notice }">
+    <div class="manager-foot">
+      <span class="manager-note" :class="{ bad: notice }">
         {{ notice || t(env ? 'environments.deleteNote' : 'environments.globalsNote') }}
       </span>
       <Button v-if="env && workspaces.canWrite" variant="danger" size="field" @click="emit('delete')">
@@ -201,10 +201,6 @@ defineExpose({ cancelTop })
 
 <style scoped>
 @reference "../../style.css";
-
-.pane {
-  @apply flex-1 min-w-0 flex flex-col min-h-0;
-}
 
 .dot {
   @apply flex-none rounded-full;
@@ -238,11 +234,6 @@ defineExpose({ cancelTop })
   background: var(--accent-soft);
 }
 
-.pane-body {
-  @apply flex-1 min-h-0 overflow-y-auto flex flex-col;
-  gap: 22px;
-  padding: 18px 24px 24px;
-}
 
 .pair {
   @apply flex items-start;
@@ -270,7 +261,7 @@ defineExpose({ cancelTop })
 
 .input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
 }
 
 .input.invalid,
@@ -286,19 +277,9 @@ defineExpose({ cancelTop })
   @apply text-text-secondary;
 }
 
-.foot {
-  @apply flex-none flex items-center gap-2;
-  min-height: 44px;
-  padding: 6px 8px 6px 24px;
-  border-top: 1px solid var(--border);
-}
 
-.foot-note {
-  @apply flex-1 min-w-0 text-12 text-text-tertiary;
-  line-height: 1.5;
-}
 
-.foot-note.bad {
+.manager-note.bad {
   color: var(--red-text);
 }
 </style>

@@ -84,7 +84,7 @@
 
 .account-row {
   @apply flex items-center gap-2 h-8 px-2 rounded-lg border-0 bg-transparent
-         text-13 text-text text-left cursor-pointer;
+         text-13 text-text text-start cursor-pointer;
   font-family: inherit;
 }
 

@@ -242,7 +242,7 @@ onMounted(() => {
 }
 
 .digits {
-  @apply border-0 outline-none bg-transparent text-13 text-text text-right;
+  @apply border-0 outline-none bg-transparent text-13 text-text text-end;
   font-family: inherit;
   width: 3.25rem;
   padding: 0 0.25rem 0 0.625rem;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref } from 'vue'
 import { Browser } from '@wailsio/runtime'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSection from './SettingsSection.vue'
@@ -13,8 +13,7 @@ import { useFailure } from '../../composables/useFailure'
 import { useSetting, useSettings } from '../../composables/useSettings'
 import { t } from '../../i18n'
 import { EXTENSION_STORES } from '../../lib/extensions'
-import { Extension, type CaptureState } from '../../../bindings/schemo/internal/agent'
-import { useWailsEvent } from '../../composables/useWailsEvent'
+import { useExtensionStatus } from '../../composables/useExtensionStatus'
 import { metaLine } from '../../lib/format'
 
 // The extension carries the switches out, so each is saved and sent in the same click.
@@ -84,43 +83,6 @@ function setHosts(hosts: string[]): void {
   // A list emptied by hand goes back to every site: the two are one state in the filters.
   if (!hosts.length) picking.value = false
   void saveFilters({ hosts })
-}
-
-// Asks once on open: frames arrive only on change.
-function useExtensionStatus() {
-  const isConnected = ref(false)
-  const browser = ref('')
-  const version = ref('')
-  const tabCount = ref(0)
-  const isPaused = ref(false)
-
-  function take(state: Partial<CaptureState> | null | undefined) {
-    browser.value = state?.browser ?? ''
-    version.value = state?.version ?? ''
-    tabCount.value = state?.tabs ?? 0
-    isPaused.value = state?.paused === true
-  }
-
-  onMounted(async () => {
-    try {
-      const status = await Extension.Status()
-      isConnected.value = status?.connected === true
-      take(status?.state)
-    } catch {
-      // Nothing to draw but "not connected", which is what the state starts as.
-    }
-  })
-
-  useWailsEvent('capture-state', (event) => {
-    isConnected.value = true
-    take(event.data)
-  })
-
-  useWailsEvent('capture-disconnected', () => {
-    isConnected.value = false
-  })
-
-  return { isConnected, browser, version, tabCount, isPaused }
 }
 </script>
 

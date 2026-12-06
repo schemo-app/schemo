@@ -603,7 +603,7 @@ defineExpose({
   outline: none;
   border-radius: 0.4375rem;
   background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent-inset);
   padding: 0 0.625rem;
   font-family: var(--mono);
   font-size: var(--text-13);

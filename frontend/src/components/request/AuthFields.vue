@@ -406,7 +406,7 @@ function onInput(field: Field, event: Event) {
 .fields.rows select:focus,
 .fields.rows textarea:focus {
   background: var(--bg-inset);
-  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent-inset);
 }
 
 .fields.rows input:hover:not(:focus),

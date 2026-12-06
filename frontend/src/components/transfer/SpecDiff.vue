@@ -272,7 +272,7 @@ function authText(value: string) {
 }
 
 .mark.num {
-  @apply text-right;
+  @apply text-end;
   font-size: var(--text-11);
 }
 

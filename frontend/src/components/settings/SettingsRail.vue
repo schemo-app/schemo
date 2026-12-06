@@ -158,7 +158,7 @@ onMounted(() => {
 @reference "../../style.css";
 
 .rail {
-  @apply flex-none w-58.5 flex flex-col border-r;
+  @apply flex-none w-58.5 flex flex-col border-e;
   padding: 0.5rem 0.5rem 0;
   background: var(--bg-sidebar);
   border-color: var(--border);

@@ -17,6 +17,9 @@
   --blue: #007aff;
   --accent: var(--blue);
   --accent-soft: rgba(0, 122, 255, 0.12);
+  /* The ring a focused field or a chosen card wears, alone or with the field's own edge drawn inside. */
+  --ring-accent: 0 0 0 3px var(--accent-soft);
+  --ring-accent-inset: inset 0 0 0 1px var(--accent), var(--ring-accent);
   --accent-text: #ffffff;
   --green: #248a3d;
   --green-soft: rgba(52, 199, 89, 0.14);

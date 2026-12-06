@@ -417,7 +417,7 @@ defineExpose({ cancelTop })
   padding: 0 0.3125rem;
   border-radius: 0.25rem;
   border: 1px solid var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
   background: var(--bg-panel);
   color: var(--text);
 }

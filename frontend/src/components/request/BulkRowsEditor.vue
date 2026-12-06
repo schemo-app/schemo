@@ -128,7 +128,7 @@ defineExpose({ apply })
 }
 
 .bulk-field:focus-within {
-  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent-inset);
 }
 
 .bulk-content {

@@ -63,7 +63,7 @@ defineExpose({ focus: () => el.value?.focus() })
 
 .primary:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
 }
 
 .danger:focus-visible {

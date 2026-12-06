@@ -94,9 +94,9 @@ function save() {
 </script>
 
 <template>
-  <div class="pane">
+  <div class="manager-pane">
     <ManagerHeader :title="fresh ? t('cookies.newCookie') : t('cookies.cookieTitle', { name: cookie.name })" @close="emit('close')" />
-    <div class="pane-body">
+    <div class="manager-body">
       <div class="row">
         <label class="field">
           <span class="field-label">{{ t('cookies.name') }}</span>
@@ -165,7 +165,7 @@ function save() {
       </div>
     </div>
 
-    <div class="foot">
+    <div class="manager-foot">
       <span class="notice" :class="{ bad: !!notice }">{{ notice || reach }}</span>
       <Button size="field" @click="emit('cancel')">{{ t('common.cancel') }}</Button>
       <Button size="field" variant="primary" :disabled="!ready" @click="save">{{ t('common.save') }}</Button>
@@ -175,16 +175,6 @@ function save() {
 
 <style scoped>
 @reference "../../style.css";
-
-.pane {
-  @apply flex-1 min-w-0 flex flex-col min-h-0;
-}
-
-.pane-body {
-  @apply flex-1 min-h-0 overflow-y-auto flex flex-col;
-  gap: 22px;
-  padding: 18px 24px 24px;
-}
 
 .row {
   @apply flex items-start;
@@ -226,7 +216,7 @@ function save() {
 
 .input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
 }
 
 .flags {
@@ -242,12 +232,6 @@ function save() {
   @apply text-12 text-text-tertiary;
 }
 
-.foot {
-  @apply flex-none flex items-center gap-2;
-  min-height: 44px;
-  padding: 6px 8px 6px 24px;
-  border-top: 1px solid var(--border);
-}
 
 .notice {
   @apply flex-1 min-w-0 text-12 text-text-tertiary;

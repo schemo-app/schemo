@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import { useId } from 'vue'
 import { DialogTitle } from 'reka-ui'
 import Icon from './Icon.vue'
 import Dialog from './Dialog.vue'
 import { t } from '../../i18n'
 
-const { open, title, variant = 'panel' } = defineProps<{
+const { open, title, description, variant = 'panel' } = defineProps<{
   open: boolean
   title: string
+  /** The sentence under the title that says what the choice does; it is the dialog's description. */
+  description?: string
   /** wide is a panel for a list of changes with their two-column diffs. It hangs from the top, so
    *  opening one moves nothing above it. */
   variant?: 'panel' | 'ask' | 'wide'
@@ -14,12 +17,15 @@ const { open, title, variant = 'panel' } = defineProps<{
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
+const descriptionId = useId()
+
 </script>
 
 <template>
   <Dialog
     :open
     tone="cover"
+    :aria-describedby="description ? descriptionId : undefined"
     :placement="variant === 'wide' ? 'top' : undefined"
     :class="[
       'flex flex-col overflow-hidden',
@@ -46,6 +52,7 @@ const emit = defineEmits<{ (e: 'close'): void }>()
     </div>
 
     <div class="body" :class="variant">
+      <p v-if="description" :id="descriptionId" class="description">{{ description }}</p>
       <slot />
     </div>
 
@@ -101,6 +108,12 @@ const emit = defineEmits<{ (e: 'close'): void }>()
   @apply flex flex-col flex-1 min-h-0 overflow-auto;
   gap: 1rem;
   padding: 0.375rem 1.25rem 1.25rem;
+}
+
+.description {
+  @apply text-13 text-text-secondary;
+  line-height: 1.5;
+  text-wrap: pretty;
 }
 
 .body.ask {

@@ -297,7 +297,7 @@ async function undo() {
   font-family: var(--mono);
   background: var(--bg-inset);
   border: 1px solid var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
 }
 
 .brace {

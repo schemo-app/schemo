@@ -307,7 +307,7 @@ function selectAddress(event: FocusEvent) {
 }
 
 .action-row {
-  @apply flex items-center w-full border-0 bg-transparent text-text cursor-pointer text-left;
+  @apply flex items-center w-full border-0 bg-transparent text-text cursor-pointer text-start;
   height: 2rem;
   padding: 0 0.625rem;
   border-radius: 0.5rem;

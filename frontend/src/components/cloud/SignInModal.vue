@@ -279,7 +279,7 @@ function giveUp() {
 
 .server {
   @apply w-full flex flex-col gap-1.5 border border-border rounded-xl bg-bg-sidebar
-         px-3 py-2.5 text-left;
+         px-3 py-2.5 text-start;
 }
 
 .server-label {

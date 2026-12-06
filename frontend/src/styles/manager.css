@@ -1,0 +1,34 @@
+/* The right-hand pane of a manager sheet (cookies, environments, workspaces): a scrolling body of
+   fields and a foot with a note and the pane's actions. `compact` is the tighter layout of the
+   workspace panes, whose fields stand closer under a shorter header. */
+
+.manager-pane {
+  @apply flex-1 min-w-0 flex flex-col min-h-0;
+}
+
+.manager-body {
+  @apply flex-1 min-h-0 overflow-y-auto flex flex-col;
+  gap: 22px;
+  padding: 18px 24px 24px;
+}
+
+.manager-body.compact {
+  @apply gap-4.5;
+  padding: 12px 24px 24px;
+}
+
+.manager-foot {
+  @apply flex-none flex items-center gap-2;
+  min-height: 44px;
+  padding: 6px 8px 6px 24px;
+  border-top: 1px solid var(--border);
+}
+
+.manager-foot.compact {
+  padding: 6px 24px;
+}
+
+.manager-note {
+  @apply flex-1 min-w-0 text-12 text-text-tertiary;
+  line-height: 1.5;
+}

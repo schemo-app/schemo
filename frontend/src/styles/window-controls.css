@@ -103,9 +103,7 @@
   width: 0.75rem;
 }
 
-:root[data-linux] .about-bar .cap-btn,
-:root[data-linux] .settings-bar .cap-btn,
-:root[data-linux] .update-bar .cap-btn {
+:root[data-linux] .window-bar .cap-btn {
   top: 50%;
   transform: translateY(-50%);
 }

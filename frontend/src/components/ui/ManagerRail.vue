@@ -98,7 +98,7 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
 @reference "../../style.css";
 
 .sheet-side {
-  @apply flex-none flex flex-col min-h-0 border-r;
+  @apply flex-none flex flex-col min-h-0 border-e;
   width: 236px;
   background: var(--bg-sidebar);
   border-color: var(--border);
