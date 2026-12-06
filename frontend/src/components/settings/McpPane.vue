@@ -11,52 +11,33 @@ import { useFailure } from '../../composables/useFailure'
 import { useSettings, type SettingsPatch } from '../../composables/useSettings'
 import { useMcp } from '../../composables/useMcp'
 import { useWorkspacesStore, workspaceName } from '../../stores/workspaces'
-import { useCopyFeedback } from '../../composables/useCopyFeedback'
-import { prettyJson } from '../../lib/json'
-import { MCP } from '../../lib/layout'
+import { useMcpToken } from '../../composables/useMcpToken'
 import { formatAgo, t } from '../../i18n'
 import { metaLine } from '../../lib/format'
 import { isComposing } from '../../lib/keys'
 
 const settingsApi = useSettings()
-const { settings, rotateMCPToken } = settingsApi
-const { running, busy, agents, loadMCP, disconnectAgent, revealToken } = useMcp()
+const { settings } = settingsApi
+const { running, busy, agents, loadMCP, disconnectAgent } = useMcp()
 const workspaces = useWorkspacesStore()
 
 const { failure, attempt } = useFailure()
-const shown = ref(false)
-const rotated = ref(false)
-const { copied, copy } = useCopyFeedback<'token' | 'config'>(2000)
 const portText = ref('')
 
-// The token's value is not in the settings the window mirrors: it arrives when the eye is opened, and
-// it is dropped when it is closed. What is always there is the fact and the tail.
-const revealed = ref('')
+// The setting the section is drawn from, and the token beside it.
 const mcp = computed(() => settings.value?.mcp ?? null)
+const {
+  shown, rotated, tokenShown, config, copied,
+  rotate, toggle: toggleToken, copyToken, copyConfig,
+} = useMcpToken({
+  mcp: () => mcp.value,
+  attempt,
+  rotated: (saved) => (portText.value = String(saved.mcp.port)),
+})
+
 const all = computed(() => workspaces.list ?? [])
 const picked = computed(() => mcp.value?.workspaces ?? [])
 const canSend = computed(() => mcp.value?.mode === 'send')
-
-const tail = computed(() => mcp.value?.tokenTail ?? '')
-const masked = computed(() =>
-  mcp.value?.hasToken ? `${MCP.tokenPrefix}${'•'.repeat(20)}${tail.value}` : ''
-)
-const tokenShown = computed(() => (shown.value ? revealed.value : masked.value))
-
-const config = computed(() =>
-  agentConfig(shown.value ? revealed.value : `${MCP.tokenPrefix}…${tail.value}`)
-)
-
-function agentConfig(token: string): string {
-  return prettyJson({
-    mcpServers: {
-      schemo: {
-        url: `http://127.0.0.1:${mcp.value?.port ?? 0}/mcp`,
-        headers: { Authorization: `Bearer ${token}` },
-      },
-    },
-  })
-}
 
 onMounted(() => {
   void loadMCP()
@@ -123,38 +104,6 @@ function toggleWorkspace(id: string): void {
     ? picked.value.filter((held) => held !== id)
     : [...picked.value, id]
   void save({ workspaces: next })
-}
-
-async function rotate(): Promise<void> {
-  rotated.value = true
-  // The value that was on screen is not the one the server now accepts, so it goes.
-  shown.value = false
-  revealed.value = ''
-  const saved = await attempt(() => rotateMCPToken())
-  if (saved) portText.value = String(saved.mcp.port)
-}
-
-// Revealed values are retained only while the eye is open.
-async function toggleToken(): Promise<void> {
-  if (shown.value) {
-    shown.value = false
-    revealed.value = ''
-    return
-  }
-  const token = await attempt(() => revealToken())
-  if (token === undefined) return
-  revealed.value = token
-  shown.value = true
-}
-
-async function copyToken(): Promise<void> {
-  const token = await attempt(() => revealToken())
-  if (token) await copy(token, 'token')
-}
-
-async function copyConfig(): Promise<void> {
-  const token = await attempt(() => revealToken())
-  if (token) await copy(agentConfig(token), 'config')
 }
 </script>
 
