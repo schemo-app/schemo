@@ -81,7 +81,7 @@ type CollectionNode struct {
 // its body as they were written down.
 type ResponseExample struct {
 	Name    string       `json:"name,omitempty"`
-	Status  int          `json:"status,omitempty"`
+	Status  int          `json:"status,omitzero"`
 	Body    string       `json:"body,omitempty"`
 	Headers []HeaderPair `json:"headers,omitempty"`
 }
@@ -92,7 +92,7 @@ type CollectionRun struct {
 	NodeID       string                `json:"nodeId,omitempty"`
 	Environment  string                `json:"environment,omitempty"`
 	StartedAt    int64                 `json:"startedAt"`
-	FinishedAt   int64                 `json:"finishedAt,omitempty"`
+	FinishedAt   int64                 `json:"finishedAt,omitzero"`
 	Passed       int                   `json:"passed"`
 	Failed       int                   `json:"failed"`
 	DurationUs   int64                 `json:"durationUs"`
@@ -110,7 +110,7 @@ type CollectionRunResult struct {
 	AssertionsPassed int      `json:"assertionsPassed"`
 	AssertionsTotal  int      `json:"assertionsTotal"`
 	OK               bool     `json:"ok"`
-	Skipped          bool     `json:"skipped,omitempty"`
+	Skipped          bool     `json:"skipped,omitzero"`
 }
 
 // Document is what a foreign file holds in this app's terms: collections for the tree,
@@ -242,7 +242,7 @@ const (
 // SearchNote is that line: which shape it is, and the number it counts when it counts one.
 type SearchNote struct {
 	Kind  SearchNoteKind `json:"kind"`
-	Count int            `json:"count,omitempty"`
+	Count int            `json:"count,omitzero"`
 }
 
 // SearchTarget is what activating a row does; an unknown target does nothing.

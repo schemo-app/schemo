@@ -28,14 +28,8 @@ type packageDownload struct {
 // so Debian packages must instead be downloaded somewhere writable by the current user.
 func (d *packageDownload) download(ctx context.Context, release *wailsupdater.Release) (string, error) {
 	verification := release.Verification
-	if filepath.Ext(release.Artifact.Filename) != ".deb" {
-		return "", errors.New("updater: expected a signed Debian package")
-	}
-	if verification == nil || verification.SignatureAlgo != "ed25519ph" || len(verification.Signature) == 0 {
-		return "", errors.New("updater: package requires an ed25519ph signature")
-	}
-	if len(verification.Digest) > 0 && verification.DigestAlgo != "sha512" {
-		return "", errors.New("updater: package requires a sha512 digest")
+	if err := checkPackageRelease(release); err != nil {
+		return "", err
 	}
 	key, err := packagePublicKey(d.key)
 	if err != nil {
@@ -61,19 +55,7 @@ func (d *packageDownload) download(ctx context.Context, release *wailsupdater.Re
 
 	d.publish(wailsupdater.EventDownloadStarted, release)
 	digest := sha512.New()
-	started := time.Now()
-	var lastProgress time.Time
-	progress := func(written, total int64) {
-		if time.Since(lastProgress) < 100*time.Millisecond && written != total {
-			return
-		}
-		lastProgress = time.Now()
-		d.publish(wailsupdater.EventDownloadProgress, wailsupdater.Progress{
-			Written: written, Total: total, Rate: float64(written) / time.Since(started).Seconds(),
-			Provider: release.Provider,
-		})
-	}
-	if err := d.source.Download(ctx, release, io.MultiWriter(file, digest), progress); err != nil {
+	if err := d.source.Download(ctx, release, io.MultiWriter(file, digest), d.progress(release)); err != nil {
 		return "", err
 	}
 	if err := file.Close(); err != nil {
@@ -81,18 +63,58 @@ func (d *packageDownload) download(ctx context.Context, release *wailsupdater.Re
 	}
 	d.publish(wailsupdater.EventDownloadComplete, release)
 	d.publish(wailsupdater.EventVerifying, release)
-	sum := digest.Sum(nil)
-	if len(verification.Digest) > 0 && subtle.ConstantTimeCompare(sum, verification.Digest) != 1 {
-		return "", errors.New("updater: package digest mismatch")
-	}
-	if err := ed25519.VerifyWithOptions(key, sum, verification.Signature, &ed25519.Options{Hash: crypto.SHA512}); err != nil {
-		return "", fmt.Errorf("updater: package signature: %w", err)
+	if err := verifyPackage(digest.Sum(nil), verification, key); err != nil {
+		return "", err
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	complete = true
 	return path, nil
+}
+
+// checkPackageRelease refuses a release that is not a Debian package signed the way this updater
+// verifies: an ed25519ph signature, over a sha512 digest when the release states one.
+func checkPackageRelease(release *wailsupdater.Release) error {
+	verification := release.Verification
+	if filepath.Ext(release.Artifact.Filename) != ".deb" {
+		return errors.New("updater: expected a signed Debian package")
+	}
+	if verification == nil || verification.SignatureAlgo != "ed25519ph" || len(verification.Signature) == 0 {
+		return errors.New("updater: package requires an ed25519ph signature")
+	}
+	if len(verification.Digest) > 0 && verification.DigestAlgo != "sha512" {
+		return errors.New("updater: package requires a sha512 digest")
+	}
+	return nil
+}
+
+// verifyPackage checks the downloaded package's sha512 against the stated digest, if any, and the
+// signature over it.
+func verifyPackage(sum []byte, verification *wailsupdater.Verification, key ed25519.PublicKey) error {
+	if len(verification.Digest) > 0 && subtle.ConstantTimeCompare(sum, verification.Digest) != 1 {
+		return errors.New("updater: package digest mismatch")
+	}
+	if err := ed25519.VerifyWithOptions(key, sum, verification.Signature, &ed25519.Options{Hash: crypto.SHA512}); err != nil {
+		return fmt.Errorf("updater: package signature: %w", err)
+	}
+	return nil
+}
+
+// progress reports download progress at most every 100ms, and always at the end.
+func (d *packageDownload) progress(release *wailsupdater.Release) func(written, total int64) {
+	started := time.Now()
+	var last time.Time
+	return func(written, total int64) {
+		if time.Since(last) < 100*time.Millisecond && written != total {
+			return
+		}
+		last = time.Now()
+		d.publish(wailsupdater.EventDownloadProgress, wailsupdater.Progress{
+			Written: written, Total: total, Rate: float64(written) / time.Since(started).Seconds(),
+			Provider: release.Provider,
+		})
+	}
 }
 
 func (d *packageDownload) publish(name string, data ...any) {

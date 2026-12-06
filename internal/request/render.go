@@ -3,6 +3,7 @@ package request
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"mime"
 	"mime/multipart"
@@ -129,7 +130,7 @@ func (s *Drafts) assemble(
 		digest = nil
 	}
 	if rpc && (len(sentAuth.Query) != 0 || digest != nil) {
-		return SendInput{}, fmt.Errorf("gRPC authorization must use request metadata")
+		return SendInput{}, errors.New("gRPC authorization must use request metadata")
 	}
 
 	sentURL, sentHeaders := withAuth(sent.url, sent.headers, sentAuth)

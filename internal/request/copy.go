@@ -40,18 +40,10 @@ func (s *Drafts) renderCommand(
 	secrets bool,
 ) (Copy, error) {
 	raw := partsOf(current, inherits, cookie)
-	var live []string
-	var err error
-	if secrets {
-		// One substitution and nothing masked: a command is the one thing that carries the real values.
-		live, err = s.vars.SubstituteTexts(ctx, above, raw.texts(), false)
-	} else {
-		live, err = s.vars.ReferenceTexts(ctx, above, raw.texts())
-	}
+	resolved, err := s.copyTexts(ctx, above, raw, secrets)
 	if err != nil {
 		return Copy{}, err
 	}
-	resolved := raw.putBack(live)
 
 	// The names a send would refuse over are the ones a copy reports.
 	omitted, err := s.unresolved(ctx, current, above, raw, format)
@@ -59,18 +51,8 @@ func (s *Drafts) renderCommand(
 		return Copy{}, err
 	}
 
-	if refused := protocols[current.Protocol].commandError; format != command.FormatURL && refused != nil {
-		return Copy{}, refused
-	}
 	kind := requestBodyKind(current)
-	var body, boundary string
-	if format != command.FormatURL {
-		if current.Protocol == "" {
-			body, boundary, err = s.renderCopyBody(kind, resolved.body, current.BodyFile, resolved.form)
-		} else {
-			body, boundary, err = s.renderRequestBody(current, resolved, kind, "", !secrets)
-		}
-	}
+	body, boundary, err := s.copyBody(current, resolved, kind, format, secrets)
 	if err != nil {
 		return Copy{}, err
 	}
@@ -110,6 +92,43 @@ func (s *Drafts) renderCommand(
 
 	text, byNotation := command.Render(format, out)
 	return Copy{Text: text, Omitted: append(omitted, byNotation...)}, nil
+}
+
+// copyTexts substitutes the draft's texts: the real values when secrets are asked for, which is the
+// one place they are written out unmasked, and references to them otherwise.
+func (s *Drafts) copyTexts(ctx context.Context, above domain.VarLevels, raw parts, secrets bool) (parts, error) {
+	var live []string
+	var err error
+	if secrets {
+		live, err = s.vars.SubstituteTexts(ctx, above, raw.texts(), false)
+	} else {
+		live, err = s.vars.ReferenceTexts(ctx, above, raw.texts())
+	}
+	if err != nil {
+		return parts{}, err
+	}
+	return raw.putBack(live), nil
+}
+
+// copyBody is the body a command carries. A link carries none, and a protocol with no command
+// notation is refused here rather than written as something it is not.
+func (s *Drafts) copyBody(
+	current domain.Draft,
+	resolved parts,
+	kind domain.BodyKind,
+	format command.Format,
+	secrets bool,
+) (body, boundary string, err error) {
+	if format == command.FormatURL {
+		return "", "", nil
+	}
+	if refused := protocols[current.Protocol].commandError; refused != nil {
+		return "", "", refused
+	}
+	if current.Protocol == "" {
+		return s.renderCopyBody(kind, resolved.body, current.BodyFile, resolved.form)
+	}
+	return s.renderRequestBody(current, resolved, kind, "", !secrets)
 }
 
 // unresolved is the names nothing answers, as the omissions a copy reports. It asks about the text

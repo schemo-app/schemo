@@ -172,10 +172,10 @@ type Member struct {
 	RoleName string `json:"roleName"`
 	// Self says this is the person reading — the window marks the row rather than offering to remove
 	// them from their own workspace.
-	Self bool `json:"self,omitempty"`
+	Self bool `json:"self,omitzero"`
 	// Gone says the account behind this membership was deleted. The row stays: a workspace somebody
 	// worked in does not lose its history because they left.
-	Gone bool `json:"gone,omitempty"`
+	Gone bool `json:"gone,omitzero"`
 }
 
 // ScopeWorkspace is what a role may be written in: one workspace of it. The application hands roles out
@@ -191,7 +191,7 @@ type Role struct {
 	Description string `json:"description,omitempty"`
 	// BuiltIn is one of the four the product ships. They are held out for reading and handing out,
 	// never edited, and the window draws them as words rather than as somebody's own naming.
-	BuiltIn bool `json:"builtIn,omitempty"`
+	BuiltIn bool `json:"builtIn,omitzero"`
 }
 
 // Invite is a link that lets somebody in, as the window draws it. The token is never here: it
@@ -209,12 +209,12 @@ type Invite struct {
 	Status string `json:"status"`
 	// CreatedAt is when the link was made, in Unix milliseconds. The window shows it beside the
 	// address so a stale invitation can be told from a recent one.
-	CreatedAt int64 `json:"createdAt,omitempty"`
+	CreatedAt int64 `json:"createdAt,omitzero"`
 	// ExpiresAt is when the link stops working, in Unix milliseconds.
-	ExpiresAt int64 `json:"expiresAt,omitempty"`
+	ExpiresAt int64 `json:"expiresAt,omitzero"`
 	// MaxUses of 0 is no limit, and UsedCount is how many have taken it up.
-	MaxUses   int32 `json:"maxUses,omitempty"`
-	UsedCount int32 `json:"usedCount,omitempty"`
+	MaxUses   int32 `json:"maxUses,omitzero"`
+	UsedCount int32 `json:"usedCount,omitzero"`
 }
 
 // Invitation is what a caller asks for when inviting somebody: who it is for, what they get and how

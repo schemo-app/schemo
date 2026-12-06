@@ -1015,11 +1015,9 @@ func TestTwoRoundsDoNotRunAtOnce(t *testing.T) {
 
 	var done sync.WaitGroup
 	for range 2 {
-		done.Add(1)
-		go func() {
-			defer done.Done()
+		done.Go(func() {
 			_, _ = engine.RunRound(context.Background())
-		}()
+		})
 	}
 	time.Sleep(100 * time.Millisecond)
 	if got := server.inPush.Load(); got != 1 {
@@ -2031,8 +2029,7 @@ func TestTheLoopTellsWhenAFailedRoundHappensAgain(t *testing.T) {
 		t.Fatal("the service was built without the fake notifier")
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	if err := engine.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -2056,8 +2053,7 @@ func TestAWakeOfOneWorkspaceRunsARoundOfThatWorkspace(t *testing.T) {
 	engine.server = &streams{fakeSyncServer: server, called: make(chan struct{}, 8)}
 	engine.interval = time.Hour
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	if err := engine.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}

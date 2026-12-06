@@ -35,15 +35,7 @@ func (e *Engine) webSocket(ctx context.Context, spec Spec, policy transportPolic
 		response.Error = err.Error()
 		return response
 	}
-	subprotocols := []string{}
-	for _, value := range req.Header.Values("Sec-WebSocket-Protocol") {
-		for protocol := range strings.SplitSeq(value, ",") {
-			if protocol = strings.TrimSpace(protocol); protocol != "" {
-				subprotocols = append(subprotocols, protocol)
-			}
-		}
-	}
-	req.Header.Del("Sec-WebSocket-Protocol")
+	subprotocols := takeSubprotocols(req.Header)
 	host := req.Header.Get("Host")
 	req.Header.Del("Host")
 
@@ -74,13 +66,40 @@ func (e *Engine) webSocket(ctx context.Context, spec Spec, policy transportPolic
 	conn.SetReadLimit(policy.cfg.MaxBodyBytes)
 
 	stream := e.liveStream(spec, policy.cfg.MaxBodyBytes)
-	stream.connect(response, func(call context.Context, message domain.SavedMessage, masked string) error {
+	stream.connect(response, socketWriter(conn, stream, policy.cfg.MaxBodyBytes))
+	if err := readSocket(ctx, conn, stream); err != nil {
+		response.Error = err.Error()
+	}
+	_ = conn.CloseNow()
+	stream.finish(response)
+	return response
+}
+
+// takeSubprotocols moves the Sec-WebSocket-Protocol header, which may be written as one list or as
+// several, into the dial options, where the library negotiates it.
+func takeSubprotocols(header http.Header) []string {
+	subprotocols := []string{}
+	for _, value := range header.Values("Sec-WebSocket-Protocol") {
+		for protocol := range strings.SplitSeq(value, ",") {
+			if protocol = strings.TrimSpace(protocol); protocol != "" {
+				subprotocols = append(subprotocols, protocol)
+			}
+		}
+	}
+	header.Del("Sec-WebSocket-Protocol")
+	return subprotocols
+}
+
+// socketWriter sends a message the user composed and records it, with secrets masked as they were
+// shown, in the stream.
+func socketWriter(conn *websocket.Conn, stream *Stream, limit int64) func(context.Context, domain.SavedMessage, string) error {
+	return func(call context.Context, message domain.SavedMessage, masked string) error {
 		kind, payload, err := webSocketPayload(message)
 		if err != nil {
 			return err
 		}
-		if int64(len(payload)) > policy.cfg.MaxBodyBytes {
-			return fmt.Errorf("WebSocket message exceeds the size limit")
+		if int64(len(payload)) > limit {
+			return errors.New("WebSocket message exceeds the size limit")
 		}
 		writeCtx, cancel := context.WithTimeout(call, dialTimeout)
 		defer cancel()
@@ -93,22 +112,24 @@ func (e *Engine) webSocket(ctx context.Context, spec Spec, policy transportPolic
 		}
 		stream.append(entry)
 		return nil
-	})
+	}
+}
+
+// readSocket records incoming messages until the connection ends. A close the user asked for, or a
+// normal close by the server, is not an error.
+func readSocket(ctx context.Context, conn *websocket.Conn, stream *Stream) error {
 	for {
 		kind, payload, err := conn.Read(ctx)
 		if err != nil {
 			code := websocket.CloseStatus(err)
 			if ctx.Err() == nil && code != websocket.StatusNormalClosure && code != websocket.StatusGoingAway &&
 				!errors.Is(err, context.Canceled) {
-				response.Error = err.Error()
+				return err
 			}
-			break
+			return nil
 		}
 		stream.append(socketMessage("in", kind, payload))
 	}
-	_ = conn.CloseNow()
-	stream.finish(response)
-	return response
 }
 
 func socketMessage(direction string, kind websocket.MessageType, payload []byte) domain.StreamMessage {
@@ -137,14 +158,14 @@ func webSocketPayload(message domain.SavedMessage) (websocket.MessageType, []byt
 		return websocket.MessageBinary, payload, nil
 	case domain.MessageJSON:
 		if !json.Valid([]byte(message.Data)) {
-			return 0, nil, fmt.Errorf("invalid JSON message")
+			return 0, nil, errors.New("invalid JSON message")
 		}
 	case domain.MessageText:
 	default:
 		return 0, nil, fmt.Errorf("unknown WebSocket message format %q", message.Format)
 	}
 	if !utf8.ValidString(message.Data) {
-		return 0, nil, fmt.Errorf("message must be valid UTF-8")
+		return 0, nil, errors.New("message must be valid UTF-8")
 	}
 	return websocket.MessageText, []byte(message.Data), nil
 }

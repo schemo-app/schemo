@@ -221,7 +221,7 @@ type parameter struct {
 	Ref         string             `json:"$ref,omitempty"`
 	Name        string             `json:"name,omitempty"`
 	In          string             `json:"in,omitempty"`
-	Required    bool               `json:"required,omitempty"`
+	Required    bool               `json:"required,omitzero"`
 	Description string             `json:"description,omitempty"`
 	Example     any                `json:"example,omitempty"`
 	Examples    map[string]example `json:"examples,omitempty"`
@@ -238,7 +238,7 @@ type example struct {
 
 type requestBody struct {
 	Ref      string               `json:"$ref,omitempty"`
-	Required bool                 `json:"required,omitempty"`
+	Required bool                 `json:"required,omitzero"`
 	Content  map[string]mediaType `json:"content,omitempty"`
 }
 

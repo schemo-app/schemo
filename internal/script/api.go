@@ -172,8 +172,8 @@ func (s *runState) readBack(request *domain.ScriptRequest) {
 // messageOf is what a failed check says: the message it threw, without the stack it threw it from.
 // The stack of a failed assertion leads into the prelude, which is not a line the reader wrote.
 func messageOf(err error) string {
-	var exception *goja.Exception
-	if !errors.As(err, &exception) {
+	exception, ok := errors.AsType[*goja.Exception](err)
+	if !ok {
 		return err.Error()
 	}
 	value := exception.Value()
@@ -187,8 +187,7 @@ func messageOf(err error) string {
 
 // failure is the thrown message with its location, or the timeout, which is not the script's mistake.
 func (s *runState) failure(err error) string {
-	var interrupted *goja.InterruptedError
-	if errors.As(err, &interrupted) {
+	if interrupted, ok := errors.AsType[*goja.InterruptedError](err); ok {
 		return fmt.Sprint(interrupted.Value())
 	}
 	return err.Error()

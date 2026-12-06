@@ -73,7 +73,7 @@ func splitField(field string) []string {
 	field = strings.TrimPrefix(strings.TrimSpace(field), "$")
 	field = strings.NewReplacer("[", ".", "]", "", `"`, "", "'", "").Replace(field)
 	var out []string
-	for _, part := range strings.Split(field, ".") {
+	for part := range strings.SplitSeq(field, ".") {
 		if part != "" {
 			out = append(out, part)
 		}

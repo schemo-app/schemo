@@ -133,8 +133,8 @@ type Resolution struct {
 type Scripts struct {
 	Pre      string    `json:"pre,omitempty"`
 	Post     string    `json:"post,omitempty"`
-	PreOff   bool      `json:"preOff,omitempty"`
-	PostOff  bool      `json:"postOff,omitempty"`
+	PreOff   bool      `json:"preOff,omitzero"`
+	PostOff  bool      `json:"postOff,omitzero"`
 	Captures []Capture `json:"captures,omitempty"`
 }
 
@@ -237,7 +237,7 @@ type ScriptRun struct {
 	DurationUs  int64        `json:"durationUs"`
 	CreatedAt   int64        `json:"createdAt"`
 	OK          bool         `json:"ok"`
-	SkipRequest bool         `json:"skipRequest,omitempty"`
+	SkipRequest bool         `json:"skipRequest,omitzero"`
 }
 
 // ScriptLog is one line a script printed. The level is the call it came from, so a warning does not

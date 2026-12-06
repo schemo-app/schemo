@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 
-	"schemo/internal/desktop"
 	"schemo/internal/domain"
 	"schemo/internal/request"
 	"schemo/internal/workspace"
@@ -16,20 +15,28 @@ const (
 	EventCaptureDisconnected = "capture-disconnected"
 )
 
+// Window is the part of the desktop host a capture talks to: events for the main window, and
+// bringing it forward on the extension's tab.
+type Window interface {
+	Emit(name string, data ...any)
+	FocusMain()
+	OpenTab(tab int)
+}
+
 // Capture is what the app does with the frames the extension sends: captures become history, popup
 // filters become saved settings, and state changes reach the window.
 type Capture struct {
-	host     *desktop.Host
+	window   Window
 	history  *request.History
 	settings *workspace.Settings
 }
 
 func NewCapture(
-	host *desktop.Host,
+	window Window,
 	history *request.History,
 	settings *workspace.Settings,
 ) Capture {
-	return Capture{host: host, history: history, settings: settings}
+	return Capture{window: window, history: history, settings: settings}
 }
 
 // FiltersChanged stores filters edited in the extension popup; windows get the settings change.
@@ -75,16 +82,16 @@ func (c Capture) Captured(req CapturedRequest) {
 }
 
 func (c Capture) StateChanged(state CaptureState) {
-	c.host.Emit(EventCaptureState, state)
+	c.window.Emit(EventCaptureState, state)
 }
 
 func (c Capture) ClientGone() {
-	c.host.Emit(EventCaptureDisconnected)
+	c.window.Emit(EventCaptureDisconnected)
 }
 
 func (c Capture) FocusRequested(req FocusRequest) {
-	c.host.FocusMain()
+	c.window.FocusMain()
 	if req.Tab > 0 {
-		c.host.OpenTab(req.Tab)
+		c.window.OpenTab(req.Tab)
 	}
 }

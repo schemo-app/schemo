@@ -31,10 +31,10 @@ type UpdateStatus struct {
 	Current     string   `json:"current"`
 	Latest      string   `json:"latest"`
 	Notes       []string `json:"notes,omitempty"`
-	CheckedAt   int64    `json:"checkedAt,omitempty"`
+	CheckedAt   int64    `json:"checkedAt,omitzero"`
 	Available   bool     `json:"available"`
 	Phase       string   `json:"phase,omitempty"`
-	Development bool     `json:"development,omitempty"`
+	Development bool     `json:"development,omitzero"`
 }
 
 // Updates checks for releases, downloads them in the background and installs them.

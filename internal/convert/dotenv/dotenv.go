@@ -20,7 +20,7 @@ func secretName(name string) bool { return secretHint.MatchString(name) }
 func Parse(text string) []Entry {
 	var out []Entry
 
-	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+	for raw := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -31,16 +31,16 @@ func Parse(text string) []Entry {
 			body = strings.TrimSpace(rest)
 		}
 
-		eq := strings.Index(body, "=")
-		if eq == -1 {
+		before, after, ok := strings.Cut(body, "=")
+		if !ok {
 			continue
 		}
-		name := strings.TrimSpace(body[:eq])
+		name := strings.TrimSpace(before)
 		if name == "" {
 			continue
 		}
 
-		value := strings.TrimSpace(body[eq+1:])
+		value := strings.TrimSpace(after)
 
 		if len(value) >= 2 {
 			first, last := value[0], value[len(value)-1]

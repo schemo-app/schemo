@@ -167,7 +167,7 @@ func (s *Settings) AddRootCertificate(ctx context.Context, title string) (domain
 type ProxyAddress struct {
 	Protocol domain.ProxyProtocol `json:"protocol"`
 	Host     string               `json:"host"`
-	Port     int                  `json:"port,omitempty"`
+	Port     int                  `json:"port,omitzero"`
 	User     string               `json:"user,omitempty"`
 	Password string               `json:"password,omitempty"`
 }

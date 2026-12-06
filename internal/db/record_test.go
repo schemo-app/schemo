@@ -290,7 +290,7 @@ func TestPruneByCountAndAge(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		rec := sampleRecord("rec-"+string(rune('a'+i)), domain.SourceManual)
 		rec.StartedAt = now.Add(-time.Duration(i)*24*time.Hour - 90*time.Minute).UnixMilli()
 		if err := store.SaveRecord(ctx, ws, rec); err != nil {

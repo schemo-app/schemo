@@ -12,8 +12,8 @@ import (
 	"path"
 	"strings"
 
-	"schemo/internal/desktop"
 	"schemo/internal/domain"
+	"schemo/internal/platform"
 )
 
 const responseHexBytes = 256
@@ -59,7 +59,7 @@ func (s *History) SaveResponseBody(ctx context.Context, title, id string) (bool,
 	if err != nil {
 		return false, err
 	}
-	path, err := s.host.SaveFile(title, responseFileName(record))
+	path, err := s.dialogs.SaveFile(title, responseFileName(record))
 	if err != nil || path == "" {
 		return false, err
 	}
@@ -87,15 +87,15 @@ func responseFileName(record domain.Record) string {
 			continue
 		}
 		if _, params, err := mime.ParseMediaType(header.Value); err == nil && params["filename"] != "" {
-			return desktop.SafeFileName(path.Base(params["filename"]), "response", "")
+			return platform.SafeFileName(path.Base(params["filename"]), "response", "")
 		}
 	}
 	if address, err := url.Parse(record.URL); err == nil {
 		if name := path.Base(address.Path); path.Ext(name) != "" {
-			return desktop.SafeFileName(name, "response", "")
+			return platform.SafeFileName(name, "response", "")
 		}
 	}
-	return desktop.SafeFileName("response", "response", extensionOf(record.ContentType))
+	return platform.SafeFileName("response", "response", extensionOf(record.ContentType))
 }
 
 func extensionOf(contentType string) string {

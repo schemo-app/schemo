@@ -64,7 +64,7 @@ type item struct {
 // recorded. The original request it also carries is the one it sits beside, and is not read.
 type example struct {
 	Name   string  `json:"name,omitempty"`
-	Code   int     `json:"code,omitempty"`
+	Code   int     `json:"code,omitzero"`
 	Header []field `json:"header,omitempty"`
 	Body   string  `json:"body,omitempty"`
 }
@@ -73,7 +73,7 @@ type example struct {
 // the answer. Code the file marks disabled arrives switched off rather than dropped.
 type event struct {
 	Listen   string `json:"listen"`
-	Disabled bool   `json:"disabled,omitempty"`
+	Disabled bool   `json:"disabled,omitzero"`
 	Script   script `json:"script"`
 }
 
@@ -105,8 +105,8 @@ type variable struct {
 	Key      string `json:"key"`
 	Value    any    `json:"value,omitempty"`
 	Type     string `json:"type,omitempty"`
-	Secret   bool   `json:"secret,omitempty"`
-	Disabled bool   `json:"disabled,omitempty"`
+	Secret   bool   `json:"secret,omitzero"`
+	Disabled bool   `json:"disabled,omitzero"`
 	// enabled is how an environment file spells the same thing: it writes `enabled: false` for a
 	// value somebody switched off, where a collection writes `disabled: true`.
 	Enabled *bool `json:"enabled,omitempty"`
@@ -138,7 +138,7 @@ type request struct {
 type field struct {
 	Key         string `json:"key"`
 	Value       string `json:"value,omitempty"`
-	Disabled    bool   `json:"disabled,omitempty"`
+	Disabled    bool   `json:"disabled,omitzero"`
 	Src         string `json:"src,omitempty"`
 	Description *text  `json:"description,omitempty"`
 }

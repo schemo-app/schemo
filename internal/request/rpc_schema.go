@@ -30,7 +30,7 @@ type RPCSchema struct {
 }
 
 type RPCMethod struct {
-	ClientStreaming bool   `json:"clientStreaming,omitempty"`
+	ClientStreaming bool   `json:"clientStreaming,omitzero"`
 	Service         string `json:"service"`
 	Name            string `json:"name"`
 	Input           string `json:"input"`

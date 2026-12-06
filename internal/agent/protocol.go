@@ -20,8 +20,8 @@ type CapturedRequest struct {
 	TabTitle        string            `json:"tabTitle"`
 	TabURL          string            `json:"tabURL"`
 	FavIconURL      string            `json:"favIconUrl"`
-	WaitMs          int64             `json:"waitMs,omitempty"`
-	DownloadMs      int64             `json:"downloadMs,omitempty"`
+	WaitMs          int64             `json:"waitMs,omitzero"`
+	DownloadMs      int64             `json:"downloadMs,omitzero"`
 }
 
 type CaptureState struct {

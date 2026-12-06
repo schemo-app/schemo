@@ -3,6 +3,7 @@ package request
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -98,7 +99,7 @@ func parseEvents(body io.Reader, limit int64, emit func(domain.StreamMessage)) e
 			}
 		case "data":
 			if int64(data.Len()+len(value)+1) > limit {
-				return fmt.Errorf("SSE event exceeds the response size limit")
+				return errors.New("SSE event exceeds the response size limit")
 			}
 			data.WriteString(value)
 			data.WriteByte('\n')

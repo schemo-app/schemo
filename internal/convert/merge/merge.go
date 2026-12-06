@@ -38,7 +38,7 @@ type Request struct {
 	ID     string                 `json:"id,omitempty"`
 	Folder []string               `json:"folder,omitempty"`
 	Node   *domain.CollectionNode `json:"node,omitempty"`
-	Gone   bool                   `json:"gone,omitempty"`
+	Gone   bool                   `json:"gone,omitzero"`
 }
 
 // Input is the three sides: Base (nil before the first update), Mine read whole, and Theirs as the
@@ -97,7 +97,7 @@ type Change struct {
 	Name      string     `json:"name,omitempty"`
 	Attribute Attribute  `json:"attribute,omitempty"`
 	Kind      ChangeKind `json:"kind"`
-	Conflict  bool       `json:"conflict,omitempty"`
+	Conflict  bool       `json:"conflict,omitzero"`
 	Mine      string     `json:"mine,omitempty"`
 	Theirs    string     `json:"theirs,omitempty"`
 }
@@ -111,8 +111,8 @@ type Item struct {
 	Path     string   `json:"path,omitempty"`
 	Folder   []string `json:"folder,omitempty"`
 	Selected bool     `json:"selected"`
-	Declined bool     `json:"declined,omitempty"`
-	Edited   bool     `json:"edited,omitempty"`
+	Declined bool     `json:"declined,omitzero"`
+	Edited   bool     `json:"edited,omitzero"`
 	Changes  []Change `json:"changes"`
 }
 

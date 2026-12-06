@@ -8,8 +8,6 @@ import (
 	"schemo/internal/domain"
 )
 
-func micros(us int64) *int64 { return &us }
-
 func sample() Entry {
 	return Entry{
 		Record: domain.Record{
@@ -25,8 +23,8 @@ func sample() Entry {
 				StartedAt:   1_700_000_000_000,
 				TabTitle:    "Blog demo",
 			},
-			WaitUs:        micros(90_000),
-			DownloadUs:    micros(30_000),
+			WaitUs:        new(int64(90_000)),
+			DownloadUs:    new(int64(30_000)),
 			RequestBytes:  17,
 			ResponseBytes: 42,
 			RequestHeaders: []domain.HeaderPair{

@@ -1,6 +1,7 @@
 package lens
 
 import (
+	"slices"
 	"strings"
 
 	"schemo/internal/domain"
@@ -52,10 +53,8 @@ func (d *Document) Refers(path string) (value string, names []string) {
 		if name == "" || genericNames[name] || bareID(name) {
 			return
 		}
-		for _, have := range names {
-			if have == name {
-				return
-			}
+		if slices.Contains(names, name) {
+			return
 		}
 		names = append(names, name)
 	}

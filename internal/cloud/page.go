@@ -82,13 +82,7 @@ func (s *Publications) build(
 		environment = selected[0]
 	}
 
-	// Hiding considers every variable, but only the collection's own are published: globals and
-	// environments are the reader's setup, not the collection.
-	vars := [][]domain.Variable{variablesOf(tree, nil), state.Globals}
-	for _, selected := range selected {
-		vars = append(vars, selected.Vars, selected.Block(collectionID))
-	}
-	hidden := hiddenNames(vars...)
+	hidden := pageHidden(tree, state, selected, collectionID)
 
 	chosen := held.PageOptions()
 	if options != nil {
@@ -107,13 +101,8 @@ func (s *Publications) build(
 		return snapshotv1.Snapshot{}, Report{}, err
 	}
 
-	title := strings.TrimSpace(tree.Name)
-	if title == "" {
-		err := domain.Refuse(domain.CodeNameEmpty, domain.ErrNotAllowed, nil)
-		return snapshotv1.Snapshot{}, Report{}, err
-	}
-	shown := maskText(title, hidden)
-	if err := checkName(shown, maxTitleRunes); err != nil {
+	title, shown, err := pageTitle(tree.Name, hidden)
+	if err != nil {
 		return snapshotv1.Snapshot{}, Report{}, err
 	}
 	variables, left, err := walk.variables(tree)
@@ -149,16 +138,9 @@ func (s *Publications) build(
 		walk.report.Examples = 0
 	}
 	if published {
-		now, err := outlineOf(snapshot)
-		if err != nil {
+		if err := s.addChanges(&snapshot, held, walk, shown); err != nil {
 			return snapshotv1.Snapshot{}, Report{}, err
 		}
-		items, cut := moved(held.Outline, now)
-		if cut {
-			walk.note(domain.CodeTooManyItems, shown,
-				domain.Args{"what": "changes", "max": strconv.Itoa(maxReleaseItems)})
-		}
-		snapshot.Changes = snapshotChanges(appended(held.Changes, items, s.now(), held.Revision+1))
 	}
 
 	packed, _, err := Encode(snapshot)
@@ -170,6 +152,50 @@ func (s *Publications) build(
 	report.Hidden = left
 	report.Bytes = len(packed)
 	return snapshot, report, nil
+}
+
+// pageHidden names the variables whose values stay off the page. Hiding considers every variable,
+// but only the collection's own are published: globals and environments are the reader's setup,
+// not the collection.
+func pageHidden(
+	tree domain.Collection,
+	state domain.EnvState,
+	selected []domain.Environment,
+	collectionID string,
+) map[string]domain.HiddenReason {
+	vars := [][]domain.Variable{variablesOf(tree, nil), state.Globals}
+	for _, environment := range selected {
+		vars = append(vars, environment.Vars, environment.Block(collectionID))
+	}
+	return hiddenNames(vars...)
+}
+
+// pageTitle is the collection's name, trimmed, and the same name as the page shows it, masked.
+func pageTitle(name string, hidden map[string]domain.HiddenReason) (title, shown string, err error) {
+	title = strings.TrimSpace(name)
+	if title == "" {
+		return "", "", domain.Refuse(domain.CodeNameEmpty, domain.ErrNotAllowed, nil)
+	}
+	shown = maskText(title, hidden)
+	if err := checkName(shown, maxTitleRunes); err != nil {
+		return "", "", err
+	}
+	return title, shown, nil
+}
+
+// addChanges appends what moved since the page last went up to its changelog.
+func (s *Publications) addChanges(snapshot *snapshotv1.Snapshot, held domain.Publication, walk *page, shown string) error {
+	now, err := outlineOf(*snapshot)
+	if err != nil {
+		return err
+	}
+	items, cut := moved(held.Outline, now)
+	if cut {
+		walk.note(domain.CodeTooManyItems, shown,
+			domain.Args{"what": "changes", "max": strconv.Itoa(maxReleaseItems)})
+	}
+	snapshot.Changes = snapshotChanges(appended(held.Changes, items, s.now(), held.Revision+1))
+	return nil
 }
 
 // page is one walk of one collection, holding what the whole walk has to answer the same way. The

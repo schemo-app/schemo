@@ -148,7 +148,7 @@ func (s *Drafts) introspect(ctx context.Context, draft domain.Draft) (graphQLDef
 		if len(result.Errors) > 0 {
 			return graphQLDefinitions{}, fmt.Errorf("GraphQL introspection: %s", result.Errors[0].Message)
 		}
-		return graphQLDefinitions{}, fmt.Errorf("GraphQL introspection returned no schema")
+		return graphQLDefinitions{}, errors.New("GraphQL introspection returned no schema")
 	}
 	return *result.Data.Schema, nil
 }
