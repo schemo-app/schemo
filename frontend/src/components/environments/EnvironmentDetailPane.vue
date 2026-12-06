@@ -69,7 +69,7 @@ function cancelName() {
   nameInput.value?.blur()
 }
 
-function use() {
+function makeActive() {
   if (env.value) void withNotice(() => environments.setActive(env.value!.id))
 }
 
@@ -107,7 +107,7 @@ defineExpose({ cancelTop })
         <span v-if="readonly" class="badge quiet" :title="t('environments.readonlyHint')">
           <Icon name="Lock" :size="14" />{{ t('environments.readonly') }}
         </span>
-        <button v-if="env && !isActive" type="button" class="use" :title="t('environments.useHint')" @click="use">
+        <button v-if="env && !isActive" type="button" class="use" :title="t('environments.useHint')" @click="makeActive">
           {{ t('environments.use') }}
         </button>
 

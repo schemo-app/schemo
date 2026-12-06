@@ -223,8 +223,4 @@ useEventListener(window, 'keyup', (event: KeyboardEvent) => {
   background: var(--text-tertiary);
 }
 
-.switcher-footer-hint {
-  @apply flex-none text-text-tertiary;
-  font-size: var(--text-12);
-}
 </style>

@@ -363,10 +363,6 @@ watch(signOutOpen, (leaving) => {
   gap: 0.125rem;
 }
 
-.out-code-label {
-  @apply text-11 text-text-tertiary;
-}
-
 .out-code-value {
   @apply text-20 font-bold tracking-[0.06em];
   font-variant-numeric: tabular-nums;
