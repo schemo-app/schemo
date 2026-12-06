@@ -9,27 +9,22 @@ import {
   type Draft,
   type FormRow,
   type Record as RequestRecord,
-  type Capture,
   type Row,
-  type Scripts,
 } from '../../bindings/schemo/internal/domain'
 import { type Format, type Reading } from '../../bindings/schemo/internal/convert/command'
 import {
   Drafts,
   type Copy,
   type Preview,
-  type Seed,
 } from '../../bindings/schemo/internal/request'
-import { Scripts as ScriptsService, type Level } from '../../bindings/schemo/internal/script'
-import { History } from '../../bindings/schemo/internal/request'
 import { t } from '../i18n'
 import { followUrl, mintRowId, writeParams } from '../lib/draftRows'
 import { FLUSH_MS } from './useDeferredWrite'
-import { takeAnswer } from '../lib/earlyAnswers'
-import { markStep } from './useGettingStarted'
+import { useDraftScripts } from './useDraftScripts'
+import { useDraftSend } from './useDraftSend'
 import { NO_AUTH, type ChipName } from '../lib/requestSource'
 import { callOrToast } from '../lib/calls'
-import { firstChip, isLiveProtocol, protocolOf } from '../lib/protocol'
+import { firstChip, protocolOf } from '../lib/protocol'
 
 /** What the editor is told about the tab it edits for. */
 export interface DraftTarget {
@@ -183,8 +178,7 @@ export function useDraft(target: DraftTarget) {
 
   /** Forgets the draft: a closed tab writes nothing more and asks for nothing more. */
   function abandon() {
-    closed = true
-    if (loading.value && isLiveProtocol(attemptProtocol)) void cancel()
+    sending.close()
     dirty = false
     asked += 1
     current.value = null
@@ -336,162 +330,12 @@ export function useDraft(target: DraftTarget) {
     await refreshPreview()
   }
 
-  const loading = ref(false)
-  const pendingSendId = ref<string | null>(null)
-  const sentIds = ref<string[]>([])
-  const stopping = ref(false)
-  let attemptProtocol: Protocol = Protocol.$zero
-  let closed = false
+  const sending = useDraftSend({ current, remember, finished: target.finished })
+  const { loading, stopping, pendingSendId, sentIds, send, startSeed, claim, cancel, failSend, finishSend } = sending
 
-  async function send(): Promise<void> {
-    const d = current.value
-    if (!d || loading.value || closed) return
-    attemptProtocol = d.protocol ?? Protocol.$zero
-    loading.value = true
-    let sent: string
-    try {
-      sent = await Drafts.Send(d)
-    } catch (error) {
-      failSend()
-      throw error
-    }
-    if (closed) {
-      if (isLiveProtocol(d.protocol)) await callOrToast(History.Cancel(sent), 'request.sendFailed')
-      return
-    }
-    remember()
-    pendingSendId.value = sent
-    claim(sent)
-    markStep('send')
-  }
-
-  function claim(id: string) {
-    sentIds.value = [id, ...sentIds.value].slice(0, 20)
-    const early = takeAnswer(id)
-    if (!early) return
-    if ('failed' in early || early.record.cancelled) failSend()
-    else if (early.record.active) void target.finished(early.record)
-    else void finishSend(early.record)
-  }
-
-  async function cancel() {
-    const id = pendingSendId.value
-    if (!id || stopping.value) return
-    stopping.value = true
-    const stopped = await callOrToast(History.Cancel(id), 'request.sendFailed')
-    if (id !== pendingSendId.value) return
-    if (stopped === false) failSend(id)
-    else if (stopped === undefined) stopping.value = false
-  }
-
-  function failSend(id?: string) {
-    if (id && id !== pendingSendId.value) return
-    pendingSendId.value = null
-    loading.value = false
-    stopping.value = false
-  }
-
-  async function finishSend(record: RequestRecord) {
-    if (pendingSendId.value !== record.id) return
-    failSend(record.id)
-    await target.finished(record)
-  }
-
-  async function startSeed(seed: Seed) {
-    if (loading.value || closed) return
-    attemptProtocol = seed.protocol ?? Protocol.$zero
-    loading.value = true
-    const id = await callOrToast(Drafts.SendSeed(seed), 'request.sendFailed')
-    if (closed) {
-      if (id && isLiveProtocol(attemptProtocol)) await callOrToast(History.Cancel(id), 'request.sendFailed')
-      return
-    }
-    if (!id) {
-      failSend()
-      return
-    }
-    pendingSendId.value = id
-    claim(id)
-  }
-
-  const scriptsFor = ref<string | null>(null)
-  const scripts = ref<Scripts | null>(null)
-  const chain = ref<Level[]>([])
-  let scriptWrites: Promise<unknown> = Promise.resolve()
-
-  async function readChain(id: string, own: Scripts | null) {
-    const levels = await callOrToast(ScriptsService.Chain(id), 'request.readFailed')
-    if (levels === undefined || target.scriptsLevel() !== id) return
-    scriptsFor.value = id
-    scripts.value = own
-    chain.value = levels ?? []
-  }
-
-  async function loadScripts() {
-    const id = target.scriptsLevel()
-    if (!id) return
-    const own = await callOrToast(ScriptsService.Scripts(id), 'request.readFailed')
-    if (own !== undefined) await readChain(id, own)
-  }
-
-  // Appending a check reads after queued editor saves, so it cannot replace a recent edit.
-  function writeScripts(id: string, read: () => Promise<Scripts | null | undefined>): Promise<boolean> {
-    const writing = scriptWrites.then(async () => {
-      const written = await read()
-      if (written === undefined) return false
-      const saved = await callOrToast(ScriptsService.SaveScripts(id, written), 'request.editFailed')
-      if (saved === undefined) return false
-      await readChain(id, saved)
-      return true
-    })
-    scriptWrites = writing.catch(() => {})
-    return writing
-  }
-
-  async function saveScripts(pre: string, post: string, off: { pre: boolean; post: boolean }) {
-    const id = target.scriptsLevel()
-    if (!id) return
-    await writeScripts(id, async () => pre.trim() || post.trim()
-      ? { pre, post, preOff: off.pre && !!pre.trim(), postOff: off.post && !!post.trim() }
-      : null
-    )
-  }
-
-  function appendPostScript(statement: string): Promise<boolean> {
-    const id = target.scriptsLevel()
-    if (!id) return Promise.resolve(false)
-    return writeScripts(id, async () => {
-      const own = await callOrToast(ScriptsService.Scripts(id), 'request.readFailed')
-      if (own === undefined) return undefined
-      return {
-        pre: own?.pre ?? '',
-        preOff: own?.preOff ?? false,
-        post: [own?.post?.trimEnd(), statement].filter(Boolean).join('\n'),
-        postOff: own?.postOff ?? false,
-      }
-    })
-  }
-
-  const captures = computed<Capture[]>(() => scripts.value?.captures ?? [])
-
-  async function saveCaptures(list: Capture[]) {
-    const id = target.scriptsLevel()
-    if (!id) return
-    const saved = await callOrToast(ScriptsService.SaveCaptures(id, list), 'request.editFailed')
-    if (saved !== undefined) await readChain(id, saved)
-  }
-
-  function inheritedScript(scope: 'pre' | 'post'): { text: string; name: string } | null {
-    const own = target.scriptsLevel()
-    for (let i = chain.value.length - 1; i >= 0; i -= 1) {
-      const level = chain.value[i]
-      if (level.nodeId === own) continue
-      if (scope === 'pre' ? level.scripts?.preOff : level.scripts?.postOff) continue
-      const text = scope === 'pre' ? level.scripts?.pre : level.scripts?.post
-      if (text?.trim()) return { text, name: level.name }
-    }
-    return null
-  }
+  const {
+    scriptsFor, scripts, chain, captures, loadScripts, saveScripts, appendPostScript, saveCaptures, inheritedScript,
+  } = useDraftScripts(target.scriptsLevel)
 
   const openChip = ref<ChipName | null>('params')
 
