@@ -2,28 +2,24 @@
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { TabKind } from '../../../bindings/schemo/internal/domain'
 import { useTabsStore } from '../../stores/tabs'
-import { useRecordsStore } from '../../stores/records'
 import { useCollectionsStore } from '../../stores/collections'
-import { contentOf, nodeOf } from '../../stores/content'
+import { nodeOf } from '../../stores/content'
 import { methodInkClass } from '../../lib/format'
-import { tabView } from '../../lib/tabView'
 import { findCollection } from '../../lib/collectionTree'
 import { useCommands } from '../../composables/useCommands'
 import { useTabRow } from '../../composables/useTabRow'
+import { useTabView } from '../../composables/useTabView'
 import { useInlineName } from '../../composables/useTreeEdits'
 import { saveRequest } from '../../lib/intents'
 import { t } from '../../i18n'
 import Icon from '../ui/Icon.vue'
 import AppTabSwitcher from './AppTabSwitcher.vue'
-import ContextMenuContent from '../ui/ContextMenuContent.vue'
-import ContextMenuItem from '../ui/ContextMenuItem.vue'
-import ContextMenuSeparator from '../ui/ContextMenuSeparator.vue'
+import AppTabMenu from './AppTabMenu.vue'
 import { ContextMenuRoot as ContextMenu, ContextMenuTrigger } from 'reka-ui'
 import type { Tab } from '../../../bindings/schemo/internal/domain'
 import { isComposing } from '../../lib/keys'
 
 const tabs = useTabsStore()
-const records = useRecordsStore()
 const collections = useCollectionsStore()
 const { hint } = useCommands()
 
@@ -54,18 +50,8 @@ const ordered = computed(() => [
   ...tabs.tabs.filter((tab) => !isCompactTab(tab)),
 ])
 // What each tab shows, apart from the views below: the row sizes tabs by it, and the views read the row.
-const described = computed(() =>
-  ordered.value.map((tab) => {
-    const instance = contentOf(tab.id)
-    const draft =
-      instance && instance.kind === TabKind.TabKindRequest
-        ? { method: instance.draft.method.value, url: instance.draft.url.value, protocol: instance.draft.protocol.value }
-        : null
-    // A tab that was never shown has no draft yet; its record or kind stands in.
-    const view = tabView(tab, { tree: collections.tree, records: records.records, draft })
-    return { tab, instance, draft, view }
-  })
-)
+const describeTab = useTabView()
+const described = computed(() => ordered.value.map((tab) => ({ tab, ...describeTab(tab) })))
 
 const stripEl = useTemplateRef<HTMLElement>('stripEl')
 const row = useTabRow({
@@ -315,45 +301,15 @@ const closeHint = computed(() =>
           </div>
         </ContextMenuTrigger>
 
-        <ContextMenuContent class="tab-menu" :reference="menuAnchor" side="bottom" align="start" :side-offset="6">
-          <ContextMenuItem v-if="entry.tab.preview" icon="Bookmark" @select="tabs.keep(entry.tab.id)">
-            {{ t('tabs.keep') }}
-          </ContextMenuItem>
-          <ContextMenuItem icon="Pin" @select="tabs.pin(entry.tab.id, !entry.tab.pinned)">
-            {{ entry.tab.pinned ? t('tabs.unpin') : t('tabs.pin') }}
-          </ContextMenuItem>
-          <ContextMenuItem v-if="entry.tab.kind === TabKind.TabKindRequest" icon="Copy" @select="tabs.duplicate(entry.tab.id)">
-            {{ t('tabs.duplicate') }}
-          </ContextMenuItem>
-          <ContextMenuItem v-if="entry.node" icon="Pencil" @select="startRename(entry)">
-            {{ t('tabs.rename') }}
-          </ContextMenuItem>
-          <ContextMenuItem
-            v-if="entry.tab.kind === TabKind.TabKindRequest && entry.draft?.url"
-            icon="Download"
-            :shortcut="hint('save')"
-            @select="saveToCollection(entry.tab.id)"
-          >
-            {{ t('tabs.saveToCollection') }}
-          </ContextMenuItem>
-          <ContextMenuItem
-            v-if="entry.tab.record || entry.tab.ref"
-            :icon="entry.tab.record ? 'Clock' : 'PanelLeft'"
-            @select="reveal(entry)"
-          >
-            {{ entry.tab.record ? t('tabs.showInHistory') : t('tabs.revealInSide') }}
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem icon="X" :shortcut="hint('closeTab')" @select="tabs.close(entry.tab.id)">
-            {{ t('tabs.closeTab') }}
-          </ContextMenuItem>
-          <ContextMenuItem icon="X" :shortcut="hint('closeOthers')" @select="tabs.closeOthers(entry.tab.id)">
-            {{ t('tabs.closeOthers') }}
-          </ContextMenuItem>
-          <ContextMenuItem icon="X" @select="tabs.closeRight(entry.tab.id)">
-            {{ t('tabs.closeRight') }}
-          </ContextMenuItem>
-        </ContextMenuContent>
+        <AppTabMenu
+          :tab="entry.tab"
+          :anchor="menuAnchor"
+          :renamable="!!entry.node"
+          :saveable="entry.tab.kind === TabKind.TabKindRequest && !!entry.draft?.url"
+          @rename="startRename(entry)"
+          @save="saveToCollection(entry.tab.id)"
+          @reveal="reveal(entry)"
+        />
       </ContextMenu>
     </div>
     <AppTabSwitcher :entries="switcherEntries" :hidden-count="hiddenCount" />

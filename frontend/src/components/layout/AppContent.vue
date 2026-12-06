@@ -2,10 +2,7 @@
 import { computed, defineAsyncComponent } from 'vue'
 import { Protocol, RecordSource, TabKind } from '../../../bindings/schemo/internal/domain'
 import { useTabsStore } from '../../stores/tabs'
-import { useRecordsStore } from '../../stores/records'
-import { useCollectionsStore } from '../../stores/collections'
-import { contentOf } from '../../stores/content'
-import { tabView } from '../../lib/tabView'
+import { useTabView } from '../../composables/useTabView'
 import { t } from '../../i18n'
 import { useCommands } from '../../composables/useCommands'
 import HistoryPage from '../history/HistoryPage.vue'
@@ -26,20 +23,14 @@ const CapturePage = defineAsyncComponent(() => import('../history/CapturePage.vu
 const PublicationsPage = defineAsyncComponent(() => import('../cloud/PublicationsPage.vue'))
 
 const tabs = useTabsStore()
-const records = useRecordsStore()
-const collections = useCollectionsStore()
+const describeTab = useTabView()
 
 // The history and a request draw no title of their own: the heading the page is read by is the
 // tab's name, as the strip shows it, and is there for assistive technology only.
 const pageTitle = computed(() => {
   const tab = tabs.activeTab
   if (!tab || (tab.kind !== TabKind.TabKindHistory && tab.kind !== TabKind.TabKindRequest)) return ''
-  const instance = contentOf(tab.id)
-  const draft =
-    instance && instance.kind === TabKind.TabKindRequest
-      ? { method: instance.draft.method.value, url: instance.draft.url.value, protocol: instance.draft.protocol.value }
-      : null
-  return tabView(tab, { tree: collections.tree, records: records.records, draft }).title
+  return describeTab(tab).view.title
 })
 
 const { hint } = useCommands()

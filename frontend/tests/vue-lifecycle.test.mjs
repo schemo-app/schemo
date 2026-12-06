@@ -58,7 +58,7 @@ const stub = `import { defineComponent, h } from 'vue';
     }
   });`
 const componentPaths = {
-  AppTabStrip: 'layout', AppContent: 'layout', CollectionPage: 'collections', PublicationsPage: 'cloud',
+  AppTabStrip: 'layout', AppTabMenu: 'layout', AppContent: 'layout', CollectionPage: 'collections', PublicationsPage: 'cloud',
   AppHeader: 'layout', AppSidebarRail: 'layout', CollectionTree: 'collections',
 }
 const componentNames = Object.keys(componentPaths)
