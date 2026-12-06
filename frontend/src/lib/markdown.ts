@@ -44,7 +44,13 @@ export function renderMarkdown(text: string): string {
 }
 
 /** The headings of a description down to a level, with the marks of their text taken off. */
-export function markdownHeadings(text: string, deepest = 3): { level: number; label: string }[] {
+/** A heading of a Markdown document, as a table of contents lists it. */
+export interface MarkdownHeading {
+  level: number
+  label: string
+}
+
+export function markdownHeadings(text: string, deepest = 3): MarkdownHeading[] {
   return marked.lexer(text).flatMap((token) =>
     token.type === 'heading' && token.depth <= deepest
       ? [{ level: token.depth, label: token.text.replace(/[*`]/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1') }]
