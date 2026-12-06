@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import BinaryBody from './BinaryBody.vue'
 import HeaderTable from './HeaderTable.vue'
@@ -25,18 +25,12 @@ import ScriptsTab from './ScriptsTab.vue'
 import type { RequestSource } from '../../lib/requestSource'
 import { t } from '../../i18n'
 import { useCommands } from '../../composables/useCommands'
-import { useInspection } from '../../composables/useInspection'
-import {
-  useBodyFormatting,
-  useResponseCopy,
-  useResponseSearch,
-  useResponseView,
-  type SearchKind,
-} from '../../composables/useResponseView'
+import { useResponseView } from '../../composables/useResponseView'
+import { useBodyFormatting } from '../../composables/useBodyFormatting'
+import { useResponseCopy } from '../../composables/useResponseCopy'
+import { useResponseFinder } from '../../composables/useResponseFinder'
+import { useResponseInspector } from '../../composables/useResponseInspector'
 import { useScriptRuns } from '../../composables/useScriptRuns'
-import { responseNodeActions, responseNodeSelected, responseSearchable, searchResponse } from '../../lib/intents'
-import { allResources, resourceMatchesQuery } from '../../lib/jsonapi'
-import { prettyJson, prettyJsonText } from '../../lib/json'
 import { tabBadge, type BodyView } from '../../lib/responseView'
 
 // Where this pane is drawn: beside the command line, beside a captured request, or inside a
@@ -58,9 +52,14 @@ const captureHost = computed(() => (source === 'browser' ? null : pane))
 // A card shows one response: there is no history behind it to walk and no command line to hand it
 // to.
 const hasHistory = computed(() => source !== 'collection')
-const { matches, hint } = useCommands()
+const { matches } = useCommands()
 
 // The record, read: which readings it leaves and where a person can go from it.
+const view = useResponseView(
+  () => record,
+  () => hasHistory.value,
+  () => pane
+)
 const {
   activeTab,
   bodyView,
@@ -71,22 +70,14 @@ const {
   collapsed,
   bodyInfo,
   toggleNode,
-  selectPath,
   expandAll,
-  collapseAll,
   tabLabels,
   tabs: availableTabs,
-  keepReadingAvailable,
   doc,
-  jsonValue,
   arrays,
   language,
   follow,
-} = useResponseView(
-  () => record,
-  () => hasHistory.value,
-  () => pane
-)
+} = view
 
 const {
   canFormat,
@@ -103,71 +94,31 @@ const {
 
 const { runs: scriptRuns, isLoading: runsLoading } = useScriptRuns(() => record.id)
 
-const inspectable = computed(() => activeTab.value === 'body' && reader.value !== 'raw')
-// The inspector reads the same JSON value as the tree, including how it resolves duplicate keys,
-// but parsed again from the text: the tree's value has already rounded a large integer.
-const inspectionBody = computed(() =>
-  inspectable.value ? prettyJsonText(record.responseBody) ?? prettyJson(jsonValue.value) : ''
-)
-const inspection = useInspection(() => inspectionBody.value)
-const { inlineReadings } = inspection
-
+// A JSON:API resource the overview pointed at, marked in the tree until the response changes.
 const highlightKey = ref<string | null>(null)
 const nodeBar = useTemplateRef<InstanceType<typeof ResponseNodeBar>>('nodeBar')
-const node = computed(() => {
-  if (!inspectable.value) return null
-  const view = inspection.node.value
-  return view?.path === '$' ? null : view
-})
-
-// The view stays on the same reading when the response changes. Its selection belongs to the old body.
-watch([() => record.id, () => record.responseBody, () => record.contentType], () => {
-  resetFormatting()
-  highlightKey.value = null
-  inspection.reset()
-  selectPath('$')
-  keepReadingAvailable()
+const {
+  inspection,
+  inspectable,
+  body: inspectionBody,
+  node,
+  inlineReadings,
+  pickNode,
+  collapseTree,
+} = useResponseInspector({
+  record: () => record,
+  pane: () => pane,
+  view,
+  nodeBar: () => nodeBar.value,
+  onResponseChange: () => {
+    resetFormatting()
+    highlightKey.value = null
+  },
 })
 
 function highlightResource(key: string) {
   highlightKey.value = key
 }
-
-async function pickNode(path: string, event?: MouseEvent) {
-  if (!inspectable.value || !(await inspection.pickPath(path))) return
-  const picked = inspection.node.value
-  if (!picked) return
-  selectPath(picked.path)
-  if (event) {
-    await nextTick()
-    if (node.value === picked) nodeBar.value?.openActions(event)
-  }
-}
-
-function collapseTree() {
-  inspection.clearSelection()
-  collapseAll()
-}
-
-watch(() => pane, inspection.reset)
-watch([() => pane, inspectable], () => {
-  if (!inspectable.value) return
-  if (selected.value !== '$' && inspection.node.value?.path !== selected.value) {
-    void pickNode(selected.value)
-  }
-}, { immediate: true })
-
-const showsTree = computed(() => activeTab.value === 'body' && reader.value === 'tree')
-// A pane change can reset the inspector in the same update as a response change.
-watch([() => pane, () => record.id, () => record.responseBody, () => record.contentType, showsTree], () => {
-  if (showsTree.value) void inspection.loadInlineReadings()
-}, { immediate: true, flush: 'post' })
-
-responseNodeActions.on(() => nodeBar.value?.openActions())
-watch(() => !!node.value, (available) => {
-  responseNodeSelected.value = available
-}, { immediate: true })
-onBeforeUnmount(() => (responseNodeSelected.value = false))
 
 function openResourceInBody(key: string) {
   highlightKey.value = key
@@ -191,37 +142,6 @@ const readers = useTemplateRef<InstanceType<typeof ResponseReaders>>('readers')
 const search = useTemplateRef<InstanceType<typeof ResponseSearch>>('search')
 const exportFormats = computed(() => readers.value?.schemaMap?.exportFormats ?? [])
 
-// What the reader on screen found for the query: each one reports its own count. The text viewer
-// counts through its stats, and a JSON:API tree is counted here, by the resources the query names.
-const matchCount = ref(0)
-
-function searchMatches(query: string): number {
-  if (activeTab.value !== 'body' || reader.value !== 'tree' || !doc.value) return matchCount.value
-  const needle = query.trim().toLowerCase()
-  return allResources(doc.value).filter((resource) => resourceMatchesQuery(resource, needle)).length
-}
-
-// The body, the headers and the cookies have something to search; the timings and the scripts are
-// numbers and a report, and the sent request is a snapshot of what went out.
-const searchKind = computed<SearchKind | null>(() => {
-  if (activeTab.value === 'headers' || activeTab.value === 'cookies') return 'list'
-  if (activeTab.value !== 'body' || record.responseBinary) return null
-  if (reader.value === 'table') return 'list'
-  if (reader.value === 'raw') return 'text'
-  return reader.value
-})
-
-// What the field says about itself: a JSON:API document is searched by its own words, and any other
-// reader by a key or a value.
-const searchPlaceholder = computed(() => {
-  if (activeTab.value === 'body' && reader.value === 'table') return t('response.table.filter')
-  if (activeTab.value === 'headers') return t('response.searchHeaders')
-  if (activeTab.value === 'cookies') return t('response.searchCookies')
-  if (searchKind.value === 'text') return t('response.text.searchPlaceholder')
-  if (!doc.value) return t('response.searchGeneric')
-  return searchKind.value === 'map' ? t('json.mapSearch') : t('response.searchPlaceholder')
-})
-
 const {
   query,
   searching,
@@ -231,25 +151,15 @@ const {
   open: openSearch,
   close: closeSearch,
   onKey: onSearchKey,
-} = useResponseSearch({
-  kind: () => searchKind.value,
-  matches: searchMatches,
+  matchCount,
+  placeholder: searchPlaceholder,
+  title: searchTitle,
+} = useResponseFinder({
+  record: () => record,
+  view,
   textViewer: () => readers.value?.textViewer,
   field: () => search.value?.input,
 })
-
-const searchTitle = computed(() => {
-  const shortcut = hint('find')
-  return shortcut ? t('response.search', { shortcut }) : t('common.search')
-})
-
-// The menu's own row for this: the counter is what asks, and the flag is what the row reads — it
-// stands false while no answer is on screen, so the row is never offered for nothing to search.
-searchResponse.on(() => {
-  if (searchable.value) openSearch()
-})
-watch(searchable, (on) => (responseSearchable.value = on), { immediate: true })
-onBeforeUnmount(() => (responseSearchable.value = false))
 
 // One button copies what the reading on screen shows; Cookies, Timings and Scripts have no single
 // text, so none.
