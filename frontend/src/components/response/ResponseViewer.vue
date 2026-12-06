@@ -1,28 +1,22 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
-import { History } from '../../../bindings/schemo/internal/request'
 import BinaryBody from './BinaryBody.vue'
 import HeaderTable from './HeaderTable.vue'
-import JsonApiSteps from './JsonApiSteps.vue'
+import ResponseActions from './ResponseActions.vue'
 import ResponseBar from './ResponseBar.vue'
 import ResponseBodyBar from './ResponseBodyBar.vue'
+import ResponseReaders from './ResponseReaders.vue'
+import ResponseSearch from './ResponseSearch.vue'
 import SentRequest from './SentRequest.vue'
 import Icon from '../ui/Icon.vue'
 import TabText from '../ui/TabText.vue'
 import IconButton from '../ui/IconButton.vue'
-import { TabsRoot as Tabs, TabsContent, DropdownMenuRoot as DropdownMenu, DropdownMenuTrigger } from 'reka-ui'
+import { TabsRoot as Tabs, TabsContent } from 'reka-ui'
 import TabsList from '../ui/TabsList.vue'
 import TabsTrigger from '../ui/TabsTrigger.vue'
 import Segment from '../ui/Segment.vue'
-import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
-import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
 import type { RecordView } from '../../lib/requestRecord'
-import JsonApiTree from '../json/JsonApiTree.vue'
-import JsonTree from '../json/JsonTree.vue'
-import JsonMap from '../json/JsonMap.vue'
-import JsonTable from '../json/JsonTable.vue'
-import SchemaMap from '../json/SchemaMap.vue'
 import ResponseNodeBar from '../inspector/ResponseNodeBar.vue'
 import CookiesTab from './CookiesTab.vue'
 import KeepExamplePopover from './KeepExamplePopover.vue'
@@ -34,22 +28,16 @@ import { useCommands } from '../../composables/useCommands'
 import { useInspection } from '../../composables/useInspection'
 import {
   useBodyFormatting,
-  useCookieUndo,
   useResponseCopy,
   useResponseSearch,
   useResponseView,
   type SearchKind,
-  type TextViewer,
 } from '../../composables/useResponseView'
 import { useScriptRuns } from '../../composables/useScriptRuns'
-import { useToast } from '../../composables/useToast'
 import { responseNodeActions, responseNodeSelected, responseSearchable, searchResponse } from '../../lib/intents'
 import { allResources, resourceMatchesQuery } from '../../lib/jsonapi'
 import { prettyJson, prettyJsonText } from '../../lib/json'
 import { tabBadge, type BodyView } from '../../lib/responseView'
-import { callOrToast } from '../../lib/calls'
-
-const RawViewer = defineAsyncComponent(() => import('./RawViewer.vue'))
 
 // Where this pane is drawn: beside the command line, beside a captured request, or inside a
 // collection card.
@@ -71,15 +59,6 @@ const captureHost = computed(() => (source === 'browser' ? null : pane))
 // to.
 const hasHistory = computed(() => source !== 'collection')
 const { matches, hint } = useCommands()
-const toast = useToast()
-
-async function saveResponseBody() {
-  const written = await callOrToast(
-    History.SaveResponseBody(t('response.binary.saveTitle'), record.id),
-    'response.binary.saveFailed'
-  )
-  if (written) toast.show(t('browser.saved'))
-}
 
 // The record, read: which readings it leaves and where a person can go from it.
 const {
@@ -103,7 +82,6 @@ const {
   arrays,
   language,
   follow,
-  openCookieManager,
 } = useResponseView(
   () => record,
   () => hasHistory.value,
@@ -207,13 +185,11 @@ const tabItems = computed(() =>
   }))
 )
 
-type MapExport = {
-  exportFormats: readonly { id: string; label: string }[]
-  exportText: (format: string) => string
-}
-const bodyTextViewer = useTemplateRef<TextViewer>('bodyTextViewer')
-const schemaMap = useTemplateRef<MapExport>('schemaMap')
-const searchField = useTemplateRef<HTMLInputElement>('searchField')
+// The readings and the search line are drawn by their own components: the search steps through
+// the text reading's matches, focuses its own field, and the copy offers the map's exports.
+const readers = useTemplateRef<InstanceType<typeof ResponseReaders>>('readers')
+const search = useTemplateRef<InstanceType<typeof ResponseSearch>>('search')
+const exportFormats = computed(() => readers.value?.schemaMap?.exportFormats ?? [])
 
 // What the reader on screen found for the query: each one reports its own count. The text viewer
 // counts through its stats, and a JSON:API tree is counted here, by the resources the query names.
@@ -234,7 +210,6 @@ const searchKind = computed<SearchKind | null>(() => {
   if (reader.value === 'raw') return 'text'
   return reader.value
 })
-
 
 // What the field says about itself: a JSON:API document is searched by its own words, and any other
 // reader by a key or a value.
@@ -259,8 +234,8 @@ const {
 } = useResponseSearch({
   kind: () => searchKind.value,
   matches: searchMatches,
-  textViewer: () => bodyTextViewer.value,
-  field: searchField,
+  textViewer: () => readers.value?.textViewer,
+  field: () => search.value?.input,
 })
 
 const searchTitle = computed(() => {
@@ -282,13 +257,11 @@ const { copied, copy, copyText, copyExport } = useResponseCopy({
   record: () => record,
   tab: () => activeTab.value,
   bodyText: () => displayedBody.value,
-  exportText: (format) => schemaMap.value?.exportText(format),
+  exportText: (format) => readers.value?.schemaMap?.exportText(format),
 })
 
-const { touched: wroteCookies, undoing, undo: undoCookies } = useCookieUndo(() => record)
-
 const copyIsMenu = computed(() =>
-  inspectable.value && (!!node.value || !!schemaMap.value?.exportFormats.length)
+  inspectable.value && (!!node.value || !!exportFormats.value.length)
 )
 
 async function copySelectedValue() {
@@ -314,7 +287,7 @@ function onWindowKeydown(e: KeyboardEvent) {
   } else if (matches('find', e) && searchable.value) {
     e.preventDefault()
     if (!e.repeat) openSearch()
-  } else if (e.key === 'Escape' && searching.value && document.activeElement !== searchField.value) {
+  } else if (e.key === 'Escape' && searching.value && document.activeElement !== search.value?.input) {
     closeSearch()
   }
 }
@@ -347,108 +320,34 @@ useEventListener(window, 'keydown', onWindowKeydown)
           <template #leading>
             <KeepExamplePopover v-if="activeTab === 'body'" :record :pane />
           </template>
-          <template v-if="activeTab === 'cookies'">
-            <IconButton
-              v-if="wroteCookies"
-              variant="bare"
-              size="bar"
-              class="row-mark"
-              :disabled="undoing"
-              :hint="t('cookies.undo')"
-              @click="undoCookies"
-            >
-              <Icon name="Undo2" :size="14" />
-            </IconButton>
-            <IconButton
-              variant="bare"
-              size="bar"
-              class="row-mark"
-              :hint="t('response.cookies.manager')"
-              @click="openCookieManager"
-            >
-              <Icon name="Cookie" :size="14" />
-            </IconButton>
-          </template>
-          <DropdownMenu v-else-if="copyIsMenu">
-            <DropdownMenuTrigger as-child>
-              <!-- The mark carries the meaning and the caret says there is more behind it: a menu
-                   is the one control of the row that keeps a second mark, and it keeps no word. -->
-              <button
-                type="button"
-                class="row-action"
-                :title="t('common.copy')"
-                :aria-label="t('common.copy')"
-              >
-                <Icon :name="copied ? 'Check' : 'Copy'" :size="14" />
-                <Icon name="ChevronDown" :size="9" :stroke-width="3" class="row-action-caret" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent class="copy-menu" :side-offset="4">
-              <DropdownMenuItem @select="copy(copyText ?? '')">{{ t('response.copyBody') }}</DropdownMenuItem>
-              <template v-if="node">
-                <DropdownMenuItem @select="copySelectedValue">{{ t('response.copySelected') }}</DropdownMenuItem>
-                <DropdownMenuItem @select="copy(node.path)">{{ t('inspector.copyPath') }}</DropdownMenuItem>
-              </template>
-              <DropdownMenuItem v-for="f in schemaMap?.exportFormats ?? []" :key="f.id" @select="copyExport(f.id)">
-                {{ f.label }}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <IconButton
-            v-else-if="copyText !== null"
-            variant="bare"
-            size="bar"
-            class="row-mark"
-            :hint="copied ? t('common.copied') : t('common.copy')"
-            @click="copy(copyText)"
-          >
-            <Icon :name="copied ? 'Check' : 'Copy'" :size="14" />
-          </IconButton>
-          <IconButton
-            v-else-if="activeTab === 'body' && record.responseBinary"
-            variant="bare"
-            size="bar"
-            class="row-mark"
-            :hint="t('response.binary.saveTitle')"
-            :aria-label="t('response.binary.saveTitle')"
-            @click="saveResponseBody"
-          >
-            <Icon name="Download" :size="14" />
-          </IconButton>
-          <IconButton
-            v-if="canFormat"
-            variant="bare"
-            size="bar"
-            class="row-mark"
-            :class="{ on: formattedBody !== null }"
-            :hint="t('response.raw.format')"
-            :aria-label="t('response.raw.format')"
-            :aria-pressed="formattedBody !== null"
-            :disabled="formatting"
-            @click="toggleFormatting"
-          >
-            <Icon name="AlignLeft" :size="14" />
-          </IconButton>
+          <ResponseActions
+            :record
+            :tab="activeTab"
+            :copy-text="copyText"
+            :copied="copied !== null"
+            :copy-is-menu="copyIsMenu"
+            :node-path="node?.path ?? null"
+            :export-formats="exportFormats"
+            :can-format="canFormat"
+            :formatted="formattedBody !== null"
+            :formatting
+            @copy="copy"
+            @copy-selected="copySelectedValue"
+            @copy-export="copyExport"
+            @format="toggleFormatting"
+          />
         </ResponseBar>
       </div>
 
-      <div v-if="searching" class="resp-search">
-        <Icon name="Search" :size="12" class="resp-search-mark" />
-        <input
-          ref="searchField"
-          v-model="query"
-          class="resp-search-input mono"
-          :placeholder="searchPlaceholder"
-          spellcheck="false"
-          autocorrect="off"
-          autocapitalize="off"
-          @keydown="onSearchKey"
-        />
-        <span v-if="searchCount" class="resp-search-count">{{ searchCount }}</span>
-        <button type="button" class="resp-search-close" :title="t('common.close')" @click="closeSearch">
-          <Icon name="X" :size="10" :stroke-width="2.8" />
-        </button>
-      </div>
+      <ResponseSearch
+        v-if="searching"
+        ref="search"
+        v-model="query"
+        :placeholder="searchPlaceholder"
+        :count="searchCount"
+        @keydown="onSearchKey"
+        @close="closeSearch"
+      />
 
       <div class="resp-main">
         <TabsContent class="resp-tab" value="body">
@@ -495,79 +394,30 @@ useEventListener(window, 'keydown', onWindowKeydown)
             </template>
           </ResponseBodyBar>
 
-          <div
+          <ResponseReaders
             v-if="!record.responseBinary"
-            class="resp-content"
-            :class="{ 'resp-viewport': reader === 'table' || (!doc && reader !== 'raw') }"
-          >
-            <JsonTable
-              v-if="reader === 'table'"
-              v-model:matches="matchCount"
-              :arrays
-              :selected
-              :query
-              @inspect="pickNode"
-            />
-            <template v-else-if="reader === 'tree'">
-              <!-- A JSON:API answer keeps the steps through its pages over the tree: they are where
-                   the reader goes next, not something done to the reading. -->
-              <template v-if="doc">
-                <JsonApiSteps :doc :url="record.url" @follow="follow" />
-                <div class="resp-inner">
-                  <JsonApiTree
-                    :doc
-                    :query
-                    :highlight-key
-                    :readings="inlineReadings"
-                    @select="highlightResource"
-                    @inspect="pickNode"
-                    @fetch="follow"
-                  />
-                </div>
-              </template>
-              <JsonTree
-                v-else
-                v-model:matches="matchCount"
-                :nodes
-                :readings="inlineReadings"
-                :query
-                :collapsed
-                :selected
-                @inspect="pickNode"
-                @toggle="toggleNode"
-              />
-            </template>
-            <template v-else-if="reader === 'map'">
-              <SchemaMap
-                v-if="doc"
-                ref="schemaMap"
-                v-model:matches="matchCount"
-                :doc
-                :highlight-key
-                :query
-                @select="openResourceInBody"
-                @fetch="follow"
-              />
-              <JsonMap
-                v-else
-                v-model:matches="matchCount"
-                :nodes
-                :query
-                :selected
-                @inspect="pickNode"
-              />
-            </template>
-            <RawViewer
-              v-else
-              ref="bodyTextViewer"
-              :text="displayedBody"
-              :language
-              :query
-              @stats="setTextStats"
-            />
-
-            <div v-if="hintText" class="resp-hint">{{ hintText }}</div>
-          </div>
+            ref="readers"
+            v-model:matches="matchCount"
+            :reader
+            :doc
+            :nodes
+            :arrays
+            :collapsed
+            :selected
+            :readings="inlineReadings"
+            :highlight-key="highlightKey"
+            :query
+            :text="displayedBody"
+            :language
+            :url="record.url"
+            :hint="hintText"
+            @inspect="pickNode"
+            @toggle="toggleNode"
+            @highlight="highlightResource"
+            @open-resource="openResourceInBody"
+            @follow="follow"
+            @stats="setTextStats"
+          />
         </TabsContent>
 
         <TabsContent class="resp-tab" value="headers">
@@ -641,66 +491,6 @@ useEventListener(window, 'keydown', onWindowKeydown)
   @apply m-0 mb-3 text-12 text-text-tertiary;
 }
 
-.resp-search {
-  @apply flex items-center gap-2 flex-none;
-  height: 2.375rem;
-  padding: 0 0.75rem 0 1rem;
-  background: var(--raise);
-  border-bottom: 1px solid var(--line2);
-}
-
-.resp-search-mark {
-  @apply flex-none text-text-tertiary;
-}
-
-.resp-search-input {
-  @apply flex-1 min-w-0 border-0 outline-none bg-transparent;
-  font-family: var(--mono);
-  font-size: var(--text-13);
-  color: var(--text);
-}
-
-.resp-search-input::placeholder {
-  color: var(--text-tertiary);
-}
-
-.resp-search-count {
-  @apply flex-none whitespace-nowrap text-12;
-  color: var(--text-tertiary);
-}
-
-.resp-search-close {
-  @apply flex flex-none items-center justify-center cursor-pointer border-0 p-0 text-text-tertiary;
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 0.375rem;
-  background: transparent;
-}
-
-.resp-search-close:hover {
-  @apply bg-bg-hover text-text;
-}
-
-/* The one control of the row that is a menu, and the one that keeps a second mark. A plain button
-   and not IconButton: it is the menu's own trigger, and a tooltip's root cannot be one. */
-.row-action {
-  @apply inline-flex flex-none items-center justify-center gap-1 cursor-pointer border-0 text-text-secondary;
-  height: 1.75rem;
-  padding: 0 0.3125rem 0 0.4375rem;
-  border-radius: 0.4375rem;
-  background: transparent;
-  --wails-draggable: no-drag;
-}
-
-.row-action:hover,
-.row-action[data-state='open'] {
-  @apply bg-bg-hover text-text;
-}
-
-.row-action-caret {
-  @apply text-text-tertiary;
-}
-
 .resp-error {
   @apply py-2.5 px-3 text-red bg-red-soft text-12;
 }
@@ -719,19 +509,6 @@ useEventListener(window, 'keydown', onWindowKeydown)
 
 .resp-content {
   @apply flex-1 min-h-0 overflow-auto;
-}
-
-.resp-viewport {
-  @apply flex flex-col overflow-hidden;
-}
-
-.resp-inner {
-  @apply flex-1 min-h-0 overflow-auto;
-}
-
-.resp-hint {
-  @apply text-text-tertiary;
-  padding: 0.875rem 1.25rem;
 }
 
 .resp-pad {

@@ -1,4 +1,4 @@
-import { computed, ref, watch, nextTick, type ShallowRef } from 'vue'
+import { computed, ref, watch, nextTick } from 'vue'
 import type { RecordView } from '../lib/requestRecord'
 import { tryParseJson, unescapeJsonUnicode } from '../lib/json'
 import { buildJsonTree, isContainer, type JsonNode } from '../lib/jsonTree'
@@ -29,7 +29,6 @@ export function useResponseView(
   pane: () => RequestSource | null
 ) {
   const strip = useTabsStore()
-  const cookies = useCookiesStore()
 
   const parsed = computed(() => tryParseJson(record().responseBody))
   const isJson = computed(() => parsed.value.ok)
@@ -149,11 +148,6 @@ export function useResponseView(
     }
   }
 
-  // The manager opens on the address this answer went to, not on the one it was last left on.
-  function openCookieManager() {
-    void cookies.openManager(record().url)
-  }
-
   return {
     activeTab,
     bodyView,
@@ -175,7 +169,6 @@ export function useResponseView(
     doc,
     language,
     follow,
-    openCookieManager,
   }
 }
 
@@ -224,9 +217,11 @@ export function useBodyFormatting(opts: {
   return { canFormat, formattedBody, formatting, displayedBody, toggle, reset }
 }
 
-// Reverts the jar and clears the record's claim, so the tab redraws what the record now says.
-export function useCookieUndo(record: () => RecordView) {
+// The cookies a response wrote: undoing them reverts the jar and clears the record's claim, so the
+// tab redraws what the record now says; the manager opens on the address the answer came from.
+export function useResponseCookies(record: () => RecordView) {
   const records = useRecordsStore()
+  const cookies = useCookiesStore()
   const undoing = ref(false)
   const touched = computed(() => touchedJar(record().cookieWrites))
 
@@ -237,7 +232,12 @@ export function useCookieUndo(record: () => RecordView) {
     if (ok) await records.refresh(record().id)
   }
 
-  return { touched, undoing, undo }
+  // The manager opens on the address this answer went to, not on the one it was last left on.
+  function openManager() {
+    void cookies.openManager(record().url)
+  }
+
+  return { touched, undoing, undo, openManager }
 }
 
 // What the row's copy button copies, reading by reading. Cookies, Timings and Scripts have no
@@ -296,7 +296,8 @@ export function useResponseSearch(opts: {
   /** How many the tree, the map or the list on screen found for the query — the text counts its own. */
   matches: (query: string) => number
   textViewer: () => TextViewer | null | undefined
-  field: Readonly<ShallowRef<HTMLInputElement | null>>
+  /** The search field once it is drawn: opening the search focuses it. */
+  field: () => HTMLInputElement | null | undefined
 }) {
   const query = ref('')
   const searching = ref(false)
@@ -328,7 +329,7 @@ export function useResponseSearch(opts: {
 
   function open() {
     searching.value = true
-    void nextTick(() => opts.field.value?.focus())
+    void nextTick(() => opts.field()?.focus())
   }
 
   function close() {
