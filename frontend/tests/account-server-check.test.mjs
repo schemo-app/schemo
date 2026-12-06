@@ -23,7 +23,7 @@ const load = await vite({
     });`,
 }, {
   other(path) {
-    if (['/settings/AccountPane.vue', '/settings/SettingsSection.vue'].some(name=>path.endsWith(name))) {
+    if (['/settings/AccountPane.vue', '/settings/AccountSignIn.vue', '/settings/SettingsSection.vue'].some(name=>path.endsWith(name))) {
       return clientComponent(path)
     }
     if (path.endsWith('/ui/Button.vue')) return `
