@@ -13,7 +13,7 @@ const { open, groups } = useAppMenu()
 <template>
   <DropdownMenu v-model:open="open">
     <DropdownMenuTrigger as-child>
-      <button class="menu-btn" :class="{ open }" :title="t('appMenu.title')">
+      <button type="button" class="menu-btn" :class="{ open }" :title="t('appMenu.title')">
         <!-- The library stands the outer lines at 5 and 19 of 24, which at 16px is between pixels;
              drawn without smoothing they are three lines of one pixel, evenly apart. -->
         <Icon name="Menu" :size="16" class="menu-glyph" />

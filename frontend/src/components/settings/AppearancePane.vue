@@ -130,14 +130,15 @@ onMounted(() => {
 
       <SettingsRow :title="t('settings.monoFont')" :note="t('settings.monoFontNote')">
         <Select
+          :label="t('settings.monoFont')"
           :model-value="look.monoFont"
           :options="fonts"
           @update:model-value="write({ monoFont: $event as MonoFont })"
         />
         <span class="stepper">
-          <button type="button" :disabled="monoSize <= MONO.min" @click="step(-1)">−</button>
+          <button type="button" :aria-label="t('settings.monoSmaller')" :disabled="monoSize <= MONO.min" @click="step(-1)">−</button>
           <span class="digits">{{ monoSize }} px</span>
-          <button type="button" :disabled="monoSize >= MONO.max" @click="step(1)">+</button>
+          <button type="button" :aria-label="t('settings.monoBigger')" :disabled="monoSize >= MONO.max" @click="step(1)">+</button>
         </span>
       </SettingsRow>
 
@@ -169,7 +170,7 @@ onMounted(() => {
 }
 
 .theme {
-  @apply flex flex-col gap-2.5 text-left cursor-pointer rounded-[0.625rem] bg-bg-panel;
+  @apply flex flex-col gap-2.5 text-start cursor-pointer rounded-[0.625rem] bg-bg-panel;
   font: inherit;
   padding: 0.625rem;
   border: 1px solid var(--border);
@@ -181,7 +182,7 @@ onMounted(() => {
 
 .theme.on {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
 }
 
 .preview {

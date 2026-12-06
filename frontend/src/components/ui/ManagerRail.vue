@@ -98,7 +98,7 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
 @reference "../../style.css";
 
 .sheet-side {
-  @apply flex-none flex flex-col min-h-0 border-r;
+  @apply flex-none flex flex-col min-h-0 border-e;
   width: 236px;
   background: var(--bg-sidebar);
   border-color: var(--border);
@@ -130,7 +130,7 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
 }
 
 .side-row {
-  @apply flex items-center flex-none w-full text-left border-0 bg-transparent cursor-pointer text-text text-13;
+  @apply flex items-center flex-none w-full text-start border-0 bg-transparent cursor-pointer text-text text-13;
   height: 48px;
   gap: 10px;
   padding: 0 8px;

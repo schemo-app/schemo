@@ -5,6 +5,7 @@ import { t } from '../../i18n'
 import Icon from '../ui/Icon.vue'
 import PopoverContent from '../ui/PopoverContent.vue'
 import type { OperationGroup, SchemaOperation } from '../../lib/schemaEditor'
+import { isComposing } from '../../lib/keys'
 
 const { label, placeholder, searchLabel, groups, loaded, disabled, unfolded = false } = defineProps<{
   label: string
@@ -81,8 +82,8 @@ function toSchema() {
       <label class="navigation-popover-search">
         <Icon name="Search" :size="12" />
         <input
-          v-model="query" :placeholder="searchLabel" :aria-label="searchLabel" spellcheck="false"
-          @keydown.enter.prevent="chooseFirst"
+          v-model="query" :placeholder="searchLabel" :aria-label="searchLabel" spellcheck="false" autocorrect="off" autocapitalize="off"
+          @keydown.enter.prevent="!isComposing($event) && chooseFirst()"
         />
         <span v-if="loaded" class="navigation-popover-count">{{ search ? `${found} / ${total}` : total }}</span>
       </label>
@@ -151,11 +152,11 @@ function toSchema() {
 }
 
 .picker-row.group {
-  padding-left: 0.375rem;
+  padding-inline-start: 0.375rem;
 }
 
 .picker-row.nested {
-  padding-left: 1.5625rem;
+  padding-inline-start: 1.5625rem;
 }
 
 .picker-row:hover:not(:disabled),

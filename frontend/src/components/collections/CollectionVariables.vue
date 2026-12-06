@@ -286,14 +286,14 @@ function confirmMove() {
 .filter {
   flex: none;
   height: 28px;
-  padding-left: 10px;
+  padding-inline-start: 10px;
   border-radius: 7px;
   box-shadow: inset 0 0 0 1px var(--border);
 }
 
 .scope {
   height: 28px;
-  margin-left: -8px;
+  margin-inline-start: -8px;
 }
 
 .filter:hover,

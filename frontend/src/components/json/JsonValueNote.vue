@@ -17,7 +17,7 @@ const note = computed(() => reading && formatReadingTime(reading))
 .json-value-note {
   @apply min-w-0 flex-none truncate text-12 text-text-tertiary;
   max-width: 55%;
-  margin-left: 0.75rem;
+  margin-inline-start: 0.75rem;
   font-family: system-ui, sans-serif;
 }
 </style>

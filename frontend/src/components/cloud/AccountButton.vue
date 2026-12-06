@@ -33,7 +33,7 @@ function openSettings(category = '') {
 <template>
   <Popover v-model:open="accountOpen" @update:open="onAccountOpen">
     <PopoverTrigger as-child>
-      <button class="foot-account" :class="{ compact }" :title="account?.email || t('account.signedOut')">
+      <button type="button" class="foot-account" :class="{ compact }" :title="account?.email || t('account.signedOut')">
         <Icon name="User" :size="16" class="foot-icon" />
         <span v-if="!compact" class="foot-email cap-line">{{ account?.email || t('account.signedOut') }}</span>
       </button>
@@ -68,20 +68,20 @@ function openSettings(category = '') {
       </div>
 
       <PopoverClose as-child>
-        <button class="account-row" @click="openSettings('account')">
+        <button type="button" class="account-row" @click="openSettings('account')">
           <Icon name="User" :size="14" />
           <span class="cap-line">{{ t('settings.sec.account') }}</span>
         </button>
       </PopoverClose>
       <PopoverClose as-child>
-        <button class="account-row" @click="openSettings()">
+        <button type="button" class="account-row" @click="openSettings()">
           <Icon name="SlidersHorizontal" :size="14" />
           <span class="cap-line">{{ t('settings.title') }}</span>
         </button>
       </PopoverClose>
 
       <PopoverClose as-child>
-        <button class="account-row" @click="workspaces.openSheet()">
+        <button type="button" class="account-row" @click="workspaces.openSheet()">
           <Icon name="AppWindow" :size="14" />
           <span class="cap-line">{{ t('workspaces.title') }}</span>
         </button>
@@ -90,13 +90,13 @@ function openSettings(category = '') {
       <div class="account-divider"></div>
 
       <PopoverClose v-if="signedIn" as-child>
-        <button class="account-row bad" @click="openSignOut()">
+        <button type="button" class="account-row bad" @click="openSignOut()">
           <Icon name="LogOut" :size="14" />
           <span class="cap-line">{{ t('account.signOut') }}</span>
         </button>
       </PopoverClose>
       <PopoverClose v-else as-child>
-        <button class="account-row good" @click="openSignIn()">
+        <button type="button" class="account-row good" @click="openSignIn()">
           <Icon name="User" :size="14" />
           <span class="cap-line">{{ t('account.signIn') }}</span>
         </button>
@@ -119,7 +119,7 @@ function openSettings(category = '') {
   font: inherit;
   font-size: var(--text-13);
   cursor: default;
-  text-align: left;
+  text-align: start;
   --wails-draggable: no-drag;
 }
 

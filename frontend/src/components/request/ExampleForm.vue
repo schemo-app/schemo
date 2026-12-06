@@ -147,6 +147,8 @@ async function addHeader(name: string, value: string): Promise<boolean> {
           :title="t('request.examples.statusTitle')"
           inputmode="numeric"
           spellcheck="false"
+          autocorrect="off"
+          autocapitalize="off"
           placeholder="000"
           @input="setStatus($event.target as HTMLInputElement)"
         />
@@ -159,6 +161,8 @@ async function addHeader(name: string, value: string): Promise<boolean> {
             :placeholder="t('request.examples.namePlaceholder')"
             :title="example.name"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             @input="emit('patch', { name: ($event.target as HTMLInputElement).value })"
           />
         </span>
@@ -206,6 +210,7 @@ async function addHeader(name: string, value: string): Promise<boolean> {
         :model-value="example.body ?? ''"
         :language="bodyLanguage"
         placeholder='{ "id": 1 }'
+        :label="t('request.chips.body')"
         @update:model-value="emit('patch', { body: $event })"
       />
     </div>
@@ -231,6 +236,8 @@ async function addHeader(name: string, value: string): Promise<boolean> {
           :value="row.value"
           :placeholder="t('request.examples.columnValue')"
           spellcheck="false"
+          autocorrect="off"
+          autocapitalize="off"
           @input="valueHeader(i, ($event.target as HTMLInputElement).value)"
         />
       </KvRow>
@@ -314,7 +321,7 @@ async function addHeader(name: string, value: string): Promise<boolean> {
 }
 
 .example-tools {
-  @apply flex items-center min-w-0 gap-0.5 ml-auto;
+  @apply flex items-center min-w-0 gap-0.5 ms-auto;
 }
 
 .example-info {

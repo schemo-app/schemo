@@ -19,6 +19,7 @@ import { useNameField } from '../../composables/useNameField'
 import { useSheetNotice } from '../../composables/useSheetNotice'
 import { usePlan } from '../../composables/usePlan'
 import { describeFailure, failureOf, t } from '../../i18n'
+import { isComposing } from '../../lib/keys'
 
 const emit = defineEmits<{ (e: 'danger'): void; (e: 'leave'): void; (e: 'close'): void }>()
 
@@ -109,7 +110,7 @@ defineExpose({ cancelTop })
 </script>
 
 <template>
-  <div class="pane">
+  <div class="manager-pane">
     <template v-if="view === 'people' && workspace">
       <ManagerHeader class="back" @close="emit('close')">
         <IconButton size="bar" :hint="t('common.back')" :aria-label="t('common.back')" @click="view = 'main'">
@@ -122,7 +123,7 @@ defineExpose({ cancelTop })
 
     <template v-else>
       <ManagerHeader :title="personal ? t('workspaces.personal') : workspace?.name ?? t('workspaces.title')" @close="emit('close')" />
-      <div v-if="workspace" class="pane-body">
+      <div v-if="workspace" class="manager-body compact">
         <!-- A role the account gave that may read and not write: what this person builds here stays on
              this device, because the round will not send it and the server would refuse it. -->
         <p v-if="!mayWrite" class="read-only">{{ t('workspaces.readOnlyNote') }}</p>
@@ -142,7 +143,9 @@ defineExpose({ cancelTop })
               :class="{ invalid }"
               maxlength="40"
               spellcheck="false"
-              @keydown.enter="commit"
+              autocorrect="off"
+              autocapitalize="off"
+              @keydown.enter="!isComposing($event) && commit()"
               @keydown.escape.prevent="revert"
               @blur="commit"
             />
@@ -193,7 +196,7 @@ defineExpose({ cancelTop })
         </div>
       </div>
 
-      <div class="foot">
+      <div class="manager-foot compact">
         <!-- Holds the buttons to the right even when there is nothing to report. -->
         <span class="danger-note">{{ notice }}</span>
 
@@ -219,13 +222,9 @@ defineExpose({ cancelTop })
 <style scoped>
 @reference "../../style.css";
 
-.pane {
-  @apply flex-1 min-w-0 flex flex-col min-h-0;
-}
-
 /* The back button stands where the title's indent would be. */
 .manager-head.back {
-  padding-left: 14px;
+  padding-inline-start: 14px;
 }
 
 .title {
@@ -236,10 +235,6 @@ defineExpose({ cancelTop })
   @apply font-normal text-text-tertiary;
 }
 
-.pane-body {
-  @apply flex-1 min-h-0 overflow-y-auto flex flex-col gap-4.5;
-  padding: 12px 24px 24px;
-}
 
 .read-only {
   @apply m-0 rounded-lg text-13;
@@ -282,7 +277,7 @@ defineExpose({ cancelTop })
 
 .input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
 }
 
 .input.invalid,
@@ -316,11 +311,8 @@ defineExpose({ cancelTop })
   @apply text-13 text-text-tertiary;
 }
 
-.foot {
-  @apply flex-none flex items-center gap-3;
-  min-height: 44px;
-  padding: 6px 24px;
-  border-top: 1px solid var(--border);
+.manager-foot {
+  @apply gap-3;
 }
 
 .danger-note {

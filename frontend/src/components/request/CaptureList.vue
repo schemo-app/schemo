@@ -92,8 +92,4 @@ const remove = (rule: Capture) => write(source.captures.filter((one) => one.id !
 .place {
   @apply flex-none text-text-tertiary;
 }
-
-.lock {
-  @apply flex-none text-text-tertiary;
-}
 </style>

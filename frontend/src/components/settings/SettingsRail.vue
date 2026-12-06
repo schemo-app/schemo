@@ -11,6 +11,7 @@ import { t } from '../../i18n'
 import { formatVersion } from '../../lib/format'
 import { proxyLine } from '../../lib/proxyStatus'
 import { COMMANDS } from '../../lib/commands'
+import { isCommitEnter } from '../../lib/keys'
 
 // The window's index: a search field, one row per category, and the version at the foot.
 const { active, query, counts } = defineProps<{
@@ -81,7 +82,7 @@ function line(category: (typeof CATEGORIES)[number]): string {
 
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') emit('search', '')
-  else if (e.key === 'Enter') emit('open-first')
+  else if (isCommitEnter(e)) emit('open-first')
 }
 
 function clear() {
@@ -105,6 +106,8 @@ onMounted(() => {
           :value="query"
           type="text"
           spellcheck="false"
+          autocorrect="off"
+          autocapitalize="off"
           :placeholder="t('settings.search.placeholder')"
           @input="emit('search', ($event.target as HTMLInputElement).value)"
           @keydown="onKey"
@@ -155,7 +158,7 @@ onMounted(() => {
 @reference "../../style.css";
 
 .rail {
-  @apply flex-none w-58.5 flex flex-col border-r;
+  @apply flex-none w-58.5 flex flex-col border-e;
   padding: 0.5rem 0.5rem 0;
   background: var(--bg-sidebar);
   border-color: var(--border);
@@ -200,7 +203,7 @@ onMounted(() => {
 }
 
 .row {
-  @apply flex items-center gap-3 text-left border-0 rounded-lg bg-transparent cursor-pointer;
+  @apply flex items-center gap-3 text-start border-0 rounded-lg bg-transparent cursor-pointer;
   font: inherit;
   padding: 0.3125rem 0.5rem;
   color: var(--text);

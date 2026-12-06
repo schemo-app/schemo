@@ -65,7 +65,7 @@ defineExpose({ focus: () => el.value?.focus(), select: () => el.value?.select() 
 
 .inp--field:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
 }
 
 .inp--field:disabled {

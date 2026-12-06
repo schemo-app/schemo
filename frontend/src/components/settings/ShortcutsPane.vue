@@ -153,6 +153,8 @@ useEventListener(window, 'keydown', onRecordKey, { capture: true })
             v-model="query"
             type="text"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             :placeholder="t('shortcuts.searchPlaceholder')"
           />
         </label>

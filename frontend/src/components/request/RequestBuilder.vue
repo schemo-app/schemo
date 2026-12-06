@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
-import { useEventListener, useResizeObserver } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import Icon from '../ui/Icon.vue'
 import Spinner from '../ui/Spinner.vue'
 import RequestPane from './RequestPane.vue'
@@ -21,16 +21,15 @@ import { useRequestSend } from '../../composables/useRequestSend'
 import { useCommands } from '../../composables/useCommands'
 import { registerUrlField, saveRequest } from '../../lib/intents'
 import { urlPieces, type UrlPiece } from '../../lib/vars'
-import { Kind } from '../../../bindings/schemo/internal/convert/command'
-import { useToast } from '../../composables/useToast'
-import { textOf, t } from '../../i18n'
-import { looksLikeCommand } from '../../lib/commandPaste'
+import { t } from '../../i18n'
+import { useCommandPaste } from '../../composables/useCommandPaste'
+import { useWholeWidth } from '../../composables/useWholeWidth'
 import { provideVarContext } from '../../composables/useVarContext'
+import { isComposing } from '../../lib/keys'
 
 const { source, expanded = false } = defineProps<{ source: RequestSource; expanded?: boolean }>()
 
 const { matches } = useCommands()
-const toast = useToast()
 
 const methodLabel = computed(() => requestLabel(source))
 const protocol = computed(() => protocolOf(source.protocol))
@@ -81,6 +80,9 @@ saveRequest.on(() => {
   void save()
 })
 
+// A command pasted into the address becomes the request, and the drawn address follows the field.
+const { onPaste: onUrlPaste } = useCommandPaste(source, () => void nextTick(syncUrlScroll))
+
 function syncUrlScroll() {
   const input = urlInputRef.value
   const display = urlDisplayRef.value
@@ -102,53 +104,7 @@ function onWindowKeydown(e: KeyboardEvent) {
   }
 }
 
-async function onUrlPaste(e: ClipboardEvent) {
-  const input = e.target as HTMLInputElement
-  const text = e.clipboardData?.getData('text/plain') ?? ''
-  if (source.protocol || !looksLikeCommand(text)) return
-
-  e.preventDefault()
-  const reading = await source.pasteCommand(text)
-  if (!reading) {
-    insertAtCaret(input, text)
-    return
-  }
-
-  if (reading.kind === Kind.KindError) {
-    toast.show(t('request.pasteFailed', { reason: textOf(`request.parseError.${reading.reason}`) }), 'error')
-    return
-  }
-  if (reading.kind !== Kind.KindOK) {
-    insertAtCaret(input, text)
-    return
-  }
-
-  void nextTick(syncUrlScroll)
-  toast.show(t('request.pasteRecognised'))
-}
-
-function insertAtCaret(input: HTMLInputElement, text: string) {
-  const from = input.selectionStart ?? input.value.length
-  const to = input.selectionEnd ?? from
-  input.setRangeText(text, from, to, 'end')
-  input.dispatchEvent(new Event('input', { bubbles: true }))
-}
-
 useEventListener(window, 'keydown', onWindowKeydown)
-
-// A fractional width blurs the glyphs laid out after the box, so `--whole-width` rounds it up.
-function useWholeWidth(target: MaybeRefOrGetter<HTMLElement | null | undefined>, redo: () => unknown) {
-  function hold() {
-    const box = toValue(target)
-    if (!box) return
-    box.style.setProperty('--whole-width', '0px')
-    const natural = box.getBoundingClientRect().width
-    box.style.setProperty('--whole-width', `${Math.ceil(natural - 0.01)}px`)
-  }
-
-  useResizeObserver(target, hold)
-  watch(redo, () => void nextTick(hold))
-}
 </script>
 
 <template>
@@ -196,8 +152,10 @@ function useWholeWidth(target: MaybeRefOrGetter<HTMLElement | null | undefined>,
             :placeholder="placeholder"
             :aria-label="placeholder"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             @input="source.setUrl(($event.target as HTMLInputElement).value); syncUrlScroll()"
-            @keydown.enter.exact="!$event.repeat && onSend()"
+            @keydown.enter.exact="!$event.repeat && !isComposing($event) && onSend()"
             @blur="source.flush()"
             @paste="onUrlPaste"
             @scroll="syncUrlScroll"
@@ -322,13 +280,13 @@ function useWholeWidth(target: MaybeRefOrGetter<HTMLElement | null | undefined>,
 
 .url-field {
   min-width: 0;
-  padding-right: 0;
+  padding-inline-end: 0;
 }
 
 .operation-slot {
   @apply shrink-0 min-w-0;
   max-width: min(18.75rem, 38%);
-  margin-right: 0.25rem;
+  margin-inline-end: 0.25rem;
 }
 
 .url-text {
@@ -415,7 +373,7 @@ function useWholeWidth(target: MaybeRefOrGetter<HTMLElement | null | undefined>,
   width: 0.4375rem;
   height: 0.4375rem;
   top: 0.5rem;
-  right: 0.5rem;
+  inset-inline-end: 0.5rem;
   box-shadow: 0 0 0 2px var(--bg);
 }
 
@@ -477,7 +435,7 @@ function useWholeWidth(target: MaybeRefOrGetter<HTMLElement | null | undefined>,
 .send-more::before {
   content: '';
   position: absolute;
-  left: 0;
+  inset-inline-start: 0;
   top: 0.5625rem;
   bottom: 0.5625rem;
   width: 1px;

@@ -5,12 +5,12 @@ defineProps<{ label: string; note?: string }>()
 </script>
 
 <template>
-  <div class="section">
-    <span class="label">{{ label }}</span>
+  <section class="section">
+    <h2 class="label">{{ label }}</h2>
     <slot name="lead" />
     <div class="card"><slot /></div>
-    <span v-if="note" class="note">{{ note }}</span>
-  </div>
+    <p v-if="note" class="note">{{ note }}</p>
+  </section>
 </template>
 
 <style scoped>

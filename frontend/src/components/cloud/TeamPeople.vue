@@ -58,7 +58,7 @@ async function send(emails: string[], roleId: string, already: number) {
   <div class="people">
     <label class="search">
       <Icon name="Search" :size="14" />
-      <input v-model="query" spellcheck="false" :placeholder="t('workspaces.peopleSearch')" :aria-label="t('workspaces.peopleSearch')" />
+      <input v-model="query" spellcheck="false" autocorrect="off" autocapitalize="off" :placeholder="t('workspaces.peopleSearch')" :aria-label="t('workspaces.peopleSearch')" />
     </label>
 
     <PeopleList ref="list">

@@ -106,6 +106,7 @@ watch(() => collections.tree, (tree) => {
       type="button"
       class="rail-btn"
       :class="{ active: tabs.activeKind === item.kind }"
+      :aria-current="tabs.activeKind === item.kind ? 'page' : undefined"
       :title="item.label"
       :aria-label="item.label"
       @click="closePeek(); item.open()"
@@ -206,7 +207,7 @@ watch(() => collections.tree, (tree) => {
   gap: 0.1875rem;
   padding: 0.3125rem 0 0.5rem;
   background: var(--chrome);
-  border-right: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
   --wails-draggable: no-drag;
 }
 
@@ -263,7 +264,7 @@ watch(() => collections.tree, (tree) => {
 .rail-dot {
   position: absolute;
   top: 0.3125rem;
-  right: 0.4375rem;
+  inset-inline-end: 0.4375rem;
   width: 0.3125rem;
   height: 0.3125rem;
   border-radius: 50%;

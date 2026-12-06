@@ -18,6 +18,7 @@ import { useWorkspacesStore } from '../../stores/workspaces'
 import { useNameField } from '../../composables/useNameField'
 import { useSheetNotice } from '../../composables/useSheetNotice'
 import { t } from '../../i18n'
+import { isComposing } from '../../lib/keys'
 
 // Laid out like a workspace's page: the name and the colour as a form, the variables under them, and
 // the way to delete it at the foot. The globals have no name or colour of their own, only variables.
@@ -68,7 +69,7 @@ function cancelName() {
   nameInput.value?.blur()
 }
 
-function use() {
+function makeActive() {
   if (env.value) void withNotice(() => environments.setActive(env.value!.id))
 }
 
@@ -97,7 +98,7 @@ defineExpose({ cancelTop })
 </script>
 
 <template>
-  <div class="pane">
+  <div class="manager-pane">
     <ManagerHeader :title="env?.name ?? t('environments.globals')" @close="emit('close')">
       <template #actions>
         <span v-if="isActive" class="badge" :title="t('environments.useHint')">
@@ -106,7 +107,7 @@ defineExpose({ cancelTop })
         <span v-if="readonly" class="badge quiet" :title="t('environments.readonlyHint')">
           <Icon name="Lock" :size="14" />{{ t('environments.readonly') }}
         </span>
-        <button v-if="env && !isActive" type="button" class="use" :title="t('environments.useHint')" @click="use">
+        <button v-if="env && !isActive" type="button" class="use" :title="t('environments.useHint')" @click="makeActive">
           {{ t('environments.use') }}
         </button>
 
@@ -149,7 +150,7 @@ defineExpose({ cancelTop })
       </template>
     </ManagerHeader>
 
-    <div class="pane-body">
+    <div class="manager-body">
       <div v-if="env" class="pair">
         <label class="field">
           <span class="field-label">{{ t('environments.nameLabel') }}</span>
@@ -160,9 +161,11 @@ defineExpose({ cancelTop })
             :class="{ invalid }"
             maxlength="40"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             :placeholder="t('environments.namePlaceholder')"
             :disabled="!workspaces.canWrite"
-            @keydown.enter="commit"
+            @keydown.enter="!isComposing($event) && commit()"
             @keydown.esc.stop.prevent="cancelName"
             @blur="commit"
           />
@@ -185,8 +188,8 @@ defineExpose({ cancelTop })
       <VariablesTable ref="table" :env-id="environments.editedEnvId" :locked :text-mode />
     </div>
 
-    <div class="foot">
-      <span class="foot-note" :class="{ bad: notice }">
+    <div class="manager-foot">
+      <span class="manager-note" :class="{ bad: notice }">
         {{ notice || t(env ? 'environments.deleteNote' : 'environments.globalsNote') }}
       </span>
       <Button v-if="env && workspaces.canWrite" variant="danger" size="field" @click="emit('delete')">
@@ -198,10 +201,6 @@ defineExpose({ cancelTop })
 
 <style scoped>
 @reference "../../style.css";
-
-.pane {
-  @apply flex-1 min-w-0 flex flex-col min-h-0;
-}
 
 .dot {
   @apply flex-none rounded-full;
@@ -235,11 +234,6 @@ defineExpose({ cancelTop })
   background: var(--accent-soft);
 }
 
-.pane-body {
-  @apply flex-1 min-h-0 overflow-y-auto flex flex-col;
-  gap: 22px;
-  padding: 18px 24px 24px;
-}
 
 .pair {
   @apply flex items-start;
@@ -267,7 +261,7 @@ defineExpose({ cancelTop })
 
 .input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
 }
 
 .input.invalid,
@@ -283,19 +277,9 @@ defineExpose({ cancelTop })
   @apply text-text-secondary;
 }
 
-.foot {
-  @apply flex-none flex items-center gap-2;
-  min-height: 44px;
-  padding: 6px 8px 6px 24px;
-  border-top: 1px solid var(--border);
-}
 
-.foot-note {
-  @apply flex-1 min-w-0 text-12 text-text-tertiary;
-  line-height: 1.5;
-}
 
-.foot-note.bad {
+.manager-note.bad {
   color: var(--red-text);
 }
 </style>

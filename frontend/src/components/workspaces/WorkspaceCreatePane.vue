@@ -20,6 +20,7 @@ import { useSheetNotice } from '../../composables/useSheetNotice'
 import { usePlan } from '../../composables/usePlan'
 import { useAccount } from '../../composables/useAccount'
 import { describeFailure, t } from '../../i18n'
+import { isComposing } from '../../lib/keys'
 
 // A team workspace is created in the account at once so its invitations can go out with it, which
 // needs a sign-in and a plan that carries the feature.
@@ -141,9 +142,9 @@ function cancel() {
 </script>
 
 <template>
-  <div class="pane">
+  <div class="manager-pane">
     <ManagerHeader :title="t('workspaces.newTitle')" @close="emit('close')" />
-    <div class="pane-body">
+    <div class="manager-body compact">
       <div class="pair">
         <label class="field">
           <span class="field-label">{{ t('workspaces.nameLabel') }}</span>
@@ -152,8 +153,10 @@ function cancel() {
             class="input"
             maxlength="40"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             :placeholder="t('workspaces.namePlaceholder')"
-            @keydown.enter="create"
+            @keydown.enter="!isComposing($event) && create()"
           />
         </label>
 
@@ -225,7 +228,7 @@ function cancel() {
       </div>
     </div>
 
-    <div class="foot">
+    <div class="manager-foot compact">
       <span class="notice" :class="{ bad: !!notice }">{{ notice }}</span>
       <Button size="field" @click="cancel">{{ t('common.cancel') }}</Button>
       <Button size="field" variant="primary" :disabled="!mayCreate" @click="create">
@@ -237,15 +240,6 @@ function cancel() {
 
 <style scoped>
 @reference "../../style.css";
-
-.pane {
-  @apply flex-1 min-w-0 flex flex-col min-h-0;
-}
-
-.pane-body {
-  @apply flex-1 min-h-0 overflow-y-auto flex flex-col gap-4.5;
-  padding: 12px 24px 24px;
-}
 
 .pair {
   @apply flex gap-3.5 items-end;
@@ -272,7 +266,7 @@ function cancel() {
   font-family: inherit;
   background: var(--bg-panel);
   border: 1px solid var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
 }
 
 .kinds {
@@ -284,11 +278,8 @@ function cancel() {
   color: var(--red-text);
 }
 
-.foot {
-  @apply flex-none flex items-center gap-2.5;
-  min-height: 44px;
-  padding: 6px 24px;
-  border-top: 1px solid var(--border);
+.manager-foot {
+  @apply gap-2.5;
 }
 
 .notice {

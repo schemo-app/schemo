@@ -169,7 +169,7 @@ defineExpose({ cancelTop: editor.cancelTop })
       <span class="section-title">{{ title }}</span>
       <label v-if="searchable && !textMode" class="search">
         <Icon name="Search" :size="14" />
-        <input v-model="query" spellcheck="false" :placeholder="t('common.find')" :aria-label="t('environments.search')" />
+        <input v-model="query" spellcheck="false" autocorrect="off" autocapitalize="off" :placeholder="t('common.find')" :aria-label="t('environments.search')" />
       </label>
     </div>
 

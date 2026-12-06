@@ -34,7 +34,7 @@ function pickWrites(value: string) {
 </script>
 
 <template>
-  <div class="pane">
+  <div class="manager-pane">
     <!-- An empty jar still has the header: it holds the window's close button. The rail says where
          cookies come from. -->
     <ManagerHeader @close="emit('close')">
@@ -43,7 +43,7 @@ function pickWrites(value: string) {
     </ManagerHeader>
 
     <template v-if="!jarEmpty">
-      <div class="pane-body">
+      <div class="manager-body">
         <div class="field">
           <span class="field-label">{{ t('cookies.writesLabel') }}</span>
           <Segment
@@ -61,8 +61,8 @@ function pickWrites(value: string) {
         </div>
       </div>
 
-      <div class="foot">
-        <span class="foot-note">{{ t('cookies.deleteNote') }}</span>
+      <div class="manager-foot">
+        <span class="manager-note">{{ t('cookies.deleteNote') }}</span>
         <Button
           variant="danger"
           size="field"
@@ -79,20 +79,11 @@ function pickWrites(value: string) {
 <style scoped>
 @reference "../../style.css";
 
-.pane {
-  @apply flex-1 min-w-0 flex flex-col min-h-0;
-}
-
 /* The header's own title, written here so the domain can carry the hint about its leading dot. */
 .title {
   @apply min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-semibold text-14;
 }
 
-.pane-body {
-  @apply flex-1 min-h-0 overflow-y-auto flex flex-col;
-  gap: 22px;
-  padding: 18px 24px 24px;
-}
 
 .field {
   @apply flex flex-col gap-2 min-w-0;
@@ -107,15 +98,5 @@ function pickWrites(value: string) {
   width: 260px;
 }
 
-.foot {
-  @apply flex-none flex items-center gap-2;
-  min-height: 44px;
-  padding: 6px 8px 6px 24px;
-  border-top: 1px solid var(--border);
-}
 
-.foot-note {
-  @apply flex-1 min-w-0 text-12 text-text-tertiary;
-  line-height: 1.5;
-}
 </style>

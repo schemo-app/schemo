@@ -58,7 +58,7 @@ const stub = `import { defineComponent, h } from 'vue';
     }
   });`
 const componentPaths = {
-  AppTabStrip: 'layout', AppContent: 'layout', CollectionPage: 'collections', PublicationsPage: 'cloud',
+  AppTabStrip: 'layout', AppTabMenu: 'layout', AppContent: 'layout', CollectionPage: 'collections', PublicationsPage: 'cloud',
   AppHeader: 'layout', AppSidebarRail: 'layout', CollectionTree: 'collections',
 }
 const componentNames = Object.keys(componentPaths)
@@ -624,7 +624,7 @@ test('closing an inactive tab does not activate it on pointerdown', (context) =>
   const other = all(root).filter(child => child.props.class?.split(' ').includes('tab'))[1]
   other.props.onMouseenter()
   return nextTick().then(() => {
-    const button = all(other).find(child => child.type === 'button')
+    const button = all(other).find(child => child.props.class === 'tab-slot')
     assert.ok(button)
     let stopped = false
     const event = { button: 0, stopPropagation: () => { stopped = true } }

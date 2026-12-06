@@ -1,0 +1,43 @@
+@utility section-label {
+  @apply text-11 font-semibold uppercase tracking-[0.07em] text-text-tertiary;
+}
+
+@utility letter-square {
+  @apply flex-none inline-flex items-center justify-center text-white font-bold;
+  font-size: var(--text-11);
+}
+
+/* The fade comes only while the text is cut: a box with nothing to scroll has no active scroll
+   timeline, so the animation that carries the mask does not apply. */
+@utility fade-end {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+
+  @supports (animation-timeline: scroll()) {
+    text-overflow: clip;
+    animation: fade-cut linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+
+@keyframes fade-cut {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+  }
+}
+
+@utility cap-line {
+  text-box: trim-both cap alphabetic;
+  padding-block: 0.4em;
+  margin-block: -0.4em;
+}
+
+/* The small round mark beside a state: recording, an error, a slow answer, an unsaved change. */
+@utility status-dot {
+  @apply flex-none rounded-full;
+  width: 0.4375rem;
+  height: 0.4375rem;
+}

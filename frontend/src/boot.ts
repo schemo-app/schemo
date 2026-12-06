@@ -4,7 +4,7 @@ import { useTheme } from './composables/useTheme'
 import { useAppearance } from './composables/useAppearance'
 import { useZoom } from './composables/useZoom'
 import { startLocale } from './composables/useLocale'
-import { markPlatform } from './lib/windowLook'
+import { markPlatform } from './lib/platform'
 
 export async function mountWindow(root: Component): Promise<void> {
   markPlatform()

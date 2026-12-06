@@ -8,6 +8,7 @@ import Select from '../ui/Select.vue'
 import { textOf, t } from '../../i18n'
 import { parseTokens } from '../../lib/vars'
 import type { Auth, Field, Scheme } from '../../../bindings/schemo/internal/domain'
+import { isComposing } from '../../lib/keys'
 
 const { scheme, auth } = defineProps<{
   scheme: Scheme | null
@@ -77,10 +78,12 @@ function onInput(field: Field, event: Event) {
           :placeholder="placeholderOf(field)"
           :class="{ mono: field.mono }"
           spellcheck="false"
+          autocorrect="off"
+          autocapitalize="off"
           autocomplete="off"
           @input="onInput(field, $event)"
           @blur="emit('commit')"
-          @keydown.enter.prevent="emit('commit')"
+          @keydown.enter.prevent="!isComposing($event) && emit('commit')"
         />
         <button
           type="button"
@@ -100,6 +103,8 @@ function onInput(field: Field, event: Event) {
           :class="{ veiled: covered(valueOf(field)) }"
           :style="{ height: field.height && scale !== 'rows' ? `${field.height}px` : undefined }"
           spellcheck="false"
+          autocorrect="off"
+          autocapitalize="off"
           @input="onInput(field, $event)"
           @blur="emit('commit')"
           @keydown.enter.meta.prevent="emit('commit')"
@@ -133,10 +138,12 @@ function onInput(field: Field, event: Event) {
           :placeholder="placeholderOf(field)"
           :class="{ veiled: covered(valueOf(field)) }"
           spellcheck="false"
+          autocorrect="off"
+          autocapitalize="off"
           autocomplete="off"
           @input="onInput(field, $event)"
           @blur="emit('commit')"
-          @keydown.enter.prevent="emit('commit')"
+          @keydown.enter.prevent="!isComposing($event) && emit('commit')"
         />
         <VarHighlight v-if="covered(valueOf(field))" :value="valueOf(field)" />
       </div>
@@ -297,7 +304,7 @@ function onInput(field: Field, event: Event) {
 }
 
 .veiled input {
-  padding-right: 1.75rem;
+  padding-inline-end: 1.75rem;
 }
 
 .veiled input[type='password']::-ms-reveal,
@@ -307,7 +314,7 @@ function onInput(field: Field, event: Event) {
 
 .eye {
   @apply absolute flex items-center justify-center border-none bg-transparent cursor-pointer text-text-tertiary;
-  right: 0.25rem;
+  inset-inline-end: 0.25rem;
   inset-block: 0;
   margin-block: auto;
   width: 1.25rem;
@@ -399,7 +406,7 @@ function onInput(field: Field, event: Event) {
 .fields.rows select:focus,
 .fields.rows textarea:focus {
   background: var(--bg-inset);
-  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent-inset);
 }
 
 .fields.rows input:hover:not(:focus),
@@ -409,6 +416,6 @@ function onInput(field: Field, event: Event) {
 }
 
 .fields.rows .veiled input {
-  padding-right: 1.75rem;
+  padding-inline-end: 1.75rem;
 }
 </style>

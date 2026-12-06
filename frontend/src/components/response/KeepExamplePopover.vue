@@ -12,6 +12,7 @@ import type { RequestSource } from '../../lib/requestSource'
 import { exampleName, exampleOf, isKeepable } from '../../lib/examples'
 import { useToast } from '../../composables/useToast'
 import { formatBytes, t } from '../../i18n'
+import { isComposing } from '../../lib/keys'
 
 const { record, pane } = defineProps<{ record: RecordView; pane: RequestSource | null }>()
 
@@ -62,7 +63,9 @@ function keep() {
           v-model="name"
           :placeholder="t('request.examples.saveNamePlaceholder')"
           spellcheck="false"
-          @keydown.enter.prevent="keep"
+          autocorrect="off"
+          autocapitalize="off"
+          @keydown.enter.prevent="!isComposing($event) && keep()"
         />
       </label>
       <span class="keep-hint">{{ t('request.examples.savePopHint') }}</span>

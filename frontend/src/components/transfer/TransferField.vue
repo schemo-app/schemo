@@ -57,7 +57,7 @@ const model = defineModel<string>()
 .pick-arrow {
   @apply absolute pointer-events-none;
   top: 50%;
-  right: 0.625rem;
+  inset-inline-end: 0.625rem;
   transform: translateY(-50%);
   color: var(--text-tertiary);
 }

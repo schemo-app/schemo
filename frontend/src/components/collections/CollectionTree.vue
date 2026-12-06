@@ -5,22 +5,14 @@ import IconButton from '../ui/IconButton.vue'
 import { ContextMenuRoot as ContextMenu, ContextMenuTrigger } from 'reka-ui'
 import DeleteNodeDialog from './DeleteNodeDialog.vue'
 import TreeRowMenu from './TreeRowMenu.vue'
+import TreeSkeleton from './TreeSkeleton.vue'
 import { methodInkClass, shortMethod } from '../../lib/format'
-import { useTreeDrag, type DropTarget } from '../../composables/useTreeDrag'
-import {
-  acceptsDrop,
-  dropPlace,
-  flattenTree,
-  levelOf,
-  returnPlace,
-  standsAt,
-  type TreeRow as Row,
-} from '../../lib/treeRows'
+import { useTreeMoves } from '../../composables/useTreeMoves'
+import { flattenTree, levelOf, type TreeRow as Row } from '../../lib/treeRows'
 import { useCollectionsStore } from '../../stores/collections'
 import { usePublicationsStore } from '../../stores/publications'
 import { useWorkspacesStore } from '../../stores/workspaces'
 import { useSyncStore } from '../../stores/sync'
-import { useToast } from '../../composables/useToast'
 import { SyncState } from '../../../bindings/schemo/internal/domain'
 import { filterTree } from '../../lib/collectionTree'
 import { rem } from '../../lib/units'
@@ -32,7 +24,6 @@ const collections = useCollectionsStore()
 const publications = usePublicationsStore()
 const workspaces = useWorkspacesStore()
 const sync = useSyncStore()
-const toast = useToast()
 
 // A linked workspace that has never come down has nothing local yet: its tree is still on the way.
 const firstSync = computed(() => {
@@ -41,13 +32,12 @@ const firstSync = computed(() => {
     workspace?.state !== SyncState.SyncPaused && collections.tree.length === 0
 })
 
-// The design's placeholder rows: [indent, method bar or 0, name width in %].
-const SKELETON_ROWS = [
-  [0, 0, 55], [0.875, 0, 40], [1.75, 1, 52], [1.75, 1, 38], [1.75, 1, 46], [0, 0, 48], [0.875, 1, 42], [0.875, 1, 56],
-] as const
-
 const shown = computed(() => filterTree(collections.tree, collections.filter))
 const visible = computed(() => flattenTree(shown.value, (id) => !!collections.expanded[id]))
+// One row takes Tab into the tree, the arrows walk the rest (the tree pattern's roving tabindex).
+const focusId = computed(() =>
+  visible.value.some((row) => row.id === collections.selectedId) ? collections.selectedId : visible.value[0]?.id ?? null
+)
 
 const walkable = computed(() => flattenTree(shown.value, () => true))
 const allRows = computed(() => flattenTree(collections.tree, () => true))
@@ -67,49 +57,11 @@ function elementOf(id: string): HTMLElement | null {
   return treeEl.value?.querySelector<HTMLElement>(`[data-id="${id}"]`) ?? null
 }
 
-// A move changes the tree of everyone in the workspace, so it is offered back straight away.
-async function dropOn(dragged: Row, target: DropTarget) {
-  const place = dropPlace(collections.tree, visible.value, dragged, target)
-  if (!place || standsAt(dragged, place)) return
-  if (!(await collections.move(dragged.id, place.collectionId, place.position))) return
-  const back = returnPlace(dragged, place)
-  toast.show(t('collections.moved', { name: dragged.name || t('collections.unnamedRequest') }), 'info', {
-    label: t('collections.undoMove'),
-    run: () => void collections.move(dragged.id, back.collectionId, back.position),
-  })
-}
-
-// The menu's "Move to" lands where a drag onto the collection would.
-function moveTo(row: Row, targetId: string) {
-  void dropOn(row, { id: targetId, zone: 'inside' })
-}
-
-const moveTargets = computed(() => allRows.value.filter((row) => row.kind === 'collection'))
-
-const { drag, press, swallowClick } = useTreeDrag({
-  rows: () => visible.value,
+const { drag, press, moveTo, moveTargets, onClickCapture, dropClass } = useTreeMoves({
+  visible: () => visible.value,
+  all: () => allRows.value,
   elementOf,
-  accepts: (dragged, collectionId) => acceptsDrop(collections.tree, dragged, collectionId),
-  open: (id) => {
-    collections.expanded[id] = true
-  },
-  move: (dragged, target) => void dropOn(dragged, target),
 })
-
-function onClickCapture(e: MouseEvent) {
-  if (!swallowClick()) return
-  e.stopPropagation()
-  e.preventDefault()
-}
-
-function dropClass(row: Row): Record<string, boolean> {
-  const target = drag.value?.target
-  return {
-    'drop-into': target?.id === row.id && target.zone === 'inside',
-    'drop-before': target?.id === row.id && target.zone === 'before',
-    'drop-after': target?.id === row.id && target.zone === 'after',
-  }
-}
 
 useTreeNavigation(collections, {
   rows: () => visible.value,
@@ -192,14 +144,16 @@ defineExpose({ cancelTop })
       </IconButton>
     </div>
 
-    <div ref="treeEl" class="tree-scroll" :style="methodStyle" @click.capture="onClickCapture">
-      <div v-if="firstSync" class="tree-skeleton" :title="t('status.syncing')">
-        <div v-for="([indent, method, width], index) in SKELETON_ROWS" :key="index" class="tree-skeleton-row" :style="{ paddingLeft: `${0.5 + indent}rem` }">
-          <span v-if="method" class="sk tree-skeleton-method"></span>
-          <span class="sk tree-skeleton-name" :style="{ width: `${width}%` }"></span>
-        </div>
-      </div>
-      <div v-for="row in visible" :key="row.id" class="tree-node">
+    <div
+      ref="treeEl"
+      class="tree-scroll"
+      role="tree"
+      :aria-label="t('collections.title')"
+      :style="methodStyle"
+      @click.capture="onClickCapture"
+    >
+      <TreeSkeleton v-if="firstSync" />
+      <div v-for="row in visible" :key="row.id" class="tree-node" role="none">
         <ContextMenu @update:open="(open: boolean) => onMenuOpen(row, open)">
           <ContextMenuTrigger as-child>
             <div
@@ -212,9 +166,12 @@ defineExpose({ cancelTop })
                 'row-menu-open': menuRow === row.id,
                 ...dropClass(row),
               }"
-              :style="{ paddingLeft: indentDepth(row.depth) }"
-              role="button"
-              tabindex="0"
+              :style="{ paddingInlineStart: indentDepth(row.depth) }"
+              role="treeitem"
+              :aria-level="row.depth + 1"
+              :aria-expanded="row.expandable ? row.expanded : undefined"
+              :aria-selected="row.id === collections.selectedId"
+              :tabindex="row.id === focusId ? 0 : -1"
               @pointerdown="workspaces.canWrite && press($event, row)"
               @click="pick(row, $event)"
               @keydown.enter="pick(row)"
@@ -251,6 +208,8 @@ defineExpose({ cancelTop })
                 class="row-rename"
                 :class="{ invalid: renameInvalid }"
                 spellcheck="false"
+                autocorrect="off"
+                autocapitalize="off"
                 @pointerdown.stop
                 @click.stop
                 @dblclick.stop
@@ -288,7 +247,9 @@ defineExpose({ cancelTop })
         <div
           v-if="creatingAt && creatingAt.after === row.id"
           class="panel-row row-creating"
-          :style="{ paddingLeft: indentDepth(creatingAt.depth) }"
+          role="treeitem"
+          :aria-level="creatingAt.depth + 1"
+          :style="{ paddingInlineStart: indentDepth(creatingAt.depth) }"
         >
           <span class="panel-method"></span>
           <input
@@ -297,6 +258,8 @@ defineExpose({ cancelTop })
             class="row-rename"
             :class="{ invalid: creatingInvalid }"
             spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
             @keydown="onCreatingKeydown"
             @blur="commitCreating"
           />
@@ -377,7 +340,7 @@ defineExpose({ cancelTop })
   @apply flex-none inline-flex items-center justify-center text-text-tertiary transition-transform duration-150;
   width: 0.875rem;
   height: 1.125rem;
-  margin-left: -0.25rem;
+  margin-inline-start: -0.25rem;
 }
 
 .caret.open {
@@ -388,16 +351,16 @@ defineExpose({ cancelTop })
   @apply flex-none;
   width: 0.875rem;
   height: 1.125rem;
-  margin-left: -0.25rem;
+  margin-inline-start: -0.25rem;
 }
 
 .row-rename {
   @apply flex-1 min-w-0 h-6 box-border text-13 outline-none;
-  margin-left: -0.3125rem;
+  margin-inline-start: -0.3125rem;
   padding: 0 0.3125rem;
   border-radius: 0.25rem;
   border: 1px solid var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
   background: var(--bg-panel);
   color: var(--text);
 }
@@ -411,27 +374,6 @@ defineExpose({ cancelTop })
   @apply cursor-default;
 }
 
-.tree-skeleton {
-  @apply flex flex-col gap-px;
-}
-
-.tree-skeleton-row {
-  @apply flex flex-none items-center;
-  height: 1.75rem;
-  gap: 0.5rem;
-}
-
-.tree-skeleton-method {
-  width: 1.875rem;
-  height: 0.5625rem;
-  border-radius: 0.25rem;
-}
-
-.tree-skeleton-name {
-  height: 0.625rem;
-  border-radius: 0.3125rem;
-}
-
 .no-results {
   @apply pt-4 px-4 text-center text-text-tertiary text-12;
 }
@@ -443,7 +385,7 @@ defineExpose({ cancelTop })
 .drop-before::after,
 .drop-after::after {
   content: '';
-  @apply absolute left-0 right-0 h-0.5 rounded-full;
+  @apply absolute start-0 end-0 h-0.5 rounded-full;
   background: var(--accent);
 }
 

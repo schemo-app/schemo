@@ -39,10 +39,10 @@ const rows = computed(() =>
   <Modal
     :open="true"
     :title="target ? t('environments.mergeSheetTitle', names) : t('environments.deleteSheetTitle', names)"
+    :description="target ? t('environments.mergeSheetSub', names) : t('environments.deleteSheetSub')"
     variant="ask"
     @close="emit('close')"
   >
-    <p class="hint">{{ target ? t('environments.mergeSheetSub', names) : t('environments.deleteSheetSub') }}</p>
     <div class="rows">
       <SheetRow v-for="row in rows" :key="row.label" v-bind="row" />
     </div>
@@ -57,12 +57,6 @@ const rows = computed(() =>
 
 <style scoped>
 @reference "../../style.css";
-
-.hint {
-  @apply text-13 text-text-secondary;
-  line-height: 1.5;
-  text-wrap: pretty;
-}
 
 .rows {
   @apply flex flex-col gap-0.5;

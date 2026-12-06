@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { useTemplateRef } from 'vue'
 import { useFocus } from '@vueuse/core'
 import Icon from '../ui/Icon.vue'
 import FileDrop from '../ui/FileDrop.vue'
@@ -7,180 +7,21 @@ import Segment from '../ui/Segment.vue'
 import DialogButton from '../ui/DialogButton.vue'
 import Modal from '../ui/Modal.vue'
 import Spinner from '../ui/Spinner.vue'
-import SpecItem from './SpecItem.vue'
-import { useTransferStore } from '../../stores/transfer'
-import { useCollectionsStore } from '../../stores/collections'
-import { editorsOf } from '../../stores/content'
-import { findCollection, requestIds } from '../../lib/collectionTree'
+import SpecChanges from './SpecChanges.vue'
+import { useSpecReview } from '../../composables/useSpecReview'
 import { fileName } from '../../lib/format'
 import { t } from '../../i18n'
-import { Specs, type SpecReview } from '../../../bindings/schemo/internal/convert'
-import type { Item } from '../../../bindings/schemo/internal/convert/merge'
 import { SpecKind } from '../../../bindings/schemo/internal/domain'
+import { isComposing } from '../../lib/keys'
 
-const transfer = useTransferStore()
-const collections = useCollectionsStore()
-
-const open = computed(() => transfer.specCollection !== '')
-const review = ref<SpecReview | null>(null)
-const choosing = ref(false)
-const via = ref<'file' | 'url'>('file')
-const url = ref('')
-const checked = ref(new Set<string>())
-const takeFile = ref(new Set<string>())
-const expanded = ref(new Set<string>())
-const applying = ref(false)
-
-// An answer to an earlier question must not land in a dialog that has moved on.
-let latest = 0
+const {
+  transfer, open, review, choosing, via, url, checked, takeFile, expanded, applying,
+  rows, conflicted, unsaved, primary, ready,
+  chooseSource, pickFile, dropFile, readUrl, commit,
+} = useSpecReview()
 
 const field = useTemplateRef<HTMLElement>('field')
 useFocus(field, { initialValue: true })
-
-watch(() => transfer.specCollection, (id) => void start(id), { immediate: true })
-
-async function start(id: string) {
-  const turn = ++latest
-  review.value = null
-  choosing.value = false
-  via.value = 'file'
-  url.value = ''
-  if (!id) return
-  const source = await transfer.specSource(id)
-  if (turn !== latest) return
-  if (!source) {
-    choosing.value = true
-    return
-  }
-  if (source.kind === SpecKind.SpecURL) {
-    via.value = 'url'
-    url.value = source.location
-  }
-  await show(() => Specs.ReviewLinked(id))
-}
-
-// A review that did not come (a failed read, a closed file dialog) leaves the choice of source.
-async function show(read: () => Promise<SpecReview | null>) {
-  const turn = ++latest
-  choosing.value = false
-  review.value = null
-  const answer = await transfer.specReview(read)
-  if (turn !== latest) return
-  if (!answer) {
-    choosing.value = true
-    return
-  }
-  checked.value = new Set(rowsOf(answer).filter((item) => item.selected).map((item) => item.id))
-  takeFile.value = new Set()
-  expanded.value = new Set()
-  review.value = answer
-}
-
-const disputed = (item: Item) => item.changes?.some((change) => change.conflict) ?? false
-
-// One list: what has something to choose first, then other changes, then new and gone requests.
-function rowsOf(answer: SpecReview): Item[] {
-  const { added, changed, removed, settings, environments } = answer.review
-  const updated = [...(settings ? [settings] : []), ...(environments ?? []), ...(changed ?? [])]
-  return [
-    ...updated.filter(disputed),
-    ...updated.filter((item) => !disputed(item)),
-    ...(added ?? []),
-    ...(removed ?? []),
-  ]
-}
-
-const rows = computed(() => (review.value ? rowsOf(review.value) : []))
-const conflicted = computed(() => rows.value.filter(disputed).map((item) => item.id))
-const allSides = computed(() => {
-  const taken = conflicted.value.filter((id) => takeFile.value.has(id)).length
-  if (taken === 0) return 'mine'
-  return taken === conflicted.value.length ? 'file' : ''
-})
-
-function resolveAll(side: string) {
-  takeFile.value = side === 'file' ? new Set(conflicted.value) : new Set()
-}
-
-const inside = computed(() => {
-  const level = findCollection(collections.tree, transfer.specCollection)
-  return requestIds(level ? [level] : [])
-})
-const unsaved = computed(() =>
-  editorsOf(inside.value)
-    .filter((editor) => editor.unsaved.value)
-    .map((editor) => editor.node.value?.node.name ?? '')
-)
-
-function toggle(set: Set<string>, id: string, on = !set.has(id)) {
-  const next = new Set(set)
-  if (on) next.add(id)
-  else next.delete(id)
-  return next
-}
-
-function chooseSource() {
-  latest++
-  review.value = null
-  choosing.value = true
-}
-
-function pickFile() {
-  const id = transfer.specCollection
-  if (transfer.busy) return
-  void show(() => Specs.PickFile(id, t('spec.title')))
-}
-
-function dropFile([path]: string[]) {
-  const id = transfer.specCollection
-  if (transfer.busy || !path) return
-  void show(() => Specs.ReviewFile(id, path))
-}
-
-function readUrl() {
-  const id = transfer.specCollection
-  const address = url.value.trim()
-  if (transfer.busy || !address) return
-  void show(() => Specs.ReviewURL(id, address))
-}
-
-const primary = computed(() => {
-  if (choosing.value) return via.value === 'url' ? t('spec.load') : ''
-  if (!review.value) return ''
-  return rows.value.length ? t('spec.update') : t('spec.done')
-})
-const ready = computed(() => {
-  if (transfer.busy || applying.value) return false
-  if (choosing.value) return url.value.trim() !== ''
-  if (!review.value) return false
-  // With nothing to change, finishing only remembers the file.
-  return !rows.value.length || (checked.value.size > 0 && !unsaved.value.length)
-})
-
-async function commit() {
-  if (!ready.value) return
-  if (choosing.value) {
-    readUrl()
-    return
-  }
-  const found = review.value
-  if (!found) return
-  applying.value = true
-  try {
-    const theirs = rows.value
-      .filter((item) => takeFile.value.has(item.id))
-      .flatMap((item) => (item.changes ?? []).filter((change) => change.conflict).map((change) => change.id))
-    const choices = { selected: [...checked.value], theirs }
-    if (await transfer.specApply(found.token, choices, editorsOf(inside.value))) {
-      transfer.closeTransfer()
-    } else {
-      // The token is spent, so the next attempt reads the source again.
-      chooseSource()
-    }
-  } finally {
-    applying.value = false
-  }
-}
 </script>
 
 <template>
@@ -213,8 +54,10 @@ async function commit() {
         v-model="url"
         class="url"
         spellcheck="false"
+        autocorrect="off"
+        autocapitalize="off"
         placeholder="https://api.example.com/openapi.yaml"
-        @keydown.enter="readUrl"
+        @keydown.enter="!isComposing($event) && readUrl()"
       />
     </template>
 
@@ -237,38 +80,14 @@ async function commit() {
         <button type="button" class="replace" @click="chooseSource">{{ t('transfer.replace') }}</button>
       </div>
 
-      <div v-if="rows.length" class="list">
-        <div class="list-head">
-          <span class="list-title">{{ t('spec.changes') }}</span>
-          <span>{{ rows.length }}</span>
-          <span v-if="conflicted.length" class="resolve-all">
-            {{ t('spec.allConflicts') }}
-            <Segment
-              size="xs"
-              :grow="false"
-              :options="[
-                { value: 'mine', label: t('spec.mine') },
-                { value: 'file', label: t('spec.incoming') },
-              ]"
-              :value="allSides"
-              @pick="resolveAll"
-            />
-          </span>
-        </div>
-        <div class="-mx-2.5">
-          <SpecItem
-            v-for="item in rows"
-            :key="item.id"
-            :item
-            :checked="checked.has(item.id)"
-            :open="expanded.has(item.id)"
-            :take-file="takeFile.has(item.id)"
-            @toggle="checked = toggle(checked, item.id)"
-            @expand="expanded = toggle(expanded, item.id)"
-            @resolve="takeFile = toggle(takeFile, item.id, $event)"
-          />
-        </div>
-      </div>
+      <SpecChanges
+        v-if="rows.length"
+        v-model:checked="checked"
+        v-model:take-file="takeFile"
+        v-model:expanded="expanded"
+        :rows
+        :conflicted
+      />
     </template>
 
     <template #foot>
@@ -342,7 +161,7 @@ async function commit() {
 }
 
 .url:focus {
-  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent-inset);
 }
 
 .file {
@@ -399,26 +218,5 @@ async function commit() {
 
 .note-warn {
   @apply flex-none text-orange;
-}
-
-.list {
-  @apply flex flex-col flex-none;
-  gap: 0.25rem;
-}
-
-.list-head {
-  @apply flex items-baseline;
-  gap: 0.375rem;
-  color: var(--text-tertiary);
-  font-size: var(--text-12);
-}
-
-.list-title {
-  @apply font-semibold;
-}
-
-.resolve-all {
-  @apply flex items-center ml-auto;
-  gap: 0.5rem;
 }
 </style>

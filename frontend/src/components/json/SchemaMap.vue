@@ -192,7 +192,7 @@ watchEffect(() => (matches.value = filteredTypes.value.length))
           class="type-card"
           :class="{ highlight: highlightType === info.type }"
         >
-          <button class="type-head" @click="toggleType(info.type)">
+          <button type="button" class="type-head" @click="toggleType(info.type)">
             <span class="caret" :class="{ open: expandedTypes.has(info.type) }">
               <Icon name="ChevronRight" :size="10" />
             </span>
@@ -210,10 +210,10 @@ watchEffect(() => (matches.value = filteredTypes.value.length))
                 <span class="rel-name">{{ r.name }}</span>
                 <span class="rel-card">{{ r.many ? '1:N' : '1:1' }}</span>
                 <span class="rel-arrow"><Icon name="ArrowRight" :size="12" /></span>
-                <button v-if="r.inDoc" class="rel-target in-doc" @click="goToType(r.targetType)">
+                <button v-if="r.inDoc" type="button" class="rel-target in-doc" @click="goToType(r.targetType)">
                   {{ capitalizeType(r.targetType) }}
                 </button>
-                <button v-else-if="r.relatedUrl" class="rel-target missing" @click="emit('fetch', r.relatedUrl)">
+                <button v-else-if="r.relatedUrl" type="button" class="rel-target missing" @click="emit('fetch', r.relatedUrl)">
                   <span>{{ capitalizeType(r.targetType) }}</span>
                   <Icon name="ArrowUpRight" :size="12" />
                 </button>
@@ -227,6 +227,7 @@ watchEffect(() => (matches.value = filteredTypes.value.length))
                 <button
                   v-for="inc in info.incoming"
                   :key="inc.fromType + inc.rel"
+                  type="button"
                   class="incoming-chip"
                   @click="goToType(inc.fromType)"
                 >
@@ -243,6 +244,7 @@ watchEffect(() => (matches.value = filteredTypes.value.length))
                 v-for="res in instancesOf(info.type)"
                 :key="resourceKey(res.type, res.id)"
                 :id="'inst-' + resourceKey(res.type, res.id)"
+                type="button"
                 class="instance"
                 :class="{ highlighted: highlightInstance === resourceKey(res.type, res.id) }"
                 @click="emit('select', resourceKey(res.type, res.id))"
@@ -285,11 +287,11 @@ watchEffect(() => (matches.value = filteredTypes.value.length))
 
 .type-card.highlight {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--ring-accent);
 }
 
 .type-head {
-  @apply flex items-center gap-1.5 w-full border-none bg-transparent py-1 px-0 cursor-pointer text-left;
+  @apply flex items-center gap-1.5 w-full border-none bg-transparent py-1 px-0 cursor-pointer text-start;
   font: inherit;
   --wails-draggable: no-drag;
 }
@@ -315,7 +317,7 @@ watchEffect(() => (matches.value = filteredTypes.value.length))
 }
 
 .type-body {
-  @apply pl-4.5;
+  @apply ps-4.5;
 }
 
 .type-attrs {
@@ -416,7 +418,7 @@ watchEffect(() => (matches.value = filteredTypes.value.length))
 }
 
 .instance {
-  @apply border-none bg-transparent text-left text-12 text-text-secondary py-1 px-2 rounded-md cursor-pointer;
+  @apply border-none bg-transparent text-start text-12 text-text-secondary py-1 px-2 rounded-md cursor-pointer;
   font: inherit;
   --wails-draggable: no-drag;
 }

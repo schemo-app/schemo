@@ -60,6 +60,8 @@ const emit = defineEmits<{
         :placeholder="namePlaceholder"
         :readonly="nameReadonly"
         spellcheck="false"
+        autocorrect="off"
+        autocapitalize="off"
         @input="emit('rename', ($event.target as HTMLInputElement).value)"
       />
     </span>

@@ -19,15 +19,9 @@ import { usePublicationsStore } from '../../stores/publications'
 import { useTabsStore } from '../../stores/tabs'
 import { useTransferStore } from '../../stores/transfer'
 import { useWorkspacesStore } from '../../stores/workspaces'
-import { findCollection } from '../../lib/collectionTree'
 import { t } from '../../i18n'
-import type { CollectionRun, LevelRow, Scripts } from '../../../bindings/schemo/internal/domain'
-import { Scripts as ScriptsService } from '../../../bindings/schemo/internal/script'
-import { Collections } from '../../../bindings/schemo/internal/workspace'
-import { Runs } from '../../../bindings/schemo/internal/request'
-import { callOrToast } from '../../lib/calls'
-import { useLevelRun } from '../../composables/useLevelRun'
-import { useWorkspaceSnapshot } from '../../composables/useWorkspaceSnapshot'
+import type { LevelRow } from '../../../bindings/schemo/internal/domain'
+import { useCollectionLevel } from '../../composables/useCollectionLevel'
 
 // A collection's page: what it holds, what it authorizes with, what it keeps between requests, what
 // it runs around them, and how its last run went — one section at a time, under its own name.
@@ -64,11 +58,13 @@ watch(
   { flush: 'post' }
 )
 
-// The level the page is about: a collections tab names its collection, and a request tab names the
-// collection that holds its node — the same answer the tree highlights by.
-const level = computed(() => findCollection(collections.tree, collections.collectionId))
-const levelId = computed(() => level.value?.id ?? '')
-const title = computed(() => level.value?.name ?? '')
+// The level the page is about, and what it holds and ran.
+const {
+  level, levelId, title,
+  requests, loading, scripts, saveScripts,
+  run, tableRows, resultOf, runs, runsLoading, runCount,
+} = useCollectionLevel(() => section.value === 'runs')
+
 const inheritedPublication = computed(() => {
   const mark = publications.markOf(levelId.value)
   return mark?.inheritedFrom && mark.page?.status === 'active' && !mark.page.pendingUnpublish
@@ -82,52 +78,6 @@ function openPublicationSettings() {
   publications.selectedCollection = owner
   void tabs.openPublications()
 }
-
-const contentsSnapshot = useWorkspaceSnapshot<LevelRow[]>([])
-const { state: requests, loading } = contentsSnapshot
-const scriptsSnapshot = useWorkspaceSnapshot<Scripts | null>(null)
-const scripts = scriptsSnapshot.state
-
-watch(
-  levelId,
-  (id, _, onCleanup) => {
-    const reset = () => {
-      contentsSnapshot.reset()
-      scriptsSnapshot.reset()
-    }
-    onCleanup(reset)
-    if (!id) return
-    void publications.mark(id)
-  },
-  { immediate: true }
-)
-
-// Sync can fill an already open collection after its first page was empty.
-watch(level, (collection) => {
-  if (!collection) return
-  const id = collection.id
-  void callOrToast(contentsSnapshot.take(Collections.Contents(id).then(rows => rows ?? [])), 'collections.contentsFailed')
-  void callOrToast(scriptsSnapshot.take(ScriptsService.Scripts(id)), 'collections.readFailed')
-}, { immediate: true })
-
-const { run, tableRows, resultOf } = useLevelRun(levelId, requests)
-const runList = useWorkspaceSnapshot<CollectionRun[]>([])
-const { state: runs } = runList
-const showRuns = computed(() => section.value === 'runs')
-
-watch([levelId, showRuns, () => run.value?.id, () => run.value?.finishedAt], ([id, visible], previous, onCleanup) => {
-  if (previous && id !== previous[0]) runList.reset()
-  if (!id || !visible) return
-  onCleanup(() => runList.reset(runs.value))
-  const list = Runs.List(id, '').then(items => items ?? []).catch((error: unknown) => {
-    // Vite can reload before the Go process has the new binding.
-    if (error instanceof Error && /^Binding call failed: unknown bound method id \d+$/.test(error.message.trim())) return []
-    throw error
-  })
-  void callOrToast(runList.take(list), 'collections.readFailed')
-}, { immediate: true })
-
-const runCount = computed(() => runs.value.length + (run.value && !runs.value.some(item => item.id === run.value?.id) ? 1 : 0))
 
 const sections = computed<{ key: CollectionSection; label: string; count: string }[]>(() => {
   const pre = scripts.value?.pre?.trim() ? 1 : 0
@@ -279,7 +229,7 @@ function addRequest() {
         v-else-if="section === 'scripts'"
         :level-id="levelId"
         :scripts
-        @saved="scriptsSnapshot.replace($event)"
+        @saved="saveScripts($event)"
       />
       <CollectionRuns
         v-else
@@ -287,7 +237,7 @@ function addRequest() {
         :run
         :runs
         :level-id="levelId"
-        :loading="runList.loading.value"
+        :loading="runsLoading"
         :can-rerun="requests.length > 0 && !collections.running"
         @rerun="runAll"
       />
@@ -317,7 +267,7 @@ function addRequest() {
 
 .col-count {
   @apply flex-none whitespace-nowrap text-text-tertiary;
-  margin-left: 0.3125rem;
+  margin-inline-start: 0.3125rem;
   font-size: var(--text-13);
 }
 
@@ -385,7 +335,7 @@ function addRequest() {
 
 .col-doc-toolbar {
   @apply flex flex-none items-center;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .col-strip :deep(.reading-tab) {

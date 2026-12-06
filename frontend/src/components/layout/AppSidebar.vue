@@ -34,7 +34,7 @@ const { setLayout } = useSettings()
 const stored = useSetting('sideWidth')
 const width = ref(stored.value)
 
-const { startDrag, dragging } = useResizeDrag(width, {
+const { startDrag, dragging, onKey: onGripKey, handle: gripHandle } = useResizeDrag(width, {
   axis: 'x',
   side: 'left',
   min: SIDEBAR.min,
@@ -95,7 +95,9 @@ function openSettings() {
   <aside class="sidebar" :style="{ width: rem(width) }">
     <div
       class="sidebar-grip"
+      v-bind="gripHandle"
       :title="t('sidebar.resize')"
+      @keydown="onGripKey"
       @mousedown.prevent="startDrag"
       @dblclick="resetWidth"
     ></div>
@@ -104,6 +106,7 @@ function openSettings() {
       <AppMenu v-if="customTitlebar" />
       <button
         v-if="!sidebarHidden"
+        type="button"
         class="side-btn"
         :class="{ 'side-btn-mac': !customTitlebar }"
         :title="sidebarHint ? `${t('sidebar.hide')} · ${sidebarHint}` : t('sidebar.hide')"
@@ -121,8 +124,10 @@ function openSettings() {
       <button
         v-for="item in nav"
         :key="item.key"
+        type="button"
         class="nav-row"
         :class="{ active: item.active }"
+        :aria-current="item.active ? 'page' : undefined"
         @click="item.on()"
       >
         <Icon
@@ -145,7 +150,7 @@ function openSettings() {
     <div class="sidebar-foot">
       <AccountButton />
 
-      <button class="foot-btn" :title="t('settings.title')" @click="openSettings()">
+      <button type="button" class="foot-btn" :title="t('settings.title')" @click="openSettings()">
         <Icon name="SlidersHorizontal" :size="16" />
       </button>
     </div>
@@ -158,13 +163,13 @@ function openSettings() {
 .sidebar {
   @apply relative flex flex-col flex-none min-h-0;
   background: var(--chrome);
-  border-right: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
   --wails-draggable: drag;
 }
 
 .sidebar-grip {
   @apply absolute top-0 bottom-0 w-1 z-10 cursor-col-resize;
-  right: -1px;
+  inset-inline-end: -1px;
   --wails-draggable: no-drag;
 }
 
@@ -238,7 +243,7 @@ function openSettings() {
   color: var(--sideink);
   font-size: var(--text-13);
   cursor: default;
-  text-align: left;
+  text-align: start;
   --wails-draggable: no-drag;
 }
 

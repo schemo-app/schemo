@@ -1,47 +1,7 @@
-<script lang="ts">
-import { ref, watch, type Ref } from 'vue'
-import { createSharedComposable, useEventListener } from '@vueuse/core'
-
-// One listener for the whole window: every guard asks the same question.
-const pointer = { x: -1, y: -1 }
-
-function track(e: PointerEvent) {
-  pointer.x = e.clientX
-  pointer.y = e.clientY
-}
-
-// One listener for however many hints are mounted, and only while any of them is.
-const trackPointer = createSharedComposable(() =>
-  useEventListener(window, 'pointermove', track, { capture: true, passive: true })
-)
-
-function pointerInside(node: HTMLElement): boolean {
-  const r = node.getBoundingClientRect()
-  return pointer.x >= r.left && pointer.x <= r.right && pointer.y >= r.top && pointer.y <= r.bottom
-}
-
-// Whether the pointer arrived at `el` by moving rather than `el` appearing under it (a popover
-// opening where the user clicked). Starts unarmed then, and arms on pointerleave.
-function useHoverArrival(el: Readonly<Ref<HTMLElement | null>>) {
-  const isArmed = ref(false)
-
-  trackPointer()
-
-  // Post-flush: a box means nothing before layout.
-  watch(
-    el,
-    (node) => {
-      isArmed.value = node !== null && !pointerInside(node)
-    },
-    { flush: 'post' }
-  )
-
-  return isArmed
-}
-</script>
 
 <script setup lang="ts">
 import { useTemplateRef } from 'vue'
+import { useHoverArrival } from '../../composables/useHoverArrival'
 import Tooltip from './Tooltip.vue'
 
 // Each of these boxes is an even number of pixels tall, so an icon in one must be even too: an odd
@@ -62,8 +22,10 @@ const hintArmed = useHoverArrival(hintEl)
 <template>
   <Tooltip v-if="hint && !disabled" side="top" :disabled="!hintArmed">
     <template #trigger>
+      <!-- The tip is a description that comes and goes, so the hint also names the button. -->
       <button
         ref="hintEl"
+        :aria-label="hint"
         v-bind="$attrs"
         type="button"
         :class="['icon-btn', `icon-btn--${variant}`, `icon-btn--${size}`]"

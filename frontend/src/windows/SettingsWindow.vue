@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
-import { Window } from '@wailsio/runtime'
-import CaptionClose from '../components/ui/CaptionClose.vue'
+import WindowBar from '../components/layout/WindowBar.vue'
 import { useSettings } from '../composables/useSettings'
 import { useWailsEvent } from '../composables/useWailsEvent'
 import { useAccount } from '../composables/useAccount'
 import SignOutSheet from '../components/cloud/SignOutSheet.vue'
-import { usePlatform } from '../composables/usePlatform'
 import { useSheetNotice } from '../composables/useSheetNotice'
 import { t } from '../i18n'
 import SettingsRail from '../components/settings/SettingsRail.vue'
@@ -25,7 +23,6 @@ const UpdatesPane = defineAsyncComponent(() => import('../components/settings/Up
 import { asCategory, type CategoryId } from '../lib/settingsCategories'
 import { settingsHits } from '../lib/settingsIndex'
 
-const { customTitlebar } = usePlatform()
 const { loadSettings } = useSettings()
 const { notice, clearNotice } = useSheetNotice()
 // The sign-in is the account pane's own in this window, which draws the code there, so the only
@@ -58,7 +55,6 @@ function openFirst() {
 
 onMounted(() => {
   void loadSettings()
-  void Window.SetTitle(t('settings.title'))
 })
 
 // Another window can ask for a category.
@@ -69,15 +65,7 @@ useWailsEvent('settings-tab', (event) => {
 
 <template>
   <div class="settings-window">
-    <header v-if="customTitlebar" class="settings-bar">
-      <span class="settings-bar-title">{{ t('settings.title') }}</span>
-      <CaptionClose @close="Window.Close()" />
-    </header>
-    <!-- On macOS the window's own traffic lights stand at the left of this bar, and the name
-         stands centred between them, with the system's buttons. -->
-    <div v-else class="settings-bar-mac">
-      <span class="settings-bar-title">{{ t('settings.title') }}</span>
-    </div>
+    <WindowBar :title="t('settings.title')" framed strong />
 
     <div class="settings-body">
       <SettingsRail
@@ -89,7 +77,7 @@ useWailsEvent('settings-tab', (event) => {
         @open-first="openFirst"
       />
 
-      <section class="settings-pane">
+      <main class="settings-pane">
         <div class="pane-scroll">
           <SettingsHeader :active :query :count="hits.length" />
 
@@ -109,7 +97,7 @@ useWailsEvent('settings-tab', (event) => {
         </div>
 
         <div v-if="notice" class="pane-notice">{{ notice }}</div>
-      </section>
+      </main>
     </div>
 
     <SignOutSheet v-if="signOutOpen" @close="closeSignOut()" @confirm="signOut($event)" />
@@ -124,30 +112,9 @@ useWailsEvent('settings-tab', (event) => {
   line-height: normal;
 }
 
-.settings-bar-mac {
-  @apply flex-none flex items-center justify-center border-b;
-  height: 3.125rem;
-  background-image: linear-gradient(var(--glass-chrome), var(--glass-chrome));
-  backdrop-filter: var(--blur-chrome);
-  border-color: var(--glass-chrome-border);
-  --wails-draggable: drag;
-}
 
-.settings-bar {
-  @apply relative flex-none h-13 flex items-center justify-start px-3;
-  border-bottom: 1px solid var(--glass-chrome-border);
-  background: var(--glass-chrome);
-  backdrop-filter: var(--blur-chrome);
-  --wails-draggable: drag;
-}
 
-.settings-bar-title {
-  @apply text-13 font-semibold text-text;
-}
 
-.settings-bar .cap-btn {
-  @apply absolute right-0;
-}
 
 .settings-body {
   @apply relative flex-1 flex min-h-0;

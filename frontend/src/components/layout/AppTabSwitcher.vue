@@ -10,6 +10,7 @@ import { PopoverRoot as Popover, PopoverTrigger } from 'reka-ui'
 import Icon from '../ui/Icon.vue'
 import SearchField from '../ui/SearchField.vue'
 import type { TabView } from '../../lib/tabView'
+import { isCommitEnter } from '../../lib/keys'
 
 type Entry = TabView & { id: string; preview: boolean; dirty: boolean; pinned: boolean; sub: string }
 const { entries, hiddenCount } = defineProps<{ entries: Entry[]; hiddenCount: number }>()
@@ -30,7 +31,7 @@ const filtered = computed(() => {
     const at = recent.value.indexOf(id)
     return at < 0 ? Number.MAX_SAFE_INTEGER : at
   }
-  return [...entries].sort((a, b) => rank(a.id) - rank(b.id))
+  return entries.toSorted((a, b) => rank(a.id) - rank(b.id))
     .filter((entry) => !q || `${entry.title} ${entry.method} ${entry.sub}`.toLocaleLowerCase().includes(q))
 })
 const selected = computed(() => filtered.value[Math.min(index.value, filtered.value.length - 1)])
@@ -63,7 +64,7 @@ function onKey(event: KeyboardEvent) {
     event.preventDefault()
     event.stopPropagation()
     move(event.key === 'ArrowDown' ? 1 : -1)
-  } else if (event.key === 'Enter') {
+  } else if (isCommitEnter(event)) {
     event.preventDefault()
     choose()
   }
@@ -138,7 +139,7 @@ useEventListener(window, 'keyup', (event: KeyboardEvent) => {
 .tab-overflow {
   @apply flex items-center flex-none border-0 cursor-default;
   height: 1.75rem;
-  margin-left: 0.3125rem;
+  margin-inline-start: 0.3125rem;
   padding: 0 0.3125rem 0 0.5rem;
   gap: 0.25rem;
   border-radius: 0.4375rem;
@@ -222,8 +223,4 @@ useEventListener(window, 'keyup', (event: KeyboardEvent) => {
   background: var(--text-tertiary);
 }
 
-.switcher-footer-hint {
-  @apply flex-none text-text-tertiary;
-  font-size: var(--text-12);
-}
 </style>

@@ -38,7 +38,9 @@ const load = await vite({
     }`,
 }, {
   other: (path) => {
-    if (path.endsWith('/ui/DocEditor.vue') || path.endsWith('/collections/DescriptionEditor.vue')) return clientComponent(path)
+    if (['/ui/DocEditor.vue', '/ui/DocToc.vue', '/collections/DescriptionEditor.vue'].some((real) => path.endsWith(real))) {
+      return clientComponent(path)
+    }
     if (path.endsWith('.vue')) return 'export default {render() {return null}}'
   },
 })

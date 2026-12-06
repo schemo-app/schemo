@@ -75,7 +75,7 @@ const groups = computed(() => {
 
 .hit {
   @apply w-full flex items-center justify-between bg-transparent border-0 cursor-pointer
-         text-left text-text;
+         text-start text-text;
   font: inherit;
   gap: 1rem;
   padding: 0.625rem 1rem;

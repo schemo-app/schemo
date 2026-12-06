@@ -1,0 +1,239 @@
+:root {
+  --bg: #ffffff;
+  --bg-sidebar: #ececee;
+  --raise: #f5f5f7;
+  --bg-panel: #ffffff;
+  --bg-inset: #ffffff;
+  --bg-hover: rgba(0, 0, 0, 0.05);
+  --bg-active: rgba(0, 0, 0, 0.05);
+  --chip: rgba(0, 0, 0, 0.05);
+  --line2: rgba(0, 0, 0, 0.05);
+  --border: rgba(0, 0, 0, 0.06);
+  --border-strong: rgba(0, 0, 0, 0.12);
+  --text: #1d1d1f;
+  --text-secondary: #6e6e73;
+  --text-tertiary: #8e8e93;
+
+  --blue: #007aff;
+  --accent: var(--blue);
+  --accent-soft: rgba(0, 122, 255, 0.12);
+  /* The ring a focused field or a chosen card wears, alone or with the field's own edge drawn inside. */
+  --ring-accent: 0 0 0 3px var(--accent-soft);
+  --ring-accent-inset: inset 0 0 0 1px var(--accent), var(--ring-accent);
+  --accent-text: #ffffff;
+  --green: #248a3d;
+  --green-soft: rgba(52, 199, 89, 0.14);
+  --green-text: #248a3d;
+  --red: #d70015;
+  --red-soft: rgba(255, 59, 48, 0.1);
+  --red-text: #d70015;
+  --orange: #c93400;
+  --orange-soft: rgba(201, 52, 0, 0.12);
+  --orange-text: #c93400;
+  --yellow: #ffcc00;
+  --purple: #7a3fb8;
+  --teal: #0a7a8c;
+  --tok-str: #c41a16;
+  --tok-num: #1c00cf;
+  --tok-bool: #9b2393;
+  --tok-null: #9b2393;
+  --tok-key: #0f68a0;
+  --hit: rgba(255, 204, 0, 0.3);
+  --shadow: 0 0 0 1px rgba(0, 0, 0, 0.18), 0 22px 60px rgba(0, 0, 0, 0.22);
+  --mono: ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
+  --glass-chrome: rgba(236, 236, 238, 0.82);
+  --glass-chrome-border: rgba(0, 0, 0, 0.1);
+  --glass-overlay: rgba(246, 246, 246, 0.86);
+  --pop: rgba(246, 246, 246, 0.96);
+  --popshadow: 0 0 0 1px rgba(0, 0, 0, 0.15), 0 10px 30px rgba(0, 0, 0, 0.16);
+  --menubg: rgba(246, 246, 246, 0.86);
+  --menushadow: 0 0 0 1px rgba(0, 0, 0, 0.15), 0 10px 30px rgba(0, 0, 0, 0.16);
+  --glass-overlay-border: rgba(0, 0, 0, 0.1);
+  --glass-sheet: var(--glass-overlay);
+
+  --sel-card: #f5f7fe;
+  --warn-band: #fff6e8;
+  --warn-band-ink: #8a4b00;
+  --blur-chrome: blur(20px) saturate(160%);
+  --blur-overlay: blur(30px) saturate(180%);
+  --blur-sheet: blur(30px) saturate(180%);
+  --glass-overlay-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 12px 34px rgba(0, 0, 0, 0.18);
+  --glass-sheet-shadow: var(--glass-overlay-shadow);
+
+
+  --chrome: var(--bg-sidebar);
+  --winbg: var(--bg);
+  --winblur: none;
+  --tabhover: rgba(255, 255, 255, 0.62);
+  --sideink: var(--text);
+
+  /* Method ink sits between its hue and the secondary text, so a list of methods reads calmer. */
+  --m-get: color-mix(in oklch, var(--green-text) 78%, var(--text-secondary));
+  --m-post: color-mix(in oklch, var(--orange-text) 78%, var(--text-secondary));
+  --m-put: color-mix(in oklch, var(--accent) 78%, var(--text-secondary));
+  --m-patch: color-mix(in oklch, var(--purple) 78%, var(--text-secondary));
+  --m-del: color-mix(in oklch, var(--red-text) 78%, var(--text-secondary));
+  --m-ws: color-mix(in oklch, var(--tok-str) 78%, var(--text-secondary));
+
+  /* The answer's surface: halfway between the page and the raised grey, so the two read as one window. */
+  --answer: color-mix(in srgb, var(--raise) 50%, var(--bg));
+
+  --tipbg: rgba(28, 28, 30, 0.96);
+  --tipink: #f5f5f7;
+  --tipsh: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 6px 18px rgba(0, 0, 0, 0.28);
+  --tipkbd: rgba(255, 255, 255, 0.14);
+}
+
+:root.dark {
+  --bg: #181818;
+  --bg-sidebar: #2a2a2b;
+  --raise: #262627;
+  --bg-panel: #262627;
+  --bg-inset: #262627;
+  --bg-hover: rgba(255, 255, 255, 0.07);
+  --bg-active: rgba(255, 255, 255, 0.1);
+  --chip: rgba(255, 255, 255, 0.07);
+  --line2: rgba(255, 255, 255, 0.05);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --text: #ececec;
+  --text-secondary: #a1a1a6;
+  --text-tertiary: #8a8a8f;
+  --blue: #0a84ff;
+  --accent: var(--blue);
+  --accent-soft: rgba(10, 132, 255, 0.2);
+  --accent-text: #ffffff;
+  --green: #32d74b;
+  --green-soft: rgba(50, 215, 75, 0.15);
+  --green-text: #32d74b;
+  --red: #ff453a;
+  --red-soft: rgba(255, 69, 58, 0.15);
+  --red-text: #ff453a;
+  --orange: #ff9f0a;
+  --orange-soft: rgba(255, 159, 10, 0.15);
+  --orange-text: #ff9f0a;
+  --yellow: #ffd60a;
+  --purple: #d3a2ff;
+  --teal: #3aa8bb;
+  --tok-str: #fc6a5d;
+  --tok-num: #d0bf69;
+  --tok-bool: #fc5fa3;
+  --tok-null: #fc5fa3;
+  --tok-key: #5dd8ff;
+  --shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 22px 60px rgba(0, 0, 0, 0.6);
+  --hit: rgba(255, 214, 10, 0.25);
+  --glass-chrome: rgba(42, 42, 43, 0.84);
+  --glass-chrome-border: rgba(255, 255, 255, 0.09);
+  --glass-overlay: rgba(40, 39, 38, 0.86);
+  --pop: rgba(40, 39, 38, 0.96);
+  --popshadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 10px 30px rgba(0, 0, 0, 0.5);
+  --menubg: rgba(40, 39, 38, 0.88);
+  --menushadow: 0 0 0 1px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 10px 30px rgba(0, 0, 0, 0.5);
+  --glass-overlay-border: rgba(255, 255, 255, 0.09);
+  --glass-sheet: var(--glass-overlay);
+  --sel-card: #232a44;
+  --warn-band: #3a2a16;
+  --warn-band-ink: #f0b261;
+  --glass-overlay-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset, 0 14px 38px rgba(0, 0, 0, 0.55);
+  --glass-sheet-shadow: var(--glass-overlay-shadow);
+
+  --tabhover: rgba(255, 255, 255, 0.08);
+  --sideink: #c9c8c6;
+}
+
+/* The design's warm dark is the Mac one; Windows keeps its own neutral greys. */
+:root.dark[data-mac] {
+  --bg: #1e1d1c;
+  --bg-sidebar: #181817;
+  --raise: #272625;
+  --bg-panel: #272625;
+  --bg-inset: #272625;
+}
+
+html.window-translucent {
+  --chrome: transparent;
+  --winblur: blur(36px) saturate(190%);
+  --winbg:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 38%),
+    rgba(236, 236, 240, 0.5);
+  --bg-hover: rgba(0, 0, 0, 0.05);
+}
+
+html.window-translucent.dark {
+  --winblur: blur(36px) saturate(180%);
+  --winbg: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgb(24 24 24 / 30%) 38%), rgb(26 28 29 / 50%);
+  --bg-hover: rgba(255, 255, 255, 0.1);
+}
+
+/* The design's veil assumes a bare blur beneath; the light system glass already brings the white. */
+html.window-translucent[data-mac] {
+  --winbg:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0) 38%),
+    rgba(236, 236, 240, 0.3);
+}
+
+html.window-translucent.dark[data-mac] {
+  --winblur: blur(36px) saturate(115%);
+  --winbg:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0) 38%),
+    rgba(22, 21, 20, 0.8);
+  --bg-hover: rgba(255, 255, 255, 0.09);
+}
+
+:root[data-accent='purple'] {
+  --accent: var(--purple);
+  --accent-soft: color-mix(in srgb, var(--purple) 14%, transparent);
+}
+
+:root[data-accent='green'] {
+  --accent: var(--green);
+  --accent-soft: color-mix(in srgb, var(--green) 14%, transparent);
+}
+
+:root[data-accent='orange'] {
+  --accent: var(--orange);
+  --accent-soft: color-mix(in srgb, var(--orange) 14%, transparent);
+}
+
+:root[data-accent='red'] {
+  --accent: var(--red);
+  --accent-soft: color-mix(in srgb, var(--red) 14%, transparent);
+}
+
+:root[data-accent='grey'] {
+  --accent: var(--text-secondary);
+  --accent-soft: color-mix(in srgb, var(--text-secondary) 16%, transparent);
+}
+
+:root.dark[data-accent='purple'],
+:root.dark[data-accent='green'],
+:root.dark[data-accent='orange'],
+:root.dark[data-accent='red'],
+:root.dark[data-accent='grey'] {
+  --accent-text: var(--bg-panel);
+}
+
+:root[data-size='small'] {
+  font-size: 15px;
+}
+
+:root[data-size='large'] {
+  font-size: 18px;
+}
+
+:root {
+  --app-header-height: 2.75rem;
+  --mono-size: var(--text-13);
+}
+
+:root[data-mono='jetbrains'] {
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+
+:root[data-mono='cascadia'] {
+  --mono: "Cascadia Code", ui-monospace, Consolas, monospace;
+}
+
+:root[data-mono='fira'] {
+  --mono: "Fira Code", ui-monospace, Consolas, monospace;
+}

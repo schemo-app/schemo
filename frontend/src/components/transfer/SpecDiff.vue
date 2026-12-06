@@ -220,7 +220,7 @@ function authText(value: string) {
 }
 
 .cell + .cell {
-  border-left: 1px solid var(--border);
+  border-inline-start: 1px solid var(--border);
 }
 
 .head .cell {
@@ -266,13 +266,13 @@ function authText(value: string) {
 .mark {
   @apply flex-none text-center select-none;
   width: 1rem;
-  margin-right: 0.625rem;
+  margin-inline-end: 0.625rem;
   color: var(--text-tertiary);
   font-family: var(--mono);
 }
 
 .mark.num {
-  @apply text-right;
+  @apply text-end;
   font-size: var(--text-11);
 }
 
@@ -280,7 +280,7 @@ function authText(value: string) {
 .key {
   @apply flex-none truncate;
   width: 35%;
-  padding-right: 0.5rem;
+  padding-inline-end: 0.5rem;
   color: var(--text-secondary);
 }
 

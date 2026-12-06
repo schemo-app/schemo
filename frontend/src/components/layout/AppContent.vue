@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import { Protocol, RecordSource, TabKind } from '../../../bindings/schemo/internal/domain'
 import { useTabsStore } from '../../stores/tabs'
+import { useTabView } from '../../composables/useTabView'
 import { t } from '../../i18n'
 import { useCommands } from '../../composables/useCommands'
 import HistoryPage from '../history/HistoryPage.vue'
 import WelcomePage from '../onboarding/WelcomePage.vue'
-import CapturePage from '../history/CapturePage.vue'
 import CollectionPage from '../collections/CollectionPage.vue'
-import PublicationsPage from '../cloud/PublicationsPage.vue'
 import RequestBuilder from '../request/RequestBuilder.vue'
 import RequestShortcuts from '../request/RequestShortcuts.vue'
 import CapturedRequestBar from '../response/CapturedRequestBar.vue'
@@ -19,7 +18,20 @@ import { isLiveProtocol } from '../../lib/protocol'
 import Spinner from '../ui/Spinner.vue'
 import { focusUrlField } from '../../lib/intents'
 
+// Pages a person opens now and then load with their first visit, not with the window.
+const CapturePage = defineAsyncComponent(() => import('../history/CapturePage.vue'))
+const PublicationsPage = defineAsyncComponent(() => import('../cloud/PublicationsPage.vue'))
+
 const tabs = useTabsStore()
+const describeTab = useTabView()
+
+// The history and a request draw no title of their own: the heading the page is read by is the
+// tab's name, as the strip shows it, and is there for assistive technology only.
+const pageTitle = computed(() => {
+  const tab = tabs.activeTab
+  if (!tab || (tab.kind !== TabKind.TabKindHistory && tab.kind !== TabKind.TabKindRequest)) return ''
+  return describeTab(tab).view.title
+})
 
 const { hint } = useCommands()
 
@@ -70,7 +82,8 @@ async function openCapturedInRequest() {
 </script>
 
 <template>
-  <div class="work-area">
+  <main class="work-area">
+    <h1 v-if="pageTitle" class="sr-only">{{ pageTitle }}</h1>
     <WelcomePage v-if="tabs.activeKind === TabKind.TabKindWelcome" />
     <HistoryPage v-else-if="tabs.activeKind === TabKind.TabKindHistory" />
     <CapturePage v-else-if="tabs.activeKind === TabKind.TabKindCapture" />
@@ -118,7 +131,7 @@ async function openCapturedInRequest() {
         </button>
       </div>
     </div>
-  </div>
+  </main>
 </template>
 
 <style scoped>
@@ -165,7 +178,7 @@ async function openCapturedInRequest() {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 0;
+  inset-inline-start: 0;
   width: 34%;
   border-radius: 2px;
   background: var(--accent);

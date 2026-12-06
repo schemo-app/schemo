@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, useId, useTemplateRef } from 'vue'
 import IconButton from '../ui/IconButton.vue'
 import Icon from '../ui/Icon.vue'
 import { t } from '../../i18n'
@@ -15,16 +16,39 @@ defineProps<{
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
+// The sheet covers only the pane, so it is a dialog that is not modal: the rail stays live. It takes
+// focus when it opens, Escape closes it, and focus goes back to whatever opened it.
+const titleId = useId()
+const sheet = useTemplateRef<HTMLElement>('sheet')
+let opener: Element | null = null
+
+onMounted(() => {
+  opener = document.activeElement
+  sheet.value?.focus()
+})
+
+onBeforeUnmount(() => {
+  if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+})
+
 </script>
 
 <template>
   <div class="veil" @click="emit('close')">
-    <div class="sheet" @click.stop>
+    <div
+      ref="sheet"
+      class="sheet"
+      role="dialog"
+      :aria-labelledby="titleId"
+      tabindex="-1"
+      @click.stop
+      @keydown.esc.stop="emit('close')"
+    >
       <header class="head">
-        <span class="lines">
-          <span class="title">{{ t('settings.whatsNewTitle', { app }) }}</span>
-          <span class="sub">{{ line }}</span>
-        </span>
+        <div class="lines">
+          <h2 :id="titleId" class="title">{{ t('settings.whatsNewTitle', { app }) }}</h2>
+          <p class="sub">{{ line }}</p>
+        </div>
         <IconButton variant="bare" size="tab" :hint="t('common.close')" @click="emit('close')">
           <Icon name="X" :size="12" />
         </IconButton>
@@ -40,13 +64,13 @@ const emit = defineEmits<{ (e: 'close'): void }>()
               {{ current ? t('settings.installedBadge') : t('settings.offeredBadge') }}
             </span>
           </span>
-          <div class="notes">
-            <p v-for="(note, index) in notes" :key="index" class="note">
-              <span class="dot"></span>
+          <ul v-if="notes.length" class="notes">
+            <li v-for="(note, index) in notes" :key="index" class="note">
+              <span class="dot" aria-hidden="true"></span>
               <span>{{ note }}</span>
-            </p>
-            <p v-if="!notes.length" class="empty">{{ t('update.noNotes') }}</p>
-          </div>
+            </li>
+          </ul>
+          <p v-else class="empty">{{ t('update.noNotes') }}</p>
         </div>
       </div>
     </div>
@@ -65,6 +89,18 @@ const emit = defineEmits<{ (e: 'close'): void }>()
 .sheet {
   @apply flex flex-col w-full max-w-145 max-h-full rounded-xl overflow-hidden bg-bg-panel;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), 0 1.5rem 3.75rem rgba(20, 24, 40, 0.28);
+}
+
+/* Focus lands on the sheet itself only to put the reader inside it; the sheet is not a control. */
+.sheet:focus {
+  outline: none;
+}
+
+@media (forced-colors: active) {
+  .sheet,
+  .sheet:focus {
+    outline: 1px solid CanvasText;
+  }
 }
 
 .head {

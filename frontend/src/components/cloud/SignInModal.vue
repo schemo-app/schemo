@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Browser } from '@wailsio/runtime'
+import { DialogContent, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import IconButton from '../ui/IconButton.vue'
 import Icon from '../ui/Icon.vue'
 import Spinner from '../ui/Spinner.vue'
@@ -79,95 +80,100 @@ function giveUp() {
 </script>
 
 <template>
-  <!-- The dialog is dismissed by its own buttons and by nothing else: a click that lands beside the
-       card is a click that missed, and it must not throw away a code somebody is reading. -->
-  <div class="modal-overlay">
-    <div class="modal">
-      <header class="modal-head">
-        <span class="modal-title">{{ t('account.dialog.title') }}</span>
-        <IconButton
-          variant="subtle"
-          size="xl"
-          class="modal-close"
-          :hint="t('common.close')"
-          @click="emit('close')"
-        >
-          <Icon name="X" :size="14" />
-        </IconButton>
-      </header>
+  <!-- The dialog is dismissed by its own buttons and by Escape, never by a click: a click that lands
+       beside the card is a click that missed, and it must not throw away a code somebody is reading.
+       reka-ui keeps focus inside and the window behind it out of reach while it is open. -->
+  <DialogRoot :open="true" @update:open="(open) => !open && emit('close')">
+    <DialogPortal>
+      <div class="modal-overlay">
+        <DialogContent class="modal" :aria-describedby="undefined" @interact-outside.prevent>
+          <header class="modal-head">
+            <DialogTitle class="modal-title">{{ t('account.dialog.title') }}</DialogTitle>
+            <IconButton
+              variant="subtle"
+              size="xl"
+              class="modal-close"
+              :hint="t('common.close')"
+              @click="emit('close')"
+            >
+              <Icon name="X" :size="14" />
+            </IconButton>
+          </header>
 
-      <div v-if="step === 'start'" class="modal-body start">
-        <span class="mark">
-          <Icon name="FileText" :size="24" />
-        </span>
-        <div class="titles">
-          <span class="title">{{ t('account.dialog.startTitle') }}</span>
-          <span class="text">{{ t('account.dialog.startText') }}</span>
-        </div>
+          <div v-if="step === 'start'" class="modal-body start">
+            <span class="mark">
+              <Icon name="FileText" :size="24" />
+            </span>
+            <div class="titles">
+              <span class="title">{{ t('account.dialog.startTitle') }}</span>
+              <span class="text">{{ t('account.dialog.startText') }}</span>
+            </div>
 
-        <button class="wide" @click="start">
-          <Icon name="AppWindow" :size="14" />
-          <span class="cap-line">{{ t('account.dialog.browser') }}</span>
-        </button>
-
-        <div class="links">
-          <button class="link" @click="emit('close')">{{ t('account.dialog.without') }}</button>
-          <span class="dot">·</span>
-          <button class="link" @click="customOpen = !customOpen">
-            {{ t('account.dialog.custom') }}
-            <Icon name="ChevronDown" :size="10" :stroke-width="2.6" />
-          </button>
-        </div>
-
-        <div v-if="customOpen" class="server">
-          <span class="server-label">{{ t('account.dialog.serverLabel') }}</span>
-          <div class="server-row">
-            <input v-model="address" class="server-field" spellcheck="false" />
-            <button class="server-apply" :disabled="applying" @click="apply">
-              {{ t('account.dialog.apply') }}
+            <button type="button" class="wide" @click="start">
+              <Icon name="AppWindow" :size="14" />
+              <span class="cap-line">{{ t('account.dialog.browser') }}</span>
             </button>
+
+            <div class="links">
+              <button type="button" class="link" @click="emit('close')">{{ t('account.dialog.without') }}</button>
+              <span class="dot">·</span>
+              <button type="button" class="link" @click="customOpen = !customOpen">
+                {{ t('account.dialog.custom') }}
+                <Icon name="ChevronDown" :size="10" :stroke-width="2.6" />
+              </button>
+            </div>
+
+            <div v-if="customOpen" class="server">
+              <span class="server-label">{{ t('account.dialog.serverLabel') }}</span>
+              <div class="server-row">
+                <input v-model="address" class="server-field" spellcheck="false" autocorrect="off" autocapitalize="off" />
+                <button type="button" class="server-apply" :disabled="applying" @click="apply">
+                  {{ t('account.dialog.apply') }}
+                </button>
+              </div>
+              <span class="server-hint">{{ t('account.dialog.serverHint') }}</span>
+            </div>
+
+            <p v-if="failure" class="failure">{{ failure }}</p>
           </div>
-          <span class="server-hint">{{ t('account.dialog.serverHint') }}</span>
-        </div>
 
-        <p v-if="failure" class="failure">{{ failure }}</p>
-      </div>
+          <div v-else-if="step === 'waiting'" class="modal-body waiting">
+            <Spinner class="text-accent" />
+            <div class="titles">
+              <span class="wait-title">{{ t('account.dialog.waitingTitle') }}</span>
+              <span class="text">{{ t('account.dialog.waitingText') }}</span>
+            </div>
+            <!-- The code is here as well as in the browser: a person whose browser did not open can type it
+                 into the page themselves, and that is the whole reason the server prints a short one. -->
+            <div v-if="code" class="device-code">
+              <span class="device-code-label">{{ t('account.dialog.codeLabel') }}</span>
+              <span class="device-code-value">{{ code }}</span>
+            </div>
+            <div class="links">
+              <button type="button" class="link accent" @click="openAgain">{{ t('account.dialog.openAgain') }}</button>
+              <button type="button" class="link" @click="giveUp">{{ t('account.dialog.cancel') }}</button>
+            </div>
+          </div>
 
-      <div v-else-if="step === 'waiting'" class="modal-body waiting">
-        <Spinner class="text-accent" />
-        <div class="titles">
-          <span class="wait-title">{{ t('account.dialog.waitingTitle') }}</span>
-          <span class="text">{{ t('account.dialog.waitingText') }}</span>
-        </div>
-        <!-- The code is here as well as in the browser: a person whose browser did not open can type it
-             into the page themselves, and that is the whole reason the server prints a short one. -->
-        <div v-if="code" class="device-code">
-          <span class="device-code-label">{{ t('account.dialog.codeLabel') }}</span>
-          <span class="device-code-value">{{ code }}</span>
-        </div>
-        <div class="links">
-          <button class="link accent" @click="openAgain">{{ t('account.dialog.openAgain') }}</button>
-          <button class="link" @click="giveUp">{{ t('account.dialog.cancel') }}</button>
-        </div>
+          <div v-else class="modal-body start">
+            <span class="mark" :class="{ bad: step === 'refused' }">
+              <Icon :name="step === 'done' ? 'Check' : 'X'" :size="24" />
+            </span>
+            <div class="titles">
+              <span class="title">
+                {{ step === 'done' ? t('account.dialog.doneTitle') : t('account.dialog.refusedTitle') }}
+              </span>
+              <span class="text">{{ step === 'done' ? t('account.dialog.doneText') : failure }}</span>
+            </div>
+            <button v-if="step === 'refused'" type="button" class="wide" @click="start">
+              {{ t('account.dialog.retry') }}
+            </button>
+            <button v-else type="button" class="wide" @click="emit('close')">{{ t('common.close') }}</button>
+          </div>
+        </DialogContent>
       </div>
-
-      <div v-else class="modal-body start">
-        <span class="mark" :class="{ bad: step === 'refused' }">
-          <Icon :name="step === 'done' ? 'Check' : 'X'" :size="24" />
-        </span>
-        <div class="titles">
-          <span class="title">
-            {{ step === 'done' ? t('account.dialog.doneTitle') : t('account.dialog.refusedTitle') }}
-          </span>
-          <span class="text">{{ step === 'done' ? t('account.dialog.doneText') : failure }}</span>
-        </div>
-        <button v-if="step === 'refused'" class="wide" @click="start">
-          {{ t('account.dialog.retry') }}
-        </button>
-        <button v-else class="wide" @click="emit('close')">{{ t('common.close') }}</button>
-      </div>
-    </div>
-  </div>
+    </DialogPortal>
+  </DialogRoot>
 </template>
 
 <style scoped>
@@ -195,7 +201,7 @@ function giveUp() {
 
 .modal-head :deep(.modal-close) {
   position: absolute;
-  right: 0.5rem;
+  inset-inline-end: 0.5rem;
 }
 
 .modal-body {
@@ -273,7 +279,7 @@ function giveUp() {
 
 .server {
   @apply w-full flex flex-col gap-1.5 border border-border rounded-xl bg-bg-sidebar
-         px-3 py-2.5 text-left;
+         px-3 py-2.5 text-start;
 }
 
 .server-label {

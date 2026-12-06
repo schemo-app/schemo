@@ -47,6 +47,7 @@ function onFetch(url: string) {
     <template v-for="(target, i) in targets" :key="i">
       <button
         v-if="resourceIndex.has(resourceKey(target.type, target.id))"
+        type="button"
         class="rel-chip in-doc"
         :title="resourceKey(target.type, target.id)"
         @click="onJump(resourceKey(target.type, target.id))"
@@ -55,6 +56,7 @@ function onFetch(url: string) {
       </button>
       <button
         v-else-if="linkHref(rel.links?.related)"
+        type="button"
         class="rel-chip fetchable"
         :title="`fetch ${linkHref(rel.links?.related)}`"
         @click="onFetch(linkHref(rel.links?.related))"

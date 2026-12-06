@@ -111,11 +111,12 @@ function openProxySettings() {
 
 <template>
   <footer class="status-bar">
-    <button class="status-btn" :title="t('sidebar.capture')" @click="tabs.openCapture()">
+    <button type="button" class="status-btn" :title="t('sidebar.capture')" @click="tabs.openCapture()">
       <span class="status-dot" :class="capture.recording ? 'dot-rec' : 'dot-idle'"></span>
       <span class="cap-line">{{ recText }}</span>
     </button>
     <button
+      type="button"
       class="status-btn status-icon-btn"
       :title="capture.recording ? t('status.pauseCapture') : t('status.resumeCapture')"
       @click="capture.toggle()"
@@ -126,14 +127,14 @@ function openProxySettings() {
 
     <span class="status-sep"></span>
 
-    <button class="status-btn" :title="syncTitle" @click="workspaces.openSheet()">
+    <button type="button" class="status-btn" :title="syncTitle" @click="workspaces.openSheet()">
       <span class="status-dot" :class="synced ? 'dot-ok' : 'dot-local'"></span>
       <span class="cap-line">{{ syncText }}</span>
     </button>
 
     <span class="status-sep"></span>
 
-    <button class="status-btn" @click="openMcp()">
+    <button type="button" class="status-btn" @click="openMcp()">
       <span class="status-dot" :class="mcpRunning ? 'dot-ok' : 'dot-local'"></span>
       <span class="cap-line">{{ mcpText }}</span>
     </button>
@@ -142,7 +143,7 @@ function openProxySettings() {
 
     <DropdownMenuRoot @update:open="(open: boolean) => open && checkProxy()">
       <DropdownMenuTrigger as-child>
-        <button class="status-btn" :title="proxyHint">
+        <button type="button" class="status-btn" :title="proxyHint">
           <span class="status-dot" :class="proxyDot"></span>
           <span class="cap-line">{{ proxyBarText(proxy) }}</span>
         </button>
@@ -170,11 +171,12 @@ function openProxySettings() {
 
     <span class="status-spacer"></span>
 
-    <button v-if="props.updateVersion" class="status-update" @click="$emit('open-update')">
+    <button v-if="props.updateVersion" type="button" class="status-update" @click="$emit('open-update')">
       {{ t('status.updateAvailable', { version: props.updateVersion }) }}
     </button>
 
     <button
+      type="button"
       class="status-btn status-icon-btn"
       :class="{ on: !sidebarHidden }"
       :title="sidebarHint"

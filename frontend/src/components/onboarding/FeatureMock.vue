@@ -368,7 +368,7 @@ const people = [
 }
 
 .temp {
-  margin-left: 0.25rem;
+  margin-inline-start: 0.25rem;
   padding: 0 0.3125rem;
   border-radius: 0.25rem;
   background: var(--accent-soft);
@@ -379,7 +379,7 @@ const people = [
 .dot {
   width: 0.3125rem;
   height: 0.3125rem;
-  margin-left: 0.125rem;
+  margin-inline-start: 0.125rem;
   border-radius: 50%;
   background: var(--text-tertiary);
 }
@@ -551,7 +551,7 @@ const people = [
 }
 
 .code {
-  text-align: right;
+  text-align: end;
 }
 
 .code.is-ok {
@@ -708,7 +708,7 @@ const people = [
   @apply flex items-center justify-center;
   width: 1.25rem;
   height: 1.25rem;
-  margin-right: -0.3125rem;
+  margin-inline-end: -0.3125rem;
   border-radius: 50%;
   color: var(--accent-text);
   font-size: 0.5625rem;

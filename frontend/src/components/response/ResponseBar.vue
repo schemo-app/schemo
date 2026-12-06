@@ -61,7 +61,7 @@ const statusClass = computed(() => statusBadgeClass(record.status, {
 .resp-meta {
   @apply flex flex-none items-center self-center;
   gap: 0.625rem;
-  padding-left: 0.5rem;
+  padding-inline-start: 0.5rem;
 }
 
 .resp-num {

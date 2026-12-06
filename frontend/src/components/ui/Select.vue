@@ -5,10 +5,13 @@ const {
   options,
   disabled = false,
   roomy = false,
+  label,
 } = defineProps<{
   options: { value: string; label: string }[]
   disabled?: boolean
   roomy?: boolean
+  /** Names the control where no `<label>` wraps it. */
+  label?: string
 }>()
 
 const model = defineModel<string>({ required: true })
@@ -16,7 +19,7 @@ const model = defineModel<string>({ required: true })
 
 <template>
   <span class="select" :class="{ disabled, roomy }">
-    <select v-model="model" :disabled>
+    <select v-model="model" :disabled :aria-label="label">
       <option v-for="option in options" :key="option.value" :value="option.value">
         {{ option.label }}
       </option>
@@ -64,10 +67,10 @@ select:disabled {
 }
 
 .chevron {
-  @apply absolute right-2 text-text-tertiary pointer-events-none;
+  @apply absolute end-2 text-text-tertiary pointer-events-none;
 }
 
 .select.roomy .chevron {
-  right: 0.625rem;
+  inset-inline-end: 0.625rem;
 }
 </style>

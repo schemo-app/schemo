@@ -67,7 +67,8 @@ function openActions(event?: MouseEvent) {
   menu.value = true
 }
 
-function useToolbarAnchor() {
+// Opened by a press or a key on the bar, the menu hangs from the bar, not from a point clicked before.
+function anchorToToolbar() {
   if (!menu.value) point.value = undefined
 }
 
@@ -137,8 +138,8 @@ defineExpose({ openActions })
           class="node-trigger"
           :title="t('inspector.actions')"
           :aria-label="t('inspector.actions')"
-          @pointerdown="useToolbarAnchor"
-          @keydown="useToolbarAnchor"
+          @pointerdown="anchorToToolbar"
+          @keydown="anchorToToolbar"
         >
           <Icon name="ChevronDown" :size="9" :stroke-width="3" />
         </button>

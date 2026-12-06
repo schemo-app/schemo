@@ -45,7 +45,7 @@ function tone(kind: NodeKind): string {
 }
 
 .row {
-  @apply grid w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-1.5 text-left;
+  @apply grid w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-1.5 text-start;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 0.625rem;
   height: 1.875rem;
   border-radius: 0.4375rem;

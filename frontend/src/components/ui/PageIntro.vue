@@ -8,10 +8,10 @@ defineProps<{ icon: IconName; title: string; text: string }>()
 <template>
   <div class="intro">
     <span class="tile"><Icon :name="icon" :size="24" /></span>
-    <span class="text">
-      <span class="title">{{ title }}</span>
-      <span class="note">{{ text }}</span>
-    </span>
+    <div class="text">
+      <h1 class="title">{{ title }}</h1>
+      <p class="note">{{ text }}</p>
+    </div>
   </div>
 </template>
 

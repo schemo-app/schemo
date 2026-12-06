@@ -33,21 +33,10 @@ const body = computed(() => {
 </script>
 
 <template>
-  <Modal :open :title variant="ask" @close="emit('cancel')">
-    <div class="body">{{ body }}</div>
+  <Modal :open :title :description="body" variant="ask" @close="emit('cancel')">
     <template #foot>
       <DialogButton @click="emit('cancel')">{{ t('common.cancel') }}</DialogButton>
       <DialogButton danger @click="emit('confirm')">{{ t('common.delete') }}</DialogButton>
     </template>
   </Modal>
 </template>
-
-<style scoped>
-@reference "../../style.css";
-
-.body {
-  @apply text-13 text-text-secondary;
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-</style>

@@ -56,7 +56,7 @@ watch(
 )
 
 const results = computed(() => {
-  const ordered = [...(current.value?.results ?? [])].sort((a, b) => a.position - b.position)
+  const ordered = (current.value?.results ?? []).toSorted((a, b) => a.position - b.position)
   return ordered.map(result => {
     const request = findNode(collections.tree, result.nodeId)
     return {
@@ -141,7 +141,7 @@ function open(result: CollectionRunResult) {
       <span>{{ t('collections.columnName') }}</span>
       <span>{{ t('collections.columnTests') }}</span>
       <span>{{ t('collections.columnResponse') }}</span>
-      <span class="text-right">{{ t('history.colTime') }}</span>
+      <span class="text-end">{{ t('history.colTime') }}</span>
     </div>
 
     <div v-for="{ result, method, name, failed, protocol, statusText } in visible" :key="result.position" class="run-row" @click="open(result)">
@@ -183,7 +183,7 @@ function open(result: CollectionRunResult) {
           {{ result.skipped ? t('collections.skippedShort') : failed ? t('collections.failed') : '—' }}
         </span>
       </span>
-      <span class="run-meta text-right tabular-nums">{{ result.durationUs ? formatMicros(result.durationUs) : '—' }}</span>
+      <span class="run-meta text-end tabular-nums">{{ result.durationUs ? formatMicros(result.durationUs) : '—' }}</span>
     </div>
     <div v-if="!visible.length" class="runs-empty">
       {{ t(inProgress ? 'collections.runInProgress' : detail.loading.value ? 'collections.loadingRuns' : errorsOnly ? 'common.nothingFound' : 'collections.noRunResults') }}
@@ -319,7 +319,7 @@ function open(result: CollectionRunResult) {
 }
 
 .run-request {
-  @apply truncate min-w-0 cursor-pointer text-left border-0 bg-transparent text-text p-0 font-medium;
+  @apply truncate min-w-0 cursor-pointer text-start border-0 bg-transparent text-text p-0 font-medium;
 }
 
 .run-tests {
@@ -335,7 +335,7 @@ function open(result: CollectionRunResult) {
   @apply cursor-pointer rounded-md border-0 bg-transparent text-red p-0;
   min-height: 1.5rem;
   padding-inline: 0.375rem;
-  margin-left: -0.375rem;
+  margin-inline-start: -0.375rem;
 }
 
 .run-test-button:hover,
@@ -361,7 +361,7 @@ function open(result: CollectionRunResult) {
 }
 
 .run-open {
-  @apply shrink-0 text-left rounded-md w-full cursor-pointer border-0 bg-transparent text-text;
+  @apply shrink-0 text-start rounded-md w-full cursor-pointer border-0 bg-transparent text-text;
   min-height: 2rem;
   padding: 0 0.625rem;
 }

@@ -34,8 +34,7 @@ watch(
 </script>
 
 <template>
-  <Modal :open :title="shown.title" variant="ask" @close="emit('cancel')">
-    <span class="hint">{{ shown.hint }}</span>
+  <Modal :open :title="shown.title" :description="shown.hint" variant="ask" @close="emit('cancel')">
     <template #foot>
       <button type="button" class="discard" @click="emit('discard')">
         {{ t('common.discard') }}
@@ -52,17 +51,11 @@ watch(
 <style scoped>
 @reference "../../style.css";
 
-.hint {
-  @apply text-13 text-text-secondary;
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-
 .discard {
   @apply border-0 cursor-pointer;
   height: 2rem;
   padding: 0 0.75rem;
-  margin-left: -0.75rem;
+  margin-inline-start: -0.75rem;
   border-radius: 0.5rem;
   background: transparent;
   color: var(--text-secondary);

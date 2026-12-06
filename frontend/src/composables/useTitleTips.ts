@@ -7,7 +7,8 @@ const KEY = /^(⌘|⌥|⇧|⌃|Ctrl|Alt|Shift|Esc|Del|Enter|Tab|F\d)/
 /**
  * Draws every `title` in the window as the design's tooltip instead of the system one. The title is
  * lifted off the element while its tip is up, so the system does not draw its own on top. An element
- * marked `data-fit-title` shows its own text, and only while that text is cut off.
+ * marked `data-fit-title` shows its own text, and only while that text is cut off. Keyboard focus
+ * shows the tip too, as a hover does: a title must not be reachable by mouse alone.
  */
 export function useTitleTips(): void {
   let target: HTMLElement | null = null
@@ -24,6 +25,10 @@ export function useTitleTips(): void {
       const text = el.dataset.tip
       if (text && !el.getAttribute('title')) el.setAttribute('title', text)
       delete el.dataset.tip
+      if (el.dataset.tipLabel !== undefined) {
+        el.removeAttribute('aria-label')
+        delete el.dataset.tipLabel
+      }
     }
     if (box?.dataset.on === '1') {
       box.dataset.on = '0'
@@ -63,9 +68,8 @@ export function useTitleTips(): void {
     })
   }
 
-  useEventListener(document, 'mouseover', (e: MouseEvent) => {
-    const el = (e.target as Element | null)?.closest?.<HTMLElement>('[title], [data-fit-title]')
-    if (!el || el === target) return
+  function begin(el: HTMLElement, delay: number) {
+    if (el === target) return
     const titled = el.hasAttribute('title')
     const text = titled
       ? el.getAttribute('title')
@@ -75,10 +79,27 @@ export function useTitleTips(): void {
     if (titled) {
       el.dataset.tip = text
       el.removeAttribute('title')
+      // A control named only by its title keeps that name while the title is lifted.
+      if (!el.hasAttribute('aria-label') && !el.hasAttribute('aria-labelledby') && !el.textContent?.trim()) {
+        el.setAttribute('aria-label', text)
+        el.dataset.tipLabel = ''
+      }
     }
     target = el
     clearTimeout(timer)
-    timer = window.setTimeout(() => show(el, text), Date.now() - lastShown < 450 ? 0 : 550)
+    timer = window.setTimeout(() => show(el, text), delay)
+  }
+
+  useEventListener(document, 'mouseover', (e: MouseEvent) => {
+    const el = (e.target as Element | null)?.closest?.<HTMLElement>('[title], [data-fit-title]')
+    if (el) begin(el, Date.now() - lastShown < 450 ? 0 : 550)
+  })
+  useEventListener(document, 'focusin', (e: FocusEvent) => {
+    const el = e.target instanceof HTMLElement ? e.target : null
+    if (el?.matches(':focus-visible') && el.matches('[title], [data-fit-title]')) begin(el, 0)
+  })
+  useEventListener(document, 'focusout', (e: FocusEvent) => {
+    if (e.target === target) hide(false)
   })
   useEventListener(document, 'mouseout', (e: MouseEvent) => {
     const el = target

@@ -1,0 +1,67 @@
+.tooltip {
+  @apply z-2000 pointer-events-none;
+  max-width: 17.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.375rem;
+  background: var(--tipbg);
+  color: var(--tipink);
+  box-shadow: var(--tipsh);
+  font-size: var(--text-12);
+  line-height: 1rem;
+  animation: tooltip-fade 0.12s ease;
+}
+
+.tooltip[data-state='closed'] {
+  animation: tooltip-fade 0.08s ease-in reverse forwards;
+}
+
+/* The tip every title in the main window turns into; a trailing shortcut sits in its own keycap. */
+.title-tip {
+  position: fixed;
+  z-index: 2000;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 17.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.375rem;
+  background: var(--tipbg);
+  color: var(--tipink);
+  box-shadow: var(--tipsh);
+  font-size: var(--text-12);
+  line-height: 1rem;
+  white-space: nowrap;
+  opacity: 0;
+  translate: 0 2px;
+  transition: opacity 0.1s ease, translate 0.1s ease;
+}
+
+.title-tip[data-on='1'] {
+  opacity: 1;
+  translate: 0 0;
+}
+
+.title-tip > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.title-tip kbd {
+  padding: 0 0.3125rem;
+  border-radius: 0.25rem;
+  background: var(--tipkbd);
+  font: inherit;
+  font-size: var(--text-11);
+  letter-spacing: 0.02em;
+  opacity: 0.85;
+}
+
+@keyframes tooltip-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

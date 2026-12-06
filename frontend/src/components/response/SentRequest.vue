@@ -13,9 +13,9 @@ defineProps<{ record: RecordView }>()
 <template>
   <div class="pair-row"><span class="pair-label">{{ t('response.method') }}</span><span class="mono">{{ record.method }}</span></div>
   <div class="pair-row"><span class="pair-label">URL</span><span class="mono break">{{ record.url }}</span></div>
-  <div class="ja-section-title" style="padding-left: 0">{{ t('response.requestHeaders') }}</div>
+  <div class="ja-section-title flush">{{ t('response.requestHeaders') }}</div>
   <HeaderTable :headers="record.requestHeaders" empty="—" />
-  <div v-if="record.requestBody" class="ja-section-title" style="padding-left: 0">{{ t('response.requestBody') }}</div>
+  <div v-if="record.requestBody" class="ja-section-title flush">{{ t('response.requestBody') }}</div>
   <pre v-if="record.requestBody" class="code"><span v-for="(part, i) in jsonParts(record.requestBody)" :key="i" :class="part.tone">{{ part.text }}</span></pre>
 </template>
 

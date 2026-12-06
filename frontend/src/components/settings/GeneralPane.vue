@@ -138,7 +138,7 @@ onMounted(async () => {
         />
       </SettingsRow>
       <SettingsRow :title="t('settings.interfaceLanguage')">
-        <Select :model-value="language" :options="languageOptions" @update:model-value="setLanguage($event as Language)" />
+        <Select :model-value="language" :options="languageOptions" :label="t('settings.interfaceLanguage')" @update:model-value="setLanguage($event as Language)" />
       </SettingsRow>
     </SettingsSection>
 

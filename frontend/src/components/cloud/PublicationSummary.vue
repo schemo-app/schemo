@@ -117,7 +117,7 @@ const events = computed(() => eventsOf(props.details?.versions, props.details?.i
 }
 
 .top {
-  @apply flex items-baseline border-0 bg-transparent text-left text-text cursor-default;
+  @apply flex items-baseline border-0 bg-transparent text-start text-text cursor-default;
   /* The shorthand resets line-height, so it comes before it. */
   font: inherit;
   height: 2rem;
@@ -161,7 +161,7 @@ const events = computed(() => eventsOf(props.details?.versions, props.details?.i
 }
 
 .top-n {
-  @apply flex-none text-right text-text-secondary;
+  @apply flex-none text-end text-text-secondary;
   width: 2.125rem;
   font-size: var(--text-12);
   font-variant-numeric: tabular-nums;

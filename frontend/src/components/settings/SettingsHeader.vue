@@ -36,10 +36,10 @@ void loadSettings()
 
 <template>
   <div class="head">
-    <span class="lines">
-      <span class="title">{{ title }}</span>
-      <span class="sub">{{ subtitle }}</span>
-    </span>
+    <div class="lines">
+      <h1 class="title">{{ title }}</h1>
+      <p class="sub">{{ subtitle }}</p>
+    </div>
 
     <span v-if="!searching && active === 'proxy' && pill" class="pill">
       <span class="dot" :class="{ on }"></span>

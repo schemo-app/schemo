@@ -1,9 +1,12 @@
-import { ref, toValue, type MaybeRefOrGetter, type Ref } from 'vue'
+import { computed, nextTick, ref, toValue, type MaybeRefOrGetter, type Ref } from 'vue'
 import { clamp, tryOnScopeDispose, useEventListener } from '@vueuse/core'
 import { unitScale } from '../lib/units'
 
 type Axis = 'x' | 'y'
 type Side = 'left' | 'right' | 'top' | 'bottom'
+
+// One arrow press moves the edge by a baseline step of the design grid.
+const KEY_STEP = 16
 
 interface ResizeOptions {
   // Which way the size runs, and the edge the handle closes on: a panel standing on the right of the
@@ -58,6 +61,35 @@ export function useResizeDrag(
     document.body.style.userSelect = 'none'
   }
 
+  // The handle is a window splitter for the keyboard as well: the arrows along its axis step the
+  // size, Home and End take it to its bounds, and each step is kept the way a released drag is.
+  function onKey(e: KeyboardEvent) {
+    const grows = toValue(side) === 'left' || toValue(side) === 'top' ? 1 : -1
+    const [less, more] = axis === 'x' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
+    const current = from ? from() : size.value
+    const next = {
+      [more]: current + KEY_STEP * grows,
+      [less]: current - KEY_STEP * grows,
+      Home: min,
+      End: toValue(max),
+    }[e.key]
+    if (next === undefined) return
+    e.preventDefault()
+    size.value = clamp(next, min, toValue(max))
+    // After the patch, so an owner that measures the rendered size reads the new one.
+    void nextTick(() => onEnd?.())
+  }
+
+  const handle = computed(() => ({
+    role: 'separator',
+    tabindex: 0,
+    'aria-orientation': axis === 'x' ? ('vertical' as const) : ('horizontal' as const),
+    'aria-valuemin': min,
+    'aria-valuemax': toValue(max),
+    // A size of nought is the layout's own default, so the value is the one on screen.
+    'aria-valuenow': Math.round(size.value || (from ? from() : min)),
+  }))
+
   useEventListener(window, 'mousemove', onMove)
   useEventListener(window, 'mouseup', () => {
     if (!start) return
@@ -68,5 +100,5 @@ export function useResizeDrag(
   // drag never ended, so there is no size it was let go at.
   tryOnScopeDispose(release)
 
-  return { startDrag, dragging }
+  return { startDrag, dragging, onKey, handle }
 }

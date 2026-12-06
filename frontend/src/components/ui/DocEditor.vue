@@ -2,15 +2,17 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import EmptyState from './EmptyState.vue'
-import Icon, { type IconName } from './Icon.vue'
-import IconButton from './IconButton.vue'
+import DocFormatBar from './DocFormatBar.vue'
+import DocLinkBar from './DocLinkBar.vue'
+import DocToc from './DocToc.vue'
+import Icon from './Icon.vue'
 import MarkdownText from './MarkdownText.vue'
 import TextEditor from './TextEditor.vue'
 import { isCombo } from '../../lib/commands'
 import { markdownHeadings } from '../../lib/markdown'
 import { useMarkdownEditor, type DocCommand } from '../../composables/useMarkdownEditor'
 import { usePlatform } from '../../composables/usePlatform'
-import { t, type MessageKey } from '../../i18n'
+import { t } from '../../i18n'
 
 // Local to the editor, not in the shortcut registry; matched by physical key like the rest.
 const LINK_COMBO = 'mod+K'
@@ -43,8 +45,12 @@ const empty = computed(() => modelValue.trim() === '')
 
 const headings = computed(() => markdownHeadings(modelValue))
 
-const shallowestLevel = computed(() => headings.value.reduce((low, head) => Math.min(low, head.level), 3))
 const hasContents = computed(() => headings.value.length >= 3)
+
+// A bar rather than a dialog (DocLinkBar), so the editor keeps its selection while the URL is typed.
+const isLinkBarOpen = ref(false)
+const linkUrl = ref('https://')
+
 let scrollAfterOpen = false
 
 function addSection(section: { title: string; text: string }) {
@@ -65,31 +71,6 @@ function scrollToHeading(index: number) {
 const visual = useMarkdownEditor((text) => emit('update:modelValue', text))
 const { standing } = visual
 const openMenu = ref<'block' | 'more' | null>(null)
-
-function toggleMenu(menu: 'block' | 'more') {
-  openMenu.value = openMenu.value === menu ? null : menu
-}
-
-const blockLabel = computed(() => {
-  const named: Record<string, string> = {
-    h1: t('request.docs.heading1'),
-    h2: t('request.docs.heading2'),
-    h3: t('request.docs.heading3'),
-    blockquote: t('request.docs.quote'),
-    pre: t('request.docs.pre'),
-  }
-  return named[standing.block] ?? t('request.docs.text')
-})
-
-const blockItems = computed(() => [
-  { tag: 'p', label: t('request.docs.text'), style: 'font-size: var(--text-13); font-weight: 400;' },
-  { tag: 'h1', label: t('request.docs.heading1'), style: 'font-size: var(--text-17); font-weight: 650;' },
-  { tag: 'h2', label: t('request.docs.heading2'), style: 'font-size: var(--text-15); font-weight: 600;' },
-  { tag: 'h3', label: t('request.docs.heading3'), style: 'font-size: var(--text-14); font-weight: 600;' },
-] as const)
-
-// Anything that is not a heading is ticked as plain text.
-const blankBlock = computed(() => (/^(h[1-3])$/.test(standing.block) ? standing.block : 'p'))
 
 function runCommand(command: DocCommand | 'table') {
   if (command === 'table') {
@@ -115,68 +96,17 @@ function flushVisualText() {
   if (text !== modelValue) emit('update:modelValue', text)
 }
 
-// A bar rather than a dialog, so the editor keeps its selection while the URL is typed.
-const isLinkBarOpen = ref(false)
-const linkUrl = ref('https://')
-const linkEl = useTemplateRef<HTMLInputElement>('linkEl')
-
-watch(linkEl, (input) => {
-  input?.focus()
-  input?.select()
-}, { flush: 'post' })
-
 function openLink() {
   if (mode.value !== 'visual') return
   linkUrl.value = visual.linkAtCaret() || 'https://'
   isLinkBarOpen.value = true
 }
 
-// A separator goes before each group; letters stand in for marks without an icon.
-interface Tool {
-  key: string
-  hint: MessageKey
-  icon?: IconName
-  letter?: string
-  active?: () => boolean
-  run: () => void
-}
-
-const toolGroups: Tool[][] = [
-  [
-    { key: 'bold', hint: 'request.docs.boldTitle', letter: 'B', active: () => standing.bold, run: () => runCommand('bold') },
-    { key: 'italic', hint: 'request.docs.italicTitle', letter: 'I', active: () => standing.italic, run: () => runCommand('italic') },
-    { key: 'code', hint: 'request.docs.codeTitle', icon: 'Code', run: () => runCommand('code') },
-    { key: 'link', hint: 'request.docs.linkTitle', icon: 'Link', active: () => isLinkBarOpen.value, run: openLink },
-  ],
-  [
-    { key: 'ul', hint: 'request.docs.ulTitle', icon: 'List', active: () => standing.ul, run: () => runCommand('ul') },
-    { key: 'ol', hint: 'request.docs.olTitle', icon: 'ListOrdered', active: () => standing.ol, run: () => runCommand('ol') },
-  ],
-]
-
-const moreItems: { command: DocCommand | 'table'; label: MessageKey; icon: IconName }[] = [
-  { command: 'quote', label: 'request.docs.quote', icon: 'TextQuote' },
-  { command: 'pre', label: 'request.docs.pre', icon: 'SquareCode' },
-  { command: 'table', label: 'request.docs.table', icon: 'Table' },
-  { command: 'hr', label: 'request.docs.divider', icon: 'Minus' },
-]
-
 function applyLink() {
   const url = linkUrl.value.trim()
   isLinkBarOpen.value = false
   visual.link(url === 'https://' ? '' : url)
   visual.focus()
-}
-
-function onLinkKey(event: KeyboardEvent) {
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    applyLink()
-  }
-  if (event.key === 'Escape') {
-    event.stopPropagation()
-    isLinkBarOpen.value = false
-  }
 }
 
 // The visual editor exists only while visual editing is on.
@@ -296,101 +226,22 @@ defineExpose({
         </button>
       </div>
     </Teleport>
-    <div v-if="editing && mode === 'visual'" class="doc-head">
-      <div class="doc-tools">
-        <div class="doc-blk">
-          <IconButton
-            variant="bare"
-            size="bar"
-            class="doc-tb doc-blk-btn"
-            :class="{ on: openMenu === 'block' }"
-            :hint="t('request.docs.styleTitle')"
-            @mousedown.prevent="toggleMenu('block')"
-          >
-            <span class="cap-line">{{ blockLabel }}</span>
-            <Icon name="ChevronDown" :size="9" :stroke-width="3" class="doc-blk-caret" />
-          </IconButton>
-          <div v-if="openMenu === 'block'" class="doc-pop doc-blk-pop">
-            <button
-              v-for="item in blockItems"
-              :key="item.tag"
-              type="button"
-              class="doc-blk-item"
-              :style="item.style"
-              @mousedown.prevent="runCommand(item.tag)"
-            >
-              <span class="cap-line">{{ item.label }}</span>
-              <Icon
-                v-if="blankBlock === item.tag"
-                name="Check"
-                :size="12"
-                class="doc-check"
-              />
-            </button>
-          </div>
-        </div>
+    <DocFormatBar
+      v-if="editing && mode === 'visual'"
+      v-model:open-menu="openMenu"
+      :standing
+      :link-open="isLinkBarOpen"
+      @command="runCommand"
+      @link="openLink"
+    />
 
-        <template v-for="(group, index) in toolGroups" :key="index">
-          <span class="doc-sep"></span>
-          <IconButton
-            v-for="tool in group"
-            :key="tool.key"
-            variant="bare"
-            size="bar"
-            class="doc-tb"
-            :class="{ on: tool.active?.() }"
-            :hint="t(tool.hint)"
-            @mousedown.prevent="tool.run()"
-          >
-            <span v-if="tool.letter" class="doc-letter cap-line" :class="`doc-${tool.key}`">{{ tool.letter }}</span>
-            <Icon v-else-if="tool.icon" :name="tool.icon" :size="14" />
-          </IconButton>
-        </template>
 
-        <div class="doc-more">
-          <IconButton
-            variant="bare"
-            size="bar"
-            class="doc-tb"
-            :class="{ on: openMenu === 'more' }"
-            :hint="t('request.docs.moreTitle')"
-            @mousedown.prevent="toggleMenu('more')"
-          >
-            <Icon name="Ellipsis" :size="12" />
-          </IconButton>
-          <div v-if="openMenu === 'more'" class="doc-pop doc-more-pop">
-            <button
-              v-for="item in moreItems"
-              :key="item.command"
-              type="button"
-              class="doc-more-item"
-              @mousedown.prevent="runCommand(item.command)"
-            >
-              <Icon :name="item.icon" :size="12" />
-              <span class="cap-line">{{ t(item.label) }}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="editing && isLinkBarOpen" class="doc-link-bar">
-      <span class="doc-link-label">{{ t('request.docs.link') }}</span>
-      <input
-        ref="linkEl"
-        v-model="linkUrl"
-        class="doc-link-input"
-        spellcheck="false"
-        placeholder="https://"
-        @keydown="onLinkKey"
-      />
-      <button type="button" class="doc-link-cancel" @click="isLinkBarOpen = false">
-        {{ t('common.cancel') }}
-      </button>
-      <button type="button" class="doc-link-apply" @click="applyLink">
-        {{ t('request.docs.apply') }}
-      </button>
-    </div>
+    <DocLinkBar
+      v-if="editing && isLinkBarOpen"
+      v-model="linkUrl"
+      @apply="applyLink"
+      @cancel="isLinkBarOpen = false"
+    />
 
     <template v-if="editing">
       <div v-if="mode === 'visual'" ref="scrollEl" class="doc-scroll doc-scroll-visual">
@@ -403,6 +254,7 @@ defineExpose({
         class="doc-src"
         language="markdown"
         :placeholder="`# ${t('request.docs.heading1')}`"
+        :label="t('request.docs.source')"
         :model-value="modelValue"
         @update:model-value="emit('update:modelValue', $event)"
       />
@@ -419,33 +271,13 @@ defineExpose({
           <div class="doc-body" @dblclick="start">
             <MarkdownText :text="modelValue" />
           </div>
-          <div v-if="hasContents || suggestions.length" class="doc-toc" data-toc>
-            <span class="doc-toc-title">{{ t('request.docs.onPage') }}</span>
-            <button
-              v-for="(head, i) in headings"
-              :key="i"
-              type="button"
-              class="doc-toc-item"
-              :class="{ lead: head.level === shallowestLevel }"
-              :style="{ paddingLeft: `calc(0.5rem + ${(head.level - shallowestLevel) * 12}px)` }"
-              @click="scrollToHeading(i)"
-            >
-              {{ head.label }}
-            </button>
-            <template v-if="suggestions.length">
-              <span class="doc-toc-title doc-toc-add">{{ t('request.docs.addToPage') }}</span>
-              <button
-                v-for="section in suggestions"
-                :key="section.title"
-                type="button"
-                class="doc-toc-item doc-toc-suggestion"
-                @click="addSection(section)"
-              >
-                <Icon name="Plus" :size="12" />
-                {{ section.title }}
-              </button>
-            </template>
-          </div>
+          <DocToc
+            v-if="hasContents || suggestions.length"
+            :headings
+            :suggestions
+            @jump="scrollToHeading"
+            @add="addSection"
+          />
         </div>
       </div>
     </template>
@@ -462,175 +294,6 @@ defineExpose({
 .doc-actions {
   @apply inline-flex flex-none items-center self-end;
   gap: 0.25rem;
-}
-
-.doc-head {
-  @apply flex flex-none items-center;
-  box-sizing: border-box;
-  min-height: 2.75rem;
-  gap: 0.5rem;
-  padding: 0.5rem 1rem 0.5rem 0.875rem;
-  border-bottom: 1px solid var(--line2);
-}
-
-.doc-tools {
-  @apply flex flex-none items-center min-w-0;
-  gap: 0.0625rem;
-}
-
-.doc-tools :deep(.doc-tb.on) {
-  @apply text-text;
-  background: var(--bg-hover);
-}
-
-.doc-tools :deep(.doc-tb) {
-  min-width: 1.75rem;
-  height: 1.75rem;
-  border-radius: 0.4375rem;
-}
-
-.doc-letter {
-  font-size: var(--text-14);
-  font-weight: 700;
-}
-
-.doc-italic {
-  font-family: Georgia, serif;
-  font-size: var(--text-14);
-  font-weight: 500;
-  font-style: italic;
-}
-
-.doc-sep {
-  @apply flex-none;
-  width: 1px;
-  height: 1rem;
-  background: var(--border);
-  margin: 0 0.1875rem;
-}
-
-.doc-blk,
-.doc-more {
-  @apply relative flex-none;
-}
-
-.doc-tools :deep(.doc-blk-btn) {
-  width: 6.5rem;
-  justify-content: space-between;
-  gap: 0.3125rem;
-  padding: 0 0.3125rem 0 0.5rem;
-  font-size: var(--text-13);
-}
-
-.doc-blk-caret {
-  @apply flex-none text-text-tertiary;
-}
-
-.doc-pop {
-  @apply absolute flex flex-col;
-  z-index: 21;
-  border-radius: 0.75rem;
-  background: var(--pop);
-  backdrop-filter: var(--blur-overlay);
-  -webkit-backdrop-filter: var(--blur-overlay);
-  box-shadow: var(--popshadow);
-  padding: 0.3125rem;
-  gap: 0.0625rem;
-}
-
-.doc-blk-pop {
-  left: 0;
-  top: 2rem;
-  width: 12.5rem;
-}
-
-.doc-blk-item {
-  @apply flex items-center justify-between cursor-pointer border-0 bg-transparent text-text;
-  height: 2.125rem;
-  padding: 0 0.625rem;
-  border-radius: 0.5rem;
-  font-family: inherit;
-}
-
-.doc-blk-item:hover,
-.doc-more-item:hover {
-  background: var(--bg-hover);
-}
-
-.doc-check {
-  @apply text-accent;
-}
-
-.doc-more-pop {
-  right: 0;
-  top: 2rem;
-  width: 12.5rem;
-}
-
-.doc-more-item {
-  @apply flex items-center cursor-pointer border-0 bg-transparent text-text;
-  height: 2rem;
-  gap: 0.625rem;
-  padding: 0 0.625rem;
-  border-radius: 0.5rem;
-  font-family: inherit;
-  font-size: inherit;
-}
-
-.doc-link-bar {
-  @apply flex flex-none items-center;
-  height: 2.5rem;
-  gap: 0.5rem;
-  padding: 0 0.75rem 0 1rem;
-  background: var(--raise);
-  border-bottom: 1px solid var(--line2);
-}
-
-.doc-link-label {
-  @apply flex-none text-text-secondary;
-  font-size: var(--text-12);
-}
-
-.doc-link-input {
-  @apply flex-1 min-w-0;
-  height: 1.75rem;
-  box-sizing: border-box;
-  border: 0;
-  outline: none;
-  border-radius: 0.4375rem;
-  background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft);
-  padding: 0 0.625rem;
-  font-family: var(--mono);
-  font-size: var(--text-13);
-  color: var(--text);
-}
-
-.doc-link-cancel {
-  @apply flex-none cursor-pointer border-0 bg-transparent text-text-secondary;
-  height: 1.75rem;
-  padding: 0 0.625rem;
-  border-radius: 0.4375rem;
-  font-family: inherit;
-  font-size: var(--text-13);
-}
-
-.doc-link-cancel:hover {
-  background: var(--bg-hover);
-}
-
-.doc-link-apply {
-  @apply flex-none cursor-pointer border-0 font-semibold text-text;
-  height: 1.75rem;
-  padding: 0 0.75rem;
-  border-radius: 0.4375rem;
-  background: var(--chip);
-  font-family: inherit;
-  font-size: var(--text-13);
-}
-
-.doc-link-apply:hover {
-  background: var(--bg-hover);
 }
 
 .doc-scroll {
@@ -663,56 +326,6 @@ defineExpose({
   outline: none;
   white-space: pre-wrap;
   word-wrap: break-word;
-}
-
-.doc-toc {
-  flex: 0 0 11.25rem;
-  position: sticky;
-  top: 0;
-  align-self: flex-start;
-  display: flex;
-  flex-direction: column;
-  gap: 0.0625rem;
-  padding-top: 0.125rem;
-}
-
-@container (max-width: 45rem) {
-  .doc-toc {
-    display: none !important;
-  }
-}
-
-.doc-toc-title {
-  @apply text-text-tertiary;
-  font-size: var(--text-12);
-  padding: 0 0.5rem 0.3125rem;
-}
-
-.doc-toc-item {
-  @apply block cursor-default border-0 bg-transparent text-left text-text-secondary;
-  padding: 0.25rem 0.5rem;
-  border-radius: 0.3125rem;
-  font-family: inherit;
-  font-size: var(--text-13);
-  line-height: 1.35;
-}
-
-.doc-toc-item.lead {
-  @apply text-text;
-}
-
-.doc-toc-add {
-  padding-top: 1rem;
-}
-
-.doc-toc-suggestion {
-  @apply flex items-center text-accent cursor-pointer;
-  gap: 0.3125rem;
-}
-
-.doc-toc-item:hover {
-  @apply text-text;
-  background: var(--bg-hover);
 }
 
 .doc-src :deep(.cm-content) {

@@ -37,10 +37,10 @@ const shown = useShownWhileOpen(open, () => ({ name: name.value, url: url.value 
   <Modal
     :open="open"
     :title="t('publications.unpublishQuestion', { name: shown.name })"
+    :description="t('publications.unpublishBody', { url: shown.url })"
     variant="ask"
     @close="publications.cancelUnpublish()"
   >
-    <span class="why">{{ t('publications.unpublishBody', { url: shown.url }) }}</span>
     <template #foot>
       <DialogButton @click="publications.cancelUnpublish()">{{ t('common.cancel') }}</DialogButton>
       <DialogButton danger @click="publications.confirmUnpublish()">
@@ -49,13 +49,3 @@ const shown = useShownWhileOpen(open, () => ({ name: name.value, url: url.value 
     </template>
   </Modal>
 </template>
-
-<style scoped>
-@reference "../../style.css";
-
-.why {
-  @apply text-13 text-text-secondary;
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-</style>
