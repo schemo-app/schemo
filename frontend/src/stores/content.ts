@@ -1,15 +1,14 @@
-import { computed, effectScope, reactive, ref, shallowReactive, type ComputedRef, type Ref, watch } from 'vue'
+import { computed, effectScope, reactive, ref, shallowReactive, type ComputedRef, type Ref } from 'vue'
 import { TabKind, type Draft, type DraftID, type Record as RequestRecord, type ResponseExample, type Tab } from '../../bindings/schemo/internal/domain'
-import { Drafts, type NodeEditor, History } from '../../bindings/schemo/internal/request'
+import { Drafts, type NodeEditor } from '../../bindings/schemo/internal/request'
 import type { RequestSource } from '../lib/requestSource'
 import { freshResponseView, type ResponseViewState } from '../lib/responseView'
 import { t } from '../i18n'
 import { callOrToast } from '../lib/calls'
 import { useDraft } from '../composables/useDraft'
-import { useDebounceFn } from '@vueuse/core'
-import { Collections } from '../../bindings/schemo/internal/workspace'
-import { FLUSH_MS } from '../composables/useDeferredWrite'
-import { readMissingBodies, recordView, type RecordBodies, type RecordView } from '../lib/requestRecord'
+import { useNodeExamples } from '../composables/useNodeExamples'
+import { useShownRecord } from '../composables/useShownRecord'
+import type { RecordView } from '../lib/requestRecord'
 
 export interface TabInstance {
   kind: TabKind
@@ -380,90 +379,4 @@ function pageInstance(tab: Tab): PageInstance {
     ensure: () => Promise.resolve(),
     close: () => undefined,
   }
-}
-
-// Kept in the store: the response's "to examples" writes the same list, and a tab is not a component
-// whose unmount would flush a deferred write.
-function useNodeExamples(node: Ref<NodeEditor | null>) {
-  const responses = ref<ResponseExample[]>([])
-  let pending = false
-  // A write that fires after the list was written finds nothing pending and does nothing.
-  const writeLater = useDebounceFn(() => void flushExamples(), FLUSH_MS)
-
-  async function flushExamples() {
-    if (!pending) return
-    pending = false
-    const id = node.value?.node.id
-    if (!id) return
-    const saved = await callOrToast(
-      Collections.SaveExamples(id, responses.value),
-      'collections.saveFailed'
-    )
-    if (saved && node.value) node.value = { ...node.value, node: saved }
-  }
-
-  function saveExamples(list: ResponseExample[]) {
-    responses.value = list
-    pending = true
-    void writeLater()
-  }
-
-  // What the tree answers while nobody is typing: the node is re-read on every open and save, and a
-  // list mid-edit is the pane's own until it has been written.
-  watch(
-    node,
-    (now) => {
-      if (pending) return
-      responses.value = now?.node.responses ?? []
-    },
-    { immediate: true }
-  )
-
-  return { responses, saveExamples, flushExamples }
-}
-
-// A failed record is the caller's to handle; a failed body only leaves that body empty.
-async function readRecord(id: string): Promise<{ record: RequestRecord; bodies: RecordBodies }> {
-  const record = await History.Record(id)
-  // A body pruned or withheld is not a record lost: it opens with what is left of it.
-  const bodies = await readMissingBodies(record, (side) => History.Body(id, side).catch(() => undefined))
-  return { record, bodies }
-}
-
-// The answer a request tab shows. Several things ask to show one — a send finishing, a row of the
-// history, the tab opening — and the last to ask wins: a read that lands after a newer ask is dropped.
-function useShownRecord(isClosed: () => boolean) {
-  const record = ref<RequestRecord | null>(null)
-  const bodies = ref<RecordBodies>({})
-  let latest = 0
-
-  const response = computed(() => (record.value ? recordView(record.value, bodies.value) : null))
-
-  /** Takes a place in the line of askers; a read started under it lands only if nobody asks after. */
-  const ask = () => ++latest
-
-  /** Reads a record by name and shows it, unless a newer ask or the tab's closing came first. */
-  async function load(id: string, turn: number) {
-    const read = await callOrToast(readRecord(id), 'response.openFailed')
-    if (!read || isClosed() || turn !== latest) return
-    record.value = read.record
-    bodies.value = read.bodies
-  }
-
-  /** Shows a record: one in hand at once, its bodies as soon as they are read. */
-  async function show(shown: RequestRecord | string) {
-    const turn = ask()
-    if (isClosed()) return
-    if (typeof shown !== 'string') {
-      bodies.value = {}
-      record.value = shown
-      if (shown.active || shown.skipped) return
-    }
-    await load(typeof shown === 'string' ? shown : shown.id, turn)
-  }
-
-  /** Drops whatever is still being read. */
-  const cancel = () => void ask()
-
-  return { record, response, show, ask, load, cancel }
 }
