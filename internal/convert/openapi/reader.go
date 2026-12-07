@@ -39,6 +39,7 @@ func (r *reader) collection() domain.Collection {
 	r.root = newFolderNode("")
 	r.describeFolders(tags, split)
 	r.place(operations, split)
+	r.root.order(folderRanks(tags, split))
 
 	collection := r.root.collection()
 	collection.Name = cmp.Or(strings.TrimSpace(r.doc.Info.Title), "OpenAPI")
@@ -79,8 +80,9 @@ func (r *reader) operations() []taggedOperation {
 	return operations
 }
 
-// tagOrder is every tag once: first the ones operations use, in the order they use them, then the
-// declared ones no operation uses.
+// tagOrder is every tag once: first the ones the document declares, in the order it declares them —
+// OpenAPI gives that order to tools for grouping — then the ones only operations use, in the order
+// the walk meets them.
 func (r *reader) tagOrder(operations []taggedOperation) []string {
 	tags := []string{}
 	seen := map[string]bool{}
@@ -90,13 +92,13 @@ func (r *reader) tagOrder(operations []taggedOperation) []string {
 			tags = append(tags, tag)
 		}
 	}
+	for _, declared := range r.doc.Tags {
+		add(declared.Name)
+	}
 	for _, one := range operations {
 		for _, tag := range one.tags {
 			add(tag)
 		}
-	}
-	for _, declared := range r.doc.Tags {
-		add(declared.Name)
 	}
 	return tags
 }

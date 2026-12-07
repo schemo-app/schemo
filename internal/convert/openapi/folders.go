@@ -1,6 +1,7 @@
 package openapi
 
 import (
+	"slices"
 	"strings"
 
 	"schemo/internal/domain"
@@ -50,6 +51,40 @@ func (f *folderNode) collection() domain.Collection {
 	}
 	return collection
 }
+
+// order puts the folders of every level in the order of their ranks, keyed by the path from here.
+// Folders are made as the walk meets their requests, so this is what gives them the tags' order.
+func (f *folderNode) order(ranks map[string]int) {
+	f.orderUnder(nil, ranks)
+}
+
+func (f *folderNode) orderUnder(path []string, ranks map[string]int) {
+	rank := func(child *folderNode) int {
+		return ranks[segmentsKey(append(slices.Clone(path), child.name))]
+	}
+	slices.SortStableFunc(f.children, func(a, b *folderNode) int { return rank(a) - rank(b) })
+	for _, child := range f.children {
+		child.orderUnder(append(slices.Clone(path), child.name), ranks)
+	}
+}
+
+// folderRanks ranks each folder the tags make by the first tag that opens it, so a parent stands
+// where its earliest tag does and its folders follow their own tags inside it.
+func folderRanks(tags []string, split bool) map[string]int {
+	ranks := map[string]int{}
+	for at, tag := range tags {
+		segments := tagSegments(tag, split)
+		for depth := 1; depth <= len(segments); depth++ {
+			key := segmentsKey(segments[:depth])
+			if _, ranked := ranks[key]; !ranked {
+				ranks[key] = at
+			}
+		}
+	}
+	return ranks
+}
+
+func segmentsKey(segments []string) string { return strings.Join(segments, "\x00") }
 
 // tagSegments splits a tag on `/` only when the document's tags form a hierarchy.
 func tagSegments(tag string, shouldSplit bool) []string {
