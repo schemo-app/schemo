@@ -588,13 +588,13 @@ func fieldsOf(example string) ([]snapshotv1.Field, error) {
 
 // jsonType is the word a page writes beside a field, from the shape of the example's value.
 func jsonType(value any) string {
-	switch value.(type) {
+	switch value := value.(type) {
 	case nil:
 		return "null"
 	case bool:
 		return "boolean"
 	case json.Number:
-		if _, err := value.(json.Number).Int64(); err == nil {
+		if _, err := value.Int64(); err == nil {
 			return "integer"
 		}
 		return "number"
