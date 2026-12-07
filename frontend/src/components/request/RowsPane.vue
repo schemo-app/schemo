@@ -138,7 +138,7 @@ function patchValue(id: string, value: string) {
 </script>
 
 <template>
-  <div class="rows-pane" :class="[kind, { 'is-described': described }]">
+  <div class="rows-pane" :class="kind">
     <Teleport :to="toolbar" :disabled="!toolbar">
       <button
         type="button"
@@ -228,7 +228,6 @@ function patchValue(id: string, value: string) {
         <template #value-suffix>
           <span class="paste-hint">{{ t('request.pane.pasteHint', {shortcut: shortcut('V')}) }}</span>
         </template>
-        <span v-if="described"></span>
       </RowCreate>
 
       <template v-if="kind === 'headers'">
@@ -296,10 +295,6 @@ function patchValue(id: string, value: string) {
   --key-width: min(13.75rem, 40%);
   --row-columns: 1.375rem var(--key-width) minmax(0, 1fr) 1.75rem;
   --create-cell-padding: 0 0.5rem;
-}
-
-.rows-pane.is-described {
-  --row-columns: 1.375rem var(--key-width) minmax(0, 1fr) minmax(0, 1fr) 1.75rem;
 }
 
 .kv {
