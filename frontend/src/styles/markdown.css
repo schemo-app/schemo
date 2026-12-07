@@ -96,6 +96,62 @@
   margin-bottom: 0;
 }
 
+/* A callout: a quote the author marked with a kind, in that kind's colour, with its icon and title.
+   The edge is a border, so it is still drawn when the system forces its own colours. */
+
+[data-md] .callout {
+  --callout: var(--text-secondary);
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in oklab, var(--callout) 32%, transparent);
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--callout) 7%, transparent);
+}
+
+[data-md] .callout > :last-child {
+  margin-bottom: 0;
+}
+
+[data-md] .callout-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 0.3125rem;
+  color: var(--callout);
+  font-weight: 600;
+}
+
+[data-md] .callout-icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-md] .callout-note {
+  --callout: var(--blue);
+}
+
+[data-md] .callout-tip {
+  --callout: var(--green-text);
+}
+
+[data-md] .callout-important {
+  --callout: var(--purple);
+}
+
+[data-md] .callout-warning {
+  --callout: var(--orange-text);
+}
+
+[data-md] .callout-caution {
+  --callout: var(--red-text);
+}
+
 [data-md] table {
   border-collapse: collapse;
   margin: 0 0 14px;

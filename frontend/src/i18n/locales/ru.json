@@ -1372,6 +1372,13 @@
     "varReplaceTitle": "Заменить «{name}» в «{where}»?",
     "varReplaceSub": "Переменная с таким именем уже есть, её значение будет заменено."
   },
+  "callouts": {
+    "note": "Примечание",
+    "tip": "Совет",
+    "important": "Важно",
+    "warning": "Внимание",
+    "caution": "Осторожно"
+  },
   "publications": {
     "title": "Публикации",
     "share": "Поделиться",
