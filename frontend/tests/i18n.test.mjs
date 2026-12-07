@@ -3,7 +3,7 @@ import { afterEach, test } from 'node:test'
 import { readTranslations } from '../scripts/check-translations.mjs'
 import { vite } from './vite.mjs'
 
-const { catalogues } = readTranslations()
+const { catalogues, languages } = readTranslations()
 
 const load = await vite()
 const { currentLocale, loadCatalogue, resolveLocale, setLocale, setMessages, t, te } = await load('/src/i18n/index.ts')
@@ -15,8 +15,11 @@ afterEach(() => {
 test('system language negotiation honors preference order and regional variants', () => {
   assert.equal(resolveLocale(['ru-RU', 'en-US']), 'ru')
   assert.equal(resolveLocale(['en-GB', 'ru']), 'en')
-  assert.equal(resolveLocale(['de-DE', 'ru-RU']), 'ru')
-  assert.equal(resolveLocale(['de-DE']), 'en')
+  assert.equal(resolveLocale(['tlh', 'ru-RU']), 'ru')
+  assert.equal(resolveLocale(['tlh']), 'en')
+  for (const code of Object.keys(languages)) {
+    assert.equal(resolveLocale([`${code}-ZZ`, 'en']), code)
+  }
   assert.equal(resolveLocale(['invalid!', 'ru-RU']), 'ru')
 })
 

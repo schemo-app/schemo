@@ -6,7 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"os"
+	"io/fs"
+	"schemo/frontend/src/i18n"
 	"schemo/internal/domain"
 	"strings"
 	"testing"
@@ -850,9 +851,13 @@ func TestDescriptionSections(t *testing.T) {
 }
 
 func TestLocalizedDescriptionHeadings(t *testing.T) {
-	for _, locale := range []string{"en", "ru"} {
-		t.Run(locale, func(t *testing.T) {
-			raw, err := os.ReadFile("../../frontend/src/i18n/locales/" + locale + ".json")
+	files, err := fs.Glob(i18n.Locales, "locales/*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		t.Run(file, func(t *testing.T) {
+			raw, err := fs.ReadFile(i18n.Locales, file)
 			if err != nil {
 				t.Fatal(err)
 			}

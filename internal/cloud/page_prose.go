@@ -2,6 +2,10 @@ package cloud
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"schemo/frontend/src/i18n"
 	"strings"
 
 	snapshotv1 "github.com/schemo-app/proto/snapshot/v1"
@@ -84,17 +88,44 @@ func headingTitle(heading *ast.Heading, source []byte) string {
 	return title.String()
 }
 
-func proseSection(title string) string {
-	switch strings.ToLower(strings.Join(strings.Fields(title), " ")) {
-	case "authorization", "authentication", "auth", "авторизация":
-		return "auth"
-	case "errors", "ошибки":
-		return "errors"
-	case "limits", "rate limits", "limitations", "лимиты", "ограничения":
-		return "limits"
-	default:
-		return ""
+// sectionNames maps a heading, as normalName writes it, to the public section it opens: the section's
+// title in every catalogue the window has, and the other names each catalogue lists for it.
+var sectionNames = namesOfSections()
+
+func namesOfSections() map[string]string {
+	files, err := fs.Glob(i18n.Locales, "locales/*.json")
+	if err != nil || len(files) == 0 {
+		panic(fmt.Sprintf("cloud: no catalogues to name sections from: %v", err))
 	}
+	names := map[string]string{}
+	for _, file := range files {
+		raw, err := fs.ReadFile(i18n.Locales, file)
+		if err != nil {
+			panic(err)
+		}
+		var catalogue struct {
+			Collections map[string]string `json:"collections"`
+		}
+		if err := json.Unmarshal(raw, &catalogue); err != nil {
+			panic(fmt.Sprintf("cloud: %s: %v", file, err))
+		}
+		for key, section := range map[string]string{"docsAuthorization": "auth", "docsErrors": "errors", "docsLimits": "limits"} {
+			for _, name := range append(strings.Split(catalogue.Collections[key+"Also"], ","), catalogue.Collections[key]) {
+				if name := normalName(name); name != "" {
+					names[name] = section
+				}
+			}
+		}
+	}
+	return names
+}
+
+func normalName(title string) string {
+	return strings.ToLower(strings.Join(strings.Fields(title), " "))
+}
+
+func proseSection(title string) string {
+	return sectionNames[normalName(title)]
 }
 
 func lineEnd(source []byte, start int) int {

@@ -248,6 +248,7 @@ export function paneSource(instance: RequestInstance) {
     nodeId: computed(() => instance.node.value?.node.id ?? null),
     // Bound to a saved request: it can inherit auth, and it is saved in place rather than as new.
     bound: computed(() => instance.node.value !== null),
+    bodyFields: computed(() => instance.node.value?.node.bodyFields ?? []),
     responses: instance.responses,
     saveExamples: instance.saveExamples,
     flushExamples: instance.flushExamples,

@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkStringify from 'remark-stringify'
+import { readTranslations } from '../scripts/check-translations.mjs'
 import { vite } from './vite.mjs'
 
-const catalogs = Object.fromEntries(await Promise.all(['en', 'ru'].map(async locale =>
-  [locale, JSON.parse(await readFile(new URL(`../src/i18n/locales/${locale}.json`, import.meta.url), 'utf8'))],
-)))
+const { catalogues: catalogs } = readTranslations()
 globalThis.calloutLocale = 'ru'
 globalThis.calloutCatalog = key => key.split('.').reduce((value, part) => value[part], catalogs[globalThis.calloutLocale])
 
@@ -30,7 +28,7 @@ test('a quote marked with a kind is a callout titled in the window language, wha
   assert.doesNotMatch(html, /\[!WARNING\]|<blockquote>/)
   assert.match(html, /<svg class="callout-icon" viewBox="0 0 24 24" aria-hidden="true">/)
 
-  for (const locale of ['en', 'ru']) {
+  for (const locale of Object.keys(catalogs)) {
     globalThis.calloutLocale = locale
     for (const kind of ['note', 'tip', 'important', 'warning', 'caution']) {
       for (const marker of [kind, kind.toUpperCase(), kind[0].toUpperCase() + kind.slice(1)]) {

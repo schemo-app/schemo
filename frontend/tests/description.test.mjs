@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import { after, test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { createRenderer, h, nextTick, reactive } from 'vue'
+import { readTranslations } from '../scripts/check-translations.mjs'
 import { clientComponent, vite } from './vite.mjs'
 
-const catalogs = await Promise.all(['en', 'ru'].map(async locale =>
-  JSON.parse(await readFile(new URL(`../src/i18n/locales/${locale}.json`, import.meta.url), 'utf8')),
-))
+// English first: the window under test speaks it.
+const { catalogues } = readTranslations()
+const catalogs = [catalogues.en, ...Object.entries(catalogues).filter(([code]) => code !== 'en').map(([, catalog]) => catalog)]
 const message = key => key.split('.').reduce((value, part) => value[part], catalogs[0])
 globalThis.descriptionCatalog = message
 globalThis.window = { addEventListener() {}, removeEventListener() {} }
