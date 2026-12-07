@@ -31,7 +31,7 @@ func TestProseSectionsAreNamedByEveryCatalogue(t *testing.T) {
 			if got := proseSection("  " + strings.ToUpper(title) + " "); got != want {
 				t.Errorf("%s: %q opens %q, want %q", file, title, got, want)
 			}
-			for _, other := range strings.Split(catalogue.Collections[key+"Also"], ",") {
+			for other := range strings.SplitSeq(catalogue.Collections[key+"Also"], ",") {
 				if other = strings.TrimSpace(other); other != "" && proseSection(other) != want {
 					t.Errorf("%s: %q does not open %q", file, other, want)
 				}
