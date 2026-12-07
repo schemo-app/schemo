@@ -18,7 +18,7 @@ const { source } = defineProps<{ source: RequestSource }>()
 
 const picked = ref(0)
 const fresh = ref(-1)
-const pane = ref<'body' | 'headers' | 'fields'>('body')
+const pane = ref<'body' | 'headers'>('body')
 const rpcStatus = computed(() => protocolOf(source.protocol).status === 'grpc')
 const example = computed(() => source.responses[picked.value])
 const keepable = computed(() => {
