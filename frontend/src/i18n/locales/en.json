@@ -1372,6 +1372,13 @@
     "varReplaceTitle": "Replace “{name}” in “{where}”?",
     "varReplaceSub": "A variable with this name already exists, its value will be replaced."
   },
+  "callouts": {
+    "note": "Note",
+    "tip": "Tip",
+    "important": "Important",
+    "warning": "Warning",
+    "caution": "Caution"
+  },
   "publications": {
     "title": "Publications",
     "share": "Share",

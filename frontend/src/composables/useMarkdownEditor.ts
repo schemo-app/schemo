@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import type { Editor } from '@milkdown/kit/core'
 import type { EditorState } from '@milkdown/kit/prose/state'
+import { keepCalloutMarker } from '../lib/callouts'
 
 /** What the caret stands in, for the marks the toolbar lights. */
 export interface Standing {
@@ -69,6 +70,11 @@ export function useMarkdownEditor(onChange: (markdown: string) => void) {
       .config((ctx) => {
         ctx.set(core.rootCtx, host)
         ctx.set(core.defaultValueCtx, markdown)
+        // A callout's marker must come back out as it went in, not as `\[!WARNING]`.
+        ctx.update(core.remarkStringifyOptionsCtx, (options) => ({
+          ...options,
+          handlers: { ...options.handlers, text: keepCalloutMarker },
+        }))
         ctx.update(core.editorViewOptionsCtx, (options) => ({
           ...options,
           attributes: { 'data-md': '', spellcheck: 'true' },
