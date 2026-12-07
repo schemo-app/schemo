@@ -1,6 +1,7 @@
 package openapi
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -152,6 +153,9 @@ func (w *writer) operation(node domain.CollectionNode, tag string) {
 	if strings.TrimSpace(node.Description) != "" {
 		op["description"] = node.Description
 	}
+	if node.Deprecated {
+		op["deprecated"] = true
+	}
 	if tag != "" {
 		op["tags"] = []any{tag}
 	}
@@ -184,10 +188,7 @@ func writtenResponses(node domain.CollectionNode) map[string]any {
 		if status == 0 {
 			status = 200
 		}
-		description := strings.TrimSpace(one.Name)
-		if description == "" {
-			description = "Example"
-		}
+		description := cmp.Or(strings.TrimSpace(one.Description), strings.TrimSpace(one.Name), "Example")
 		entry := map[string]any{"description": description}
 		if one.Body != "" {
 			mime := domain.MediaJSON
@@ -197,7 +198,11 @@ func writtenResponses(node domain.CollectionNode) map[string]any {
 					mime = header.Value
 				}
 			}
-			entry["content"] = map[string]any{mime: map[string]any{"example": one.Body}}
+			media := map[string]any{"example": one.Body}
+			if len(one.Fields) > 0 {
+				media["schema"] = fieldsSchema(one.Fields)
+			}
+			entry["content"] = map[string]any{mime: media}
 		}
 		// One answer per status in this format, so a second example of the same code is the later
 		// one — the map decides that, rather than a key nobody could write.
@@ -245,8 +250,25 @@ func pathParameter(name string, rows []domain.Row) map[string]any {
 		if row.Description != "" {
 			parameter["description"] = row.Description
 		}
+		described(parameter, row.Schema)
 	}
 	return parameter
+}
+
+// described writes what a row's schema declares onto the parameter written for it.
+func described(parameter map[string]any, schema *domain.Schema) {
+	if schema == nil {
+		return
+	}
+	if schema.Type != "" {
+		parameter["schema"] = schemaMap(*schema)
+	}
+	if schema.Required {
+		parameter["required"] = true
+	}
+	if schema.Deprecated {
+		parameter["deprecated"] = true
+	}
 }
 
 // headerElsewhere are headers OpenAPI states elsewhere; their rows are dropped, so pasted tokens stay out.
@@ -274,6 +296,7 @@ func rowParameters(node domain.CollectionNode) []any {
 		if row.Description != "" {
 			parameter["description"] = row.Description
 		}
+		described(parameter, row.Schema)
 		out = append(out, parameter)
 	}
 	for _, row := range node.Headers {
@@ -292,6 +315,7 @@ func rowParameters(node domain.CollectionNode) []any {
 		if row.Description != "" {
 			parameter["description"] = row.Description
 		}
+		described(parameter, row.Schema)
 		out = append(out, parameter)
 	}
 	return out
@@ -305,7 +329,11 @@ func bodyOf(node domain.CollectionNode) map[string]any {
 		if node.Body == "" {
 			return nil
 		}
-		return mediaOf(domain.MediaJSON, jsonExample(node.Body))
+		body := mediaOf(domain.MediaJSON, jsonExample(node.Body))
+		if len(node.BodyFields) > 0 {
+			body["content"].(map[string]any)[domain.MediaJSON].(map[string]any)["schema"] = fieldsSchema(node.BodyFields)
+		}
+		return body
 	case domain.BodyXML:
 		if node.Body == "" {
 			return nil

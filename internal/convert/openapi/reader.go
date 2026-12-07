@@ -213,6 +213,7 @@ func (r *reader) request(
 		Method:      strings.ToUpper(method),
 		Description: strings.TrimSpace(op.Description),
 		Operation:   domain.OperationKey(method, path),
+		Deprecated:  op.Deprecated,
 	}
 
 	address := r.server + path
@@ -232,6 +233,9 @@ func (r *reader) request(
 	return node
 }
 
+// responsesOf is one example for each status the operation declares, or one for each named example
+// a status carries. A status with no body is still an example: a page lists every status, and an
+// empty one says there is no content.
 func responsesOf(op operation) []domain.ResponseExample {
 	out := []domain.ResponseExample{}
 	for _, key := range slices.Sorted(maps.Keys(op.Responses)) {
@@ -240,17 +244,25 @@ func responsesOf(op operation) []domain.ResponseExample {
 		if number, err := strconv.Atoi(key); err == nil {
 			status = number
 		}
-		name := strings.TrimSpace(declared.Description)
-		if name == "" {
-			name = key
-		}
-		one := domain.ResponseExample{Name: name, Status: status}
+		description := strings.TrimSpace(declared.Description)
+		one := domain.ResponseExample{Name: cmp.Or(description, key), Status: status, Description: description}
 
 		if len(declared.Content) > 0 {
 			mime, media := pickMedia(declared.Content)
 			one.Headers = append(one.Headers, domain.HeaderPair{Name: "Content-Type", Value: mime})
+			one.Fields = fieldsOf(media.Schema)
+			if named := namedExamples(media.Examples); media.Example == nil && len(named) > 1 {
+				for _, example := range named {
+					several := one
+					several.Name = example.name
+					several.Body = domain.ValueText(example.value)
+					out = append(out, several)
+				}
+				continue
+			}
 			one.Body = bodyOfMedia(media)
 		} else if len(declared.Examples) > 0 || declared.Schema != nil {
+			one.Fields = fieldsOf(declared.Schema)
 			for _, mime := range slices.Sorted(maps.Keys(declared.Examples)) {
 				one.Headers = append(one.Headers, domain.HeaderPair{Name: "Content-Type", Value: mime})
 				one.Body = domain.ValueText(declared.Examples[mime])
@@ -265,14 +277,29 @@ func responsesOf(op operation) []domain.ResponseExample {
 	return out
 }
 
+type namedExample struct {
+	name  string
+	value any
+}
+
+// namedExamples are a media type's examples with a value, by name, each called by its summary
+// where it has one.
+func namedExamples(examples map[string]example) []namedExample {
+	var out []namedExample
+	for _, name := range slices.Sorted(maps.Keys(examples)) {
+		if examples[name].Value != nil {
+			out = append(out, namedExample{name: cmp.Or(strings.TrimSpace(examples[name].Summary), name), value: examples[name].Value})
+		}
+	}
+	return out
+}
+
 func bodyOfMedia(media mediaType) string {
 	if media.Example != nil {
 		return domain.ValueText(media.Example)
 	}
-	for _, name := range slices.Sorted(maps.Keys(media.Examples)) {
-		if media.Examples[name].Value != nil {
-			return domain.ValueText(media.Examples[name].Value)
-		}
+	if named := namedExamples(media.Examples); len(named) > 0 {
+		return domain.ValueText(named[0].value)
 	}
 	return skeleton(media.Schema)
 }
@@ -293,7 +320,11 @@ func (r *reader) parameter(
 	if name == "" || param.In == "" {
 		return
 	}
-	value := exampleOf(param.Example, param.Examples, param.Schema, param.Default)
+	value := exampleOf(param.Example, param.Examples, param.schema(), param.Default)
+	described := schemaOf(param.schema(), param.Required || param.In == "path")
+	described.Deprecated = described.Deprecated || param.Deprecated
+	// The row's value is the example, so the schema does not keep a second copy of it.
+	described.Example = ""
 
 	switch param.In {
 	case "path":
@@ -308,6 +339,7 @@ func (r *reader) parameter(
 		}
 		row := domain.Row{
 			Name: token, Value: value, Enabled: true, Description: strings.TrimSpace(param.Description),
+			Schema: new(described),
 		}
 		at := slices.IndexFunc(node.PathParams, func(one domain.Row) bool { return one.Name == token })
 		if at >= 0 {
@@ -318,7 +350,7 @@ func (r *reader) parameter(
 	case "query":
 		node.Params = append(node.Params, domain.Row{
 			Name: name, Value: value, Enabled: param.Required,
-			Description: strings.TrimSpace(param.Description),
+			Description: strings.TrimSpace(param.Description), Schema: new(described),
 		})
 		if param.Required {
 			*query = append(*query, name+"="+value)
@@ -326,7 +358,7 @@ func (r *reader) parameter(
 	case "header":
 		node.Headers = append(node.Headers, domain.Row{
 			Name: name, Value: value, Enabled: param.Required,
-			Description: strings.TrimSpace(param.Description),
+			Description: strings.TrimSpace(param.Description), Schema: new(described),
 		})
 	case "formData":
 		row := domain.FormRow{Name: name, Value: value, Enabled: param.Required}
@@ -335,6 +367,9 @@ func (r *reader) parameter(
 			row.Value = ""
 		}
 		node.Form = append(node.Form, row)
+		node.BodyFields = append(node.BodyFields, domain.SchemaField{
+			Name: name, Description: strings.TrimSpace(param.Description), Schema: described,
+		})
 	}
 }
 

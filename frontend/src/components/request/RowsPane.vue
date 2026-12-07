@@ -13,6 +13,7 @@ import { useRowOrder } from '../../composables/useRowOrder'
 import { t } from '../../i18n'
 import { parsePastedRows, insertRows } from '../../lib/bulkRows'
 import { paramsFromUrl } from '../../lib/draftRows'
+import { typeLabel } from '../../lib/schema'
 import { protocolOf } from '../../lib/protocol'
 import { Drafts } from '../../../bindings/schemo/internal/request'
 import { Kind } from '../../../bindings/schemo/internal/convert/command'
@@ -154,6 +155,7 @@ function patchValue(id: string, value: string) {
           :name-placeholder="t('request.placeholderKey')"
           :checkable="false"
           :removable="false"
+          :hint="typeLabel(row.schema)"
           name-readonly
         >
           <TokenField
@@ -177,6 +179,8 @@ function patchValue(id: string, value: string) {
         :class="[states[index].class, { pasted: pastedIds.includes(row.id) }]"
         :style="states[index].style"
         grabbable
+        :hint="typeLabel(row.schema)"
+        :required="!!row.schema?.required"
         :name-placeholder="kind === 'headers' ? t(protocolOf(source.protocol).headerName ?? 'request.pane.headerName') : t('request.placeholderKey')"
         @toggle="source.toggleRow(rowKind, row.id, !row.enabled)"
         @rename="patchName(row.id, $event)"

@@ -61,3 +61,9 @@
 .panel-address {
   @apply flex-1 min-w-0 fade-end;
 }
+
+/* An operation the API description marks deprecated: still there, crossed out. */
+.panel-address.is-deprecated {
+  text-decoration: line-through;
+  text-decoration-color: var(--text-tertiary);
+}

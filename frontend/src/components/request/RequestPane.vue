@@ -11,6 +11,7 @@ import ScriptsPane from './ScriptsPane.vue'
 import WebSocketComposer from './WebSocketComposer.vue'
 import DescriptionEditor from '../collections/DescriptionEditor.vue'
 import ExamplesPane from './ExamplesPane.vue'
+import RequestSchema from './RequestSchema.vue'
 import { findNode } from '../../lib/collectionTree'
 import { useCollectionsStore } from '../../stores/collections'
 import { useResizeDrag } from '../../composables/useResizeDrag'
@@ -44,6 +45,8 @@ const chips = computed(() => protocol.value.chips.filter(chip => {
 const described = computed(() =>
   source.nodeId ? (findNode(collections.tree, source.nodeId)?.description ?? '').trim() !== '' : false
 )
+
+const node = computed(() => findNode(collections.tree, source.nodeId ?? null))
 
 const open = computed(() => {
   const chip = source.openChip
@@ -150,13 +153,15 @@ function resetPaneHeight() {
       <BodyPane v-else-if="open === 'body' && !protocolEditor" :source />
       <ExamplesPane v-else-if="open === 'examples'" :source />
       <WebSocketComposer v-else-if="open === 'messages'" :source />
-      <DescriptionEditor
-        v-else-if="open === 'docs' && source.nodeId"
-        :key="source.nodeId"
-        :id="source.nodeId"
-        :toolbar
-        empty-key="request.docs.emptyRequest"
-      />
+      <template v-else-if="open === 'docs' && source.nodeId">
+        <DescriptionEditor
+          :key="source.nodeId"
+          :id="source.nodeId"
+          :toolbar
+          empty-key="request.docs.emptyRequest"
+        />
+        <RequestSchema v-if="node" :node />
+      </template>
       <div v-else-if="open === 'scripts'" class="scripts-pane">
         <ScriptsPane :source compact />
       </div>

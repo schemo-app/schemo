@@ -67,7 +67,10 @@ export function urlWithParams(base: string, rows: Row[]): string {
   return hash < 0 ? `${base}?${query}` : `${base.slice(0, hash)}?${query}${base.slice(hash)}`
 }
 
-/** Rows for an edited address, keeping the ids of rows still present and every disabled row. */
+/**
+ * Rows for an edited address, keeping the ids of rows still present and every disabled row. A row
+ * whose value was typed over keeps what its name was documented with: its description and schema.
+ */
 export function keepRowIdentities(parsed: Row[], existing: Row[]): Row[] {
   const used = existing.map(() => false)
   const out: Row[] = []
@@ -76,11 +79,12 @@ export function keepRowIdentities(parsed: Row[], existing: Row[]): Row[] {
       (old, i) => !used[i] && old.name === row.name && old.value === row.value
     )
     if (at < 0) {
-      out.push(row)
+      const named = existing.find((old) => old.name === row.name && (old.description || old.schema))
+      out.push(named ? { ...row, description: named.description, schema: named.schema } : row)
       continue
     }
     used[at] = true
-    out.push({ ...row, id: existing[at].id, description: existing[at].description })
+    out.push({ ...row, id: existing[at].id, description: existing[at].description, schema: existing[at].schema })
   }
   existing.forEach((old, i) => {
     if (!used[i] && !old.enabled) out.push(old)

@@ -308,6 +308,7 @@ func (p *page) endpoint(node domain.CollectionNode, above []scriptLevel) (snapsh
 		Parameters:  parameters,
 		Body:        body,
 		Responses:   responses,
+		Deprecated:  trueOrNil(node.Deprecated),
 	}
 	p.writeEndpointProtocol(&endpoint, node)
 	if p.scripts {
@@ -360,14 +361,16 @@ func (p *page) parameters(node domain.CollectionNode) ([]snapshotv1.Parameter, e
 		if looksLikeSecret(name) {
 			example = ""
 		}
-		out = append(out, snapshotv1.Parameter{
+		parameter := snapshotv1.Parameter{
 			Name:        name,
 			In:          held.where,
 			Type:        "string",
 			Required:    held.where == "path",
 			Description: p.cut(name, held.row.Description, maxTextRunes),
 			Example:     p.clipped(name, example, maxExampleRunes),
-		})
+		}
+		p.describeParameter(&parameter, held.row.Schema)
+		out = append(out, parameter)
 	}
 	return out, nil
 }
@@ -394,7 +397,7 @@ func (p *page) body(owner string, node domain.CollectionNode) (*snapshotv1.Body,
 		if text == "" {
 			return nil, nil
 		}
-		fields, err := fieldsOf(text)
+		fields, err := p.bodyFields(owner, node, text)
 		if err != nil {
 			return nil, err
 		}
@@ -438,6 +441,13 @@ func (p *page) formBody(owner string, node domain.CollectionNode) (*snapshotv1.B
 	if len(fields) == 0 {
 		return nil, nil
 	}
+	if len(node.BodyFields) > 0 {
+		declared, err := p.schemaFields(owner, node.BodyFields)
+		if err != nil {
+			return nil, err
+		}
+		fields = declared
+	}
 	return &snapshotv1.Body{
 		Fields:  fields,
 		Example: p.clipped(owner, strings.Join(pairs, "&"), maxExampleRunes),
@@ -462,10 +472,19 @@ func (p *page) responses(owner string, node domain.CollectionNode) ([]snapshotv1
 		if err := checkName(shown, maxNameRunes); err != nil {
 			return nil, err
 		}
+		fields, err := p.schemaFields(owner, example.Fields)
+		if err != nil {
+			return nil, err
+		}
+		if len(fields) == 0 {
+			fields = nil
+		}
 		out = append(out, snapshotv1.Response{
-			Status: int64(example.Status),
-			Name:   shown,
-			Body:   p.clipped(owner, maskText(example.Body, p.hidden), maxExampleRunes),
+			Status:      int64(example.Status),
+			Name:        shown,
+			Body:        p.clipped(owner, maskText(example.Body, p.hidden), maxExampleRunes),
+			Description: textOrNil(p.cut(owner, strings.TrimSpace(example.Description), maxTextRunes)),
+			Fields:      fields,
 		})
 	}
 	return out, nil
@@ -521,7 +540,15 @@ func (p *page) note(code domain.Code, name string, args domain.Args) {
 	p.report.Problems = append(p.report.Problems, Problem{Code: code, Name: name, Args: args})
 }
 
-// fieldsOf lists a body's fields from its example text, the only form a body is kept in.
+// bodyFields are the fields a description declares for the body, or else the ones its example shows.
+func (p *page) bodyFields(owner string, node domain.CollectionNode, example string) ([]snapshotv1.Field, error) {
+	if len(node.BodyFields) > 0 {
+		return p.schemaFields(owner, node.BodyFields)
+	}
+	return fieldsOf(example)
+}
+
+// fieldsOf lists a body's fields from its example text, when no description declares them.
 func fieldsOf(example string) ([]snapshotv1.Field, error) {
 	var shape map[string]any
 	if err := json.Unmarshal([]byte(example), &shape); err != nil {

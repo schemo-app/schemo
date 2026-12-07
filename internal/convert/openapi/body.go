@@ -30,6 +30,7 @@ func (r *reader) applyBody(op operation, node *domain.CollectionNode) {
 			value = skeleton(media.Schema)
 		}
 		applyMedia(node, mime, value, media.Schema)
+		node.BodyFields = fieldsOf(media.Schema)
 		return
 	}
 	for _, param := range op.Parameters {
@@ -42,6 +43,7 @@ func (r *reader) applyBody(op operation, node *domain.CollectionNode) {
 		}
 		node.BodyKind = domain.BodyJSON
 		node.Body = value
+		node.BodyFields = fieldsOf(param.Schema)
 		return
 	}
 	if len(node.Form) > 0 {

@@ -12,6 +12,8 @@ const {
   checkable = true,
   nameReadonly = false,
   removable = true,
+  hint = '',
+  required = false,
 } = defineProps<{
   enabled: boolean
   name: string
@@ -23,6 +25,10 @@ const {
   /** A name that is not the row's to change: a path parameter takes it from the address. */
   nameReadonly?: boolean
   removable?: boolean
+  /** The type an API description declares for the row, written beside its name. */
+  hint?: string
+  /** The description says the API needs the row. */
+  required?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -64,6 +70,9 @@ const emit = defineEmits<{
         autocapitalize="off"
         @input="emit('rename', ($event.target as HTMLInputElement).value)"
       />
+      <span v-if="hint || required" class="kv-hint mono"
+        >{{ hint }}<span v-if="required" class="kv-required" aria-hidden="true">*</span
+        ><span v-if="required" class="sr-only">{{ t('request.schema.required') }}</span></span>
     </span>
     <span class="kv-cell"><slot /></span>
     <span v-if="$slots.desc" class="kv-cell"><slot name="desc" /></span>

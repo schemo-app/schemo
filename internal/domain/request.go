@@ -20,6 +20,8 @@ type Row struct {
 	Value       string `json:"value"`
 	Enabled     bool   `json:"enabled"`
 	Description string `json:"description,omitempty"`
+	// Schema is what an API description declares the row to be; nil for a row a person added.
+	Schema *Schema `json:"schema,omitempty"`
 }
 
 type RowKind string

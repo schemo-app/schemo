@@ -72,18 +72,25 @@ type CollectionNode struct {
 	Scripts      *Scripts          `json:"scripts,omitempty"`
 	Description  string            `json:"description,omitempty"`
 	Responses    []ResponseExample `json:"responses,omitempty"`
-	CreatedAt    int64             `json:"createdAt"`
-	UpdatedAt    int64             `json:"updatedAt"`
-	Operation    string            `json:"-"`
+	// BodyFields are the body's fields as an API description's schema declares them; the body is
+	// only an example of them.
+	BodyFields []SchemaField `json:"bodyFields,omitempty"`
+	Deprecated bool          `json:"deprecated,omitzero"`
+	CreatedAt  int64         `json:"createdAt"`
+	UpdatedAt  int64         `json:"updatedAt"`
+	Operation  string        `json:"-"`
 }
 
 // ResponseExample is one saved answer: what it is called, the status it carried, its headers and
-// its body as they were written down.
+// its body as they were written down. Description and Fields are what an API description says of
+// the status and of its body; several examples of one status share them.
 type ResponseExample struct {
-	Name    string       `json:"name,omitempty"`
-	Status  int          `json:"status,omitzero"`
-	Body    string       `json:"body,omitempty"`
-	Headers []HeaderPair `json:"headers,omitempty"`
+	Name        string        `json:"name,omitempty"`
+	Status      int           `json:"status,omitzero"`
+	Body        string        `json:"body,omitempty"`
+	Headers     []HeaderPair  `json:"headers,omitempty"`
+	Description string        `json:"description,omitempty"`
+	Fields      []SchemaField `json:"fields,omitempty"`
 }
 
 type CollectionRun struct {
