@@ -18,6 +18,7 @@ import { Drafts } from '../../../bindings/schemo/internal/request'
 import { formatBytes, t } from '../../i18n'
 import { BodyKind, type Protocol, type ResponseExample } from '../../../bindings/schemo/internal/domain'
 import { protocolOf } from '../../lib/protocol'
+import { telling } from '../../lib/schema'
 
 // The caller remounts this per example, so the rows are seeded once.
 const { example, protocol, fresh = false } = defineProps<{
@@ -88,12 +89,15 @@ const rows = ref<{ id: string; name: string; value: string }[]>(
 )
 
 // What the API description says of the status and of its body: shown beside the body, not in it.
-const documented = computed(() => !!example.description || !!example.fields?.length)
+// Fields that only name what the example shows are left to the example; the tab appears when the
+// description says something about the answer or about one of its fields.
+const fields = computed(() => telling(example.fields ?? []))
+const documented = computed(() => !!example.description || fields.value.length > 0)
 
 const panes = computed(() => [
   { value: 'body', label: t('request.chips.body') },
   { value: 'headers', label: t('request.chips.headers'), count: rows.value.length },
-  ...(documented.value ? [{ value: 'fields', label: t('request.schema.fields'), count: example.fields?.length ?? 0 }] : []),
+  ...(documented.value ? [{ value: 'fields', label: t('request.schema.fields'), count: fields.value.length }] : []),
 ])
 
 function writeHeaders() {
@@ -212,7 +216,7 @@ async function addHeader(name: string, value: string): Promise<boolean> {
 
     <SchemaFields
       v-if="pane === 'fields' && documented"
-      :fields="example.fields ?? []"
+      :fields="fields"
       :lead="example.description ?? ''"
     />
     <div v-else-if="pane === 'body' || pane === 'fields'" class="example-body">
