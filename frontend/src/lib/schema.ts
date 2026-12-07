@@ -1,4 +1,4 @@
-import type { Schema } from '../../bindings/schemo/internal/domain'
+import type { Schema, SchemaField } from '../../bindings/schemo/internal/domain'
 
 // What an API description declares about a value, in the words a reader scans: the type with its
 // format, then the bounds and the values it may take. The page in the cloud says the same things.
@@ -42,4 +42,28 @@ export function constraints(schema: Schema | null | undefined, words: SchemaWord
   const items = bound(schema.minItems, schema.maxItems, words)
   if (items) out.push(`${words.items}: ${items}`)
   return out
+}
+
+/** The path that holds a field: `data[].attributes` holds `data[].attributes.name`, and `data`
+ *  holds `data[].attributes`, because a list and the field that carries it are one row. */
+function parentOf(name: string): string {
+  const at = name.lastIndexOf('.')
+  if (at < 0) return ''
+  const path = name.slice(0, at)
+  return path.endsWith('[]') ? path.slice(0, -2) : path
+}
+
+/** The fields of an answer worth listing beside its example: those that say what the example
+ *  cannot (a description, the values allowed, that a value may be null or is going away) with the
+ *  fields that hold them, so a nested name keeps its place. Names and types alone are the example
+ *  told twice, so an answer whose fields say nothing more lists none. The cloud page lists the same. */
+export function telling(fields: SchemaField[]): SchemaField[] {
+  const says = (field: SchemaField) => !!field.description?.trim() || !!field.schema?.enum?.length ||
+    !!field.schema?.nullable || !!field.schema?.deprecated
+  const kept = new Set<string>()
+  for (const field of fields) {
+    if (!says(field)) continue
+    for (let name = field.name; name && !kept.has(name); name = parentOf(name)) kept.add(name)
+  }
+  return fields.filter((field) => kept.has(field.name))
 }
