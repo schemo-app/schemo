@@ -25,20 +25,3 @@ test('the allowed values and every bound are said, each once', () => {
   assert.deepEqual(schema.constraints({ type: 'array', minItems: 1 }, words), ['Items: at least 1'])
   assert.deepEqual(schema.constraints({ type: 'integer', minimum: 0 }, words), ['at least 0'])
 })
-
-test('an answer lists only the fields that say more than its example, under the paths that hold them', () => {
-  const field = (name, schema = {}, description = '') => ({ name, description, schema: { type: 'string', ...schema } })
-  const fields = [
-    field('data', { type: 'array', items: 'object' }),
-    field('data[].id'),
-    field('data[].attributes', { type: 'object' }),
-    field('data[].attributes.status', { enum: ['active', 'archived'] }),
-    field('links', { type: 'object' }),
-    field('links.self'),
-    field('links.next', { nullable: true }),
-    field('meta.total', { type: 'integer' }, 'All matching rows'),
-  ]
-  assert.deepEqual(schema.telling(fields).map((one) => one.name),
-    ['data', 'data[].attributes', 'data[].attributes.status', 'links', 'links.next', 'meta.total'])
-  assert.deepEqual(schema.telling([field('id'), field('name')]), [])
-})

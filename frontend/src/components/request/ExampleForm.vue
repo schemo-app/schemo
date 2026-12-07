@@ -3,7 +3,6 @@ import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import Icon from '../ui/Icon.vue'
 import IconButton from '../ui/IconButton.vue'
 import Segment from '../ui/Segment.vue'
-import SchemaFields from './SchemaFields.vue'
 import TextEditor from '../ui/TextEditor.vue'
 import KvRow from './KvRow.vue'
 import RowCreate from '../ui/RowCreate.vue'
@@ -18,7 +17,6 @@ import { Drafts } from '../../../bindings/schemo/internal/request'
 import { formatBytes, t } from '../../i18n'
 import { BodyKind, type Protocol, type ResponseExample } from '../../../bindings/schemo/internal/domain'
 import { protocolOf } from '../../lib/protocol'
-import { telling } from '../../lib/schema'
 
 // The caller remounts this per example, so the rows are seeded once.
 const { example, protocol, fresh = false } = defineProps<{
@@ -33,7 +31,7 @@ const emit = defineEmits<{
   (e: 'remove'): void
 }>()
 
-const pane = defineModel<'body' | 'headers' | 'fields'>('pane', { required: true })
+const pane = defineModel<'body' | 'headers'>('pane', { required: true })
 const rpcStatus = computed(() => protocolOf(protocol).status === 'grpc')
 const statusValue = computed(() => rpcStatus.value ? example.status ?? '' : example.status || '')
 
@@ -88,16 +86,9 @@ const rows = ref<{ id: string; name: string; value: string }[]>(
   (example.headers ?? []).map((header) => ({ id: `h${seq++}`, name: header.name, value: header.value }))
 )
 
-// What the API description says of the status and of its body: shown beside the body, not in it.
-// Fields that only name what the example shows are left to the example; the tab appears when the
-// description says something about the answer or about one of its fields.
-const fields = computed(() => telling(example.fields ?? []))
-const documented = computed(() => !!example.description || fields.value.length > 0)
-
 const panes = computed(() => [
   { value: 'body', label: t('request.chips.body') },
   { value: 'headers', label: t('request.chips.headers'), count: rows.value.length },
-  ...(documented.value ? [{ value: 'fields', label: t('request.schema.fields'), count: fields.value.length }] : []),
 ])
 
 function writeHeaders() {
@@ -184,7 +175,7 @@ async function addHeader(name: string, value: string): Promise<boolean> {
         :grow="false"
         :options="panes"
         :value="pane"
-        @pick="pane = $event as 'body' | 'headers' | 'fields'"
+        @pick="pane = $event as 'body' | 'headers'"
       />
       <div class="example-tools">
         <template v-if="pane === 'body'">
@@ -214,12 +205,7 @@ async function addHeader(name: string, value: string): Promise<boolean> {
       </div>
     </div>
 
-    <SchemaFields
-      v-if="pane === 'fields' && documented"
-      :fields="fields"
-      :lead="example.description ?? ''"
-    />
-    <div v-else-if="pane === 'body' || pane === 'fields'" class="example-body">
+    <div v-if="pane === 'body'" class="example-body">
       <TextEditor
         :model-value="example.body ?? ''"
         :language="bodyLanguage"

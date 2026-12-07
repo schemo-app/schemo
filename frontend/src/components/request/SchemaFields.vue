@@ -5,12 +5,10 @@ import MarkdownText from '../ui/MarkdownText.vue'
 import { constraints, typeLabel, type SchemaWords } from '../../lib/schema'
 import { t } from '../../i18n'
 
-// The fields an API description declares for a body or an answer, read-only: the body and the
-// example beside them are what a person edits, and an update from the description rewrites these.
-const { fields, lead = '' } = defineProps<{
+// The fields an API description declares for a request body, read-only: the body beside them is
+// what a person edits, and an update from the description rewrites these.
+const { fields } = defineProps<{
   fields: SchemaField[]
-  /** What the description says of the whole, such as what a status means. */
-  lead?: string
 }>()
 
 const words = computed<SchemaWords>(() => ({
@@ -42,7 +40,6 @@ const entries = computed(() => fields.map((field) => {
 
 <template>
   <div class="fields">
-    <MarkdownText v-if="lead" class="fields-lead" :text="lead" />
     <ul class="fields-list" :aria-label="t('request.schema.fields')">
       <li v-for="entry in entries" :key="entry.key" class="field">
         <div class="field-line">
@@ -67,10 +64,6 @@ const entries = computed(() => fields.map((field) => {
   @apply flex flex-col flex-auto min-w-0 min-h-0 overflow-auto;
   gap: 0.75rem;
   padding: 0.75rem 1.25rem 1rem;
-}
-
-.fields-lead {
-  @apply text-13;
 }
 
 .fields-list {
