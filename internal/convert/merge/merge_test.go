@@ -616,3 +616,34 @@ func TestAReadOnlyEnvironmentIsNotWritten(t *testing.T) {
 		t.Errorf("update wrote %+v into a read-only environment", result.Environments)
 	}
 }
+
+// What a description declares of values is taken without a question, even when it is all that
+// changed: the review stays empty and the request still learns its types.
+func TestSchemasFollowTheDescriptionWithoutAReview(t *testing.T) {
+	c := imported(t, shopV1)
+	row(c.request("List products").Params, "page").Value = "5"
+	v2 := with(t, shopV1, "{name: limit, in: query, schema: {type: integer, default: 20}}",
+		"{name: limit, in: query, schema: {type: integer, default: 20, maximum: 100}}")
+	v2 = with(t, v2, "schema: {type: object, properties: {title: {type: string}}}",
+		"schema: {type: object, required: [title], properties: {title: {type: string, description: Shown name}}}")
+	v2 = with(t, v2, "summary: List orders", "summary: List orders\n      deprecated: true")
+
+	review := c.review(v2)
+	nothingToApply(t, review)
+	c.update(v2, defaults(review))
+
+	list := c.request("List products")
+	if limit := row(list.Params, "limit"); limit.Schema == nil || limit.Schema.Maximum == nil || *limit.Schema.Maximum != 100 {
+		t.Errorf("limit = %+v, want the new bound", limit.Schema)
+	}
+	if row(list.Params, "page").Value != "5" {
+		t.Error("the person's value was replaced")
+	}
+	create := c.request("Create product")
+	if len(create.BodyFields) != 1 || !create.BodyFields[0].Schema.Required || create.BodyFields[0].Description != "Shown name" {
+		t.Errorf("body fields = %+v, want title required and described", create.BodyFields)
+	}
+	if !c.request("List orders").Deprecated {
+		t.Error("deprecated not taken")
+	}
+}

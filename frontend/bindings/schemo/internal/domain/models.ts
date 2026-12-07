@@ -274,6 +274,7 @@ export enum Code {
     CodeMethodUnsupported = "methodUnsupported",
     CodeProtocolUnsupported = "protocolUnsupported",
     CodeBodyTypeUnsupported = "bodyTypeUnsupported",
+    CodeFieldsCut = "fieldsCut",
     CodeStatusOutOfRange = "statusOutOfRange",
 
     /**
@@ -324,6 +325,13 @@ export interface CollectionNode {
     "scripts"?: Scripts | null;
     "description"?: string;
     "responses"?: ResponseExample[] | null;
+
+    /**
+     * BodyFields are the body's fields as an API description's schema declares them; the body is
+     * only an example of them.
+     */
+    "bodyFields"?: SchemaField[] | null;
+    "deprecated"?: boolean;
     "createdAt": number;
     "updatedAt": number;
 }
@@ -1410,13 +1418,16 @@ export interface Requests {
 
 /**
  * ResponseExample is one saved answer: what it is called, the status it carried, its headers and
- * its body as they were written down.
+ * its body as they were written down. Description and Fields are what an API description says of
+ * the status and of its body; several examples of one status share them.
  */
 export interface ResponseExample {
     "name"?: string;
     "status"?: number;
     "body"?: string;
     "headers"?: HeaderPair[] | null;
+    "description"?: string;
+    "fields"?: SchemaField[] | null;
 }
 
 export enum Retention {
@@ -1464,6 +1475,11 @@ export interface Row {
     "value": string;
     "enabled": boolean;
     "description"?: string;
+
+    /**
+     * Schema is what an API description declares the row to be; nil for a row a person added.
+     */
+    "schema"?: Schema | null;
 }
 
 export enum RowKind {
@@ -1481,6 +1497,54 @@ export enum RowKind {
 export interface SavedMessage {
     "data": string;
     "format": MessageFormat;
+}
+
+/**
+ * Schema is what an API description declares about one value: a parameter, a field of a request
+ * body or of a response. Nothing in it is sent. It documents the value, a page shows it, and an
+ * update from the description replaces it whole, since the person does not edit it.
+ */
+export interface Schema {
+    /**
+     * Type is the JSON type: string, integer, number, boolean, array or object.
+     */
+    "type"?: string;
+
+    /**
+     * Format says more than the type does: int64, date-time, uuid, binary.
+     */
+    "format"?: string;
+
+    /**
+     * Items is the type of an array's elements.
+     */
+    "items"?: string;
+    "required"?: boolean;
+    "nullable"?: boolean;
+    "deprecated"?: boolean;
+
+    /**
+     * Enum, Default and Example are values written as the text a request would carry.
+     */
+    "enum"?: string[] | null;
+    "default"?: string;
+    "example"?: string;
+    "minimum"?: number | null;
+    "maximum"?: number | null;
+    "minLength"?: number | null;
+    "maxLength"?: number | null;
+    "minItems"?: number | null;
+    "maxItems"?: number | null;
+}
+
+/**
+ * SchemaField is one field of a body as its schema declares it. A nested field is named by its
+ * path from the body: `prices[].price_type_id` is a field of each object of the array `prices`.
+ */
+export interface SchemaField {
+    "name": string;
+    "description"?: string;
+    "schema": Schema;
 }
 
 export interface SchemaFile {

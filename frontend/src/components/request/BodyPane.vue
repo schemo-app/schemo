@@ -6,6 +6,8 @@ import FileDrop from '../ui/FileDrop.vue'
 import TokenField from '../ui/TokenField.vue'
 import RowCreate from '../ui/RowCreate.vue'
 import KvRow from './KvRow.vue'
+import SchemaFields from './SchemaFields.vue'
+import Segment from '../ui/Segment.vue'
 import PaneSelect, { type PaneOption } from './PaneSelect.vue'
 import { registerBodyEditor, type BodySpan } from '../../lib/intents'
 import { Drafts } from '../../../bindings/schemo/internal/request'
@@ -13,14 +15,18 @@ import { useRowOrder } from '../../composables/useRowOrder'
 import { callOrToast } from '../../lib/calls'
 import { type MessageKey, t } from '../../i18n'
 import type { RequestSource } from '../../lib/requestSource'
-import { BodyKind, RowKind, type FormRow } from '../../../bindings/schemo/internal/domain'
+import { BodyKind, RowKind, type FormRow, type SchemaField } from '../../../bindings/schemo/internal/domain'
 import { useIndent } from '../../composables/useIndent'
 import { fileName } from '../../lib/format'
 import { isComposing } from '../../lib/keys'
 
 // The body, as the pane draws it: the one section whose subject is a format rather than a list. Five
 // branches in one file, because they share every style below and are never used apart.
-const { source } = defineProps<{ source: RequestSource }>()
+const { source, fields = [] } = defineProps<{
+  source: RequestSource
+  /** The body's fields as the API description the request was read from declares them. */
+  fields?: SchemaField[]
+}>()
 
 const { indent, insert } = useIndent()
 
@@ -33,6 +39,15 @@ const KINDS: { kind: BodyKind; label: MessageKey; type: string }[] = [
 ]
 
 const kind = computed(() => source.bodyKind)
+
+// The fields the API description declares for the body sit beside its example: one or the other.
+const declared = computed(() => fields)
+const view = ref<'example' | 'fields'>('example')
+const showFields = computed(() => view.value === 'fields' && declared.value.length > 0)
+const views = computed(() => [
+  { value: 'example', label: t('request.schema.example') },
+  { value: 'fields', label: t('request.schema.fields'), count: declared.value.length },
+])
 const current = computed(() => KINDS.find((one) => one.kind === kind.value) ?? KINDS[2])
 
 const options = computed<PaneOption[][]>(() => [
@@ -158,8 +173,17 @@ async function pickBody() {
         @select="source.setBodyKind($event as BodyKind)"
       />
       <span class="body-type mono">{{ current.type }}</span>
+      <Segment
+        v-if="declared.length"
+        variant="toolbar"
+        size="xs"
+        :grow="false"
+        :options="views"
+        :value="view"
+        @pick="view = $event as 'example' | 'fields'"
+      />
       <span class="body-spacer"></span>
-      <div v-if="isText" class="body-tools">
+      <div v-if="isText && !showFields" class="body-tools">
         <input
           v-if="findOpen"
           ref="findInput"
@@ -189,7 +213,8 @@ async function pickBody() {
       </div>
     </div>
 
-    <div v-if="isText" class="code">
+    <SchemaFields v-if="showFields" :fields="declared" />
+    <div v-else-if="isText" class="code">
       <div class="gutter mono" aria-hidden="true">
         <span v-for="n in lines" :key="n">{{ n }}</span>
       </div>

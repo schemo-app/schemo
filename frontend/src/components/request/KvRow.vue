@@ -35,7 +35,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="kv-row" :class="{ off: !enabled }" :data-kv="rowId">
+  <div class="kv-row" :class="{ off: !enabled, 'has-desc': !!$slots.desc }" :data-kv="rowId">
     <span v-if="grabbable" class="kv-anchor">
       <button
         type="button"

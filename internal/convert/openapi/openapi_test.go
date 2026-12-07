@@ -3,7 +3,7 @@ package openapi
 import (
 	"errors"
 	"os"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -233,10 +233,11 @@ func TestImportReadsWhatTheDocumentSaysOfAPathParameter(t *testing.T) {
 		t.Errorf("url = %q, want every name written as an address can carry it", one.URL)
 	}
 	want := []domain.Row{
-		{Name: "user-id", Value: "42", Enabled: true, Description: "The user"},
-		{Name: "order_id", Enabled: true},
+		{Name: "user-id", Value: "42", Enabled: true, Description: "The user",
+			Schema: &domain.Schema{Type: "string", Required: true}},
+		{Name: "order_id", Enabled: true, Schema: &domain.Schema{Type: "string", Required: true}},
 	}
-	if !slices.Equal(one.PathParams, want) {
+	if !reflect.DeepEqual(one.PathParams, want) {
 		t.Errorf("path params = %+v, want %+v", one.PathParams, want)
 	}
 }

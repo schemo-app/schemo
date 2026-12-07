@@ -216,7 +216,8 @@ defineExpose({ cancelTop })
                 @keydown="onRenameKeydown"
                 @blur="commitRenameFrom(row.id)"
               />
-              <span v-else class="panel-address" data-fit-title>{{ row.name }}</span>
+              <span v-else class="panel-address" :class="{ 'is-deprecated': row.deprecated }" data-fit-title
+                >{{ row.name }}<span v-if="row.deprecated" class="sr-only"> ({{ t('request.schema.deprecated') }})</span></span>
 
               <button
                 v-if="renamingId !== row.id"

@@ -130,6 +130,7 @@ func readEndpoint(from snapshotv1.Endpoint, position int64) domain.CollectionNod
 		Method:      from.Method,
 		URL:         addressOf(from.Path),
 		Description: from.Description,
+		Deprecated:  deref(from.Deprecated),
 	}
 	for _, parameter := range from.Parameters {
 		name := strings.TrimSpace(parameter.Name)
@@ -141,6 +142,7 @@ func readEndpoint(from snapshotv1.Endpoint, position int64) domain.CollectionNod
 			Value:       parameter.Example,
 			Enabled:     true,
 			Description: parameter.Description,
+			Schema:      readSchema(parameter),
 		}
 		if parameter.In == "path" {
 			node.PathParams = append(node.PathParams, row)
@@ -149,12 +151,17 @@ func readEndpoint(from snapshotv1.Endpoint, position int64) domain.CollectionNod
 		node.Params = append(node.Params, row)
 	}
 	readBody(from.Body, &node)
+	if from.Body != nil {
+		node.BodyFields = readBodyFields(from.Body.Fields)
+	}
 	readEndpointProtocol(from, &node)
 	for _, response := range from.Responses {
 		node.Responses = append(node.Responses, domain.ResponseExample{
-			Name:   response.Name,
-			Status: int(response.Status),
-			Body:   response.Body,
+			Name:        response.Name,
+			Status:      int(response.Status),
+			Body:        response.Body,
+			Description: deref(response.Description),
+			Fields:      readFields(response.Fields),
 		})
 	}
 	return node

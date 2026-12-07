@@ -19,6 +19,8 @@ export interface TreeRow {
   // Where the row stands among the rows of that level, requests and collections counted together —
   // the index a drop names.
   position: number
+  /** The request's operation is deprecated in the API description it was read from. */
+  deprecated?: boolean
 }
 
 /** The tree as rows; `open` says which collections are expanded. */
@@ -68,6 +70,7 @@ function level(
       expanded: false,
       collectionId: collection.id,
       position: at,
+      deprecated: child.node.deprecated || undefined,
     })
   })
   return rows

@@ -72,3 +72,14 @@ test('following an address gives every new row an id', () => {
   assert.ok(followed.params[0].id)
   assert.equal(followed.pathParams[0].name, 'x')
 })
+
+test('a row keeps what its name was documented with when the address changes its value', () => {
+  const schema = { type: 'integer', maximum: 100 }
+  const existing = [row('page[size]', '25', { id: 'a', description: 'Page size', schema })]
+  const [kept] = rows.keepRowIdentities(rows.paramsFromUrl('/a?page[size]=25'), existing)
+  assert.equal(kept.id, 'a')
+  assert.deepEqual(kept.schema, schema)
+  const [typed] = rows.keepRowIdentities(rows.paramsFromUrl('/a?page[size]=50'), existing)
+  assert.equal(typed.description, 'Page size')
+  assert.deepEqual(typed.schema, schema)
+})

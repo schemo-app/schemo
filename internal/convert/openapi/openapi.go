@@ -60,22 +60,30 @@ func Import(data []byte) (domain.Document, error) {
 }
 
 // decode turns the bytes into one tree. A YAML document is normalized through JSON so that the two
-// notations are the same values — one set of struct tags, one read.
+// notations are the same values — one set of struct tags, one read. Both are read in order, so that
+// a schema's properties can be listed in the order the document writes them (see propertyOrder).
 func decode(data []byte) (map[string]any, error) {
-	var tree map[string]any
-	if json.Unmarshal(data, &tree) == nil {
+	if tree, ok := orderedJSON(data); ok {
 		return tree, nil
 	}
 
-	var fromYAML any
-	if err := yaml.Unmarshal(data, &fromYAML); err != nil {
+	var node yaml.Node
+	if err := yaml.Unmarshal(data, &node); err != nil {
 		return nil, domain.Refuse(domain.CodeNotJSON, domain.ErrNotAllowed, nil)
 	}
-	normalized, err := json.Marshal(fromYAML)
+	normalized, err := yamlJSON(&node)
 	if err != nil {
-		return nil, domain.Refuse(domain.CodeNotOpenAPI, domain.ErrNotAllowed, nil)
+		// A merge key or a tag this walk does not read: the values still decode, without order.
+		var fromYAML any
+		if err := node.Decode(&fromYAML); err != nil {
+			return nil, domain.Refuse(domain.CodeNotOpenAPI, domain.ErrNotAllowed, nil)
+		}
+		if normalized, err = json.Marshal(fromYAML); err != nil {
+			return nil, domain.Refuse(domain.CodeNotOpenAPI, domain.ErrNotAllowed, nil)
+		}
 	}
-	if err := json.Unmarshal(normalized, &tree); err != nil {
+	tree, ok := orderedJSON(normalized)
+	if !ok {
 		return nil, domain.Refuse(domain.CodeNotOpenAPI, domain.ErrNotAllowed, nil)
 	}
 	return tree, nil
@@ -215,6 +223,7 @@ type operation struct {
 	Responses   map[string]response `json:"responses,omitempty"`
 	Security    []requirement       `json:"security,omitempty"`
 	Consumes    []string            `json:"consumes,omitempty"`
+	Deprecated  bool                `json:"deprecated,omitzero"`
 }
 
 type parameter struct {
@@ -226,14 +235,42 @@ type parameter struct {
 	Example     any                `json:"example,omitempty"`
 	Examples    map[string]example `json:"examples,omitempty"`
 	Schema      map[string]any     `json:"schema,omitempty"`
+	Deprecated  bool               `json:"deprecated,omitzero"`
 	// Swagger 2.0 writes the type and its default on the parameter itself.
 	Type    string `json:"type,omitempty"`
 	Default any    `json:"default,omitempty"`
 	Enum    []any  `json:"enum,omitempty"`
+	// Own is the whole parameter object: a 2.0 parameter is its own schema.
+	Own map[string]any `json:"-"`
+}
+
+func (p *parameter) UnmarshalJSON(data []byte) error {
+	type plain parameter
+	if err := json.Unmarshal(data, (*plain)(p)); err != nil {
+		return err
+	}
+	return json.Unmarshal(data, &p.Own)
+}
+
+// schema is what the parameter declares its value to be: its schema (3.x), or the parameter itself
+// (2.0, where type, format, items and bounds are written beside the name).
+func (p parameter) schema() map[string]any {
+	if p.Schema != nil {
+		return p.Schema
+	}
+	if p.Type == "" {
+		return nil
+	}
+	own := maps.Clone(p.Own)
+	delete(own, "description")
+	delete(own, "required")
+	delete(own, "deprecated")
+	return own
 }
 
 type example struct {
-	Value any `json:"value,omitempty"`
+	Summary string `json:"summary,omitempty"`
+	Value   any    `json:"value,omitempty"`
 }
 
 type requestBody struct {

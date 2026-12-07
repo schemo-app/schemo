@@ -123,6 +123,8 @@ export type {
     Root,
     Row,
     SavedMessage,
+    Schema,
+    SchemaField,
     SchemaFile,
     SchemaSource,
     Scheme,

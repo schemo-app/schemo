@@ -111,6 +111,7 @@ const (
 	CodeMethodUnsupported   Code = "methodUnsupported"
 	CodeProtocolUnsupported Code = "protocolUnsupported"
 	CodeBodyTypeUnsupported Code = "bodyTypeUnsupported"
+	CodeFieldsCut           Code = "fieldsCut"
 	CodeStatusOutOfRange    Code = "statusOutOfRange"
 	// CodePasswordInvalid is a password that is not one a page can stand behind. The bounds travel
 	// with it, and they are the server's: this side refuses what the server would, before it is sent.

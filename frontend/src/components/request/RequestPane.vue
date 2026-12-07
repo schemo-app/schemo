@@ -45,6 +45,8 @@ const described = computed(() =>
   source.nodeId ? (findNode(collections.tree, source.nodeId)?.description ?? '').trim() !== '' : false
 )
 
+const bodyFields = computed(() => findNode(collections.tree, source.nodeId ?? null)?.bodyFields ?? [])
+
 const open = computed(() => {
   const chip = source.openChip
   return chip && chips.value.includes(chip) ? chip : null
@@ -147,7 +149,7 @@ function resetPaneHeight() {
       <RowsPane v-if="open === 'params'" v-model:text-mode="rowsTextMode" :source :toolbar kind="params" @open-auth="choose('auth')" />
       <RowsPane v-else-if="open === 'headers'" v-model:text-mode="rowsTextMode" :source :toolbar kind="headers" @open-auth="choose('auth')" />
       <AuthPane v-else-if="open === 'auth'" :source />
-      <BodyPane v-else-if="open === 'body' && !protocolEditor" :source />
+      <BodyPane v-else-if="open === 'body' && !protocolEditor" :source :fields="bodyFields" />
       <ExamplesPane v-else-if="open === 'examples'" :source />
       <WebSocketComposer v-else-if="open === 'messages'" :source />
       <DescriptionEditor

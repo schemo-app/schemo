@@ -486,6 +486,21 @@
       "bulkHint": "Fields are separated by colons. Records are separated by a new line.",
       "bulkError": "Line {line}: use name: value or name=value. Check quoted strings."
     },
+    "schema": {
+      "required": "required",
+      "nullable": "nullable",
+      "deprecated": "deprecated",
+      "noContent": "No content",
+      "values": "Values",
+      "default": "Default",
+      "atLeast": "at least {n}",
+      "atMost": "at most {n}",
+      "range": "{min}–{max}",
+      "length": "Length",
+      "items": "Items",
+      "fields": "Fields",
+      "example": "Example"
+    },
     "docs": {
       "markdown": "Markdown",
       "visual": "Visual",
@@ -1607,6 +1622,7 @@
       "methodUnsupported": "“{method}” is not a method a page can draw.",
       "protocolUnsupported": "A request points at {scheme}, which a page cannot link to.",
       "bodyTypeUnsupported": "The body of “{name}” is kept as a file, so it is not on the page.",
+      "fieldsCut": "“{name}” declares more fields than a page takes ({max}); the rest are left out.",
       "statusOutOfRange": "An example answer of “{name}” carries the status {status}.",
       "passwordInvalid": "The password of a page is from {min} to {max} characters.",
       "snapshotVersion": "The document was built by another version of the app — update it.",

@@ -26,9 +26,17 @@ func (r *run) requests(pairs []pair) {
 		}
 
 		applied := len(item.Changes) == 0 || r.selected(*item)
-		if r.choices != nil && !r.linking && len(item.Changes) > 0 && applied && !same(merged, mine) {
+		// What the description declares of the values is not the person's to keep or refuse: it is
+		// taken whenever the request is written, and it alone is reason enough to write it.
+		if !applied || len(item.Changes) == 0 {
+			merged = mine
+		}
+		merged = documented(merged, theirs)
+		if r.choices != nil && !r.linking && !same(merged, mine) {
 			r.result.Update.Requests = append(r.result.Update.Requests, merged)
-			r.result.Updated++
+			if len(item.Changes) > 0 {
+				r.result.Updated++
+			}
 		}
 		entry := Request{Key: theirs.Operation, ID: mine.ID, Folder: one.theirs.folder, Node: &theirs}
 		if !applied {
@@ -257,4 +265,49 @@ func same[T any](a, b T) bool {
 // sameRows is same for lists, where none and an empty one are alike.
 func sameRows[T any](a, b []T) bool {
 	return len(a) == len(b) && (len(a) == 0 || same(a, b))
+}
+
+// documented is node with what theirs declares of its values: the schema of each row and of each
+// example of the same name, the body's fields and whether the operation is deprecated. A row the
+// description no longer names keeps the schema it had.
+func documented(node, theirs domain.CollectionNode) domain.CollectionNode {
+	node.BodyFields = theirs.BodyFields
+	node.Deprecated = theirs.Deprecated
+	node.Params = schemasFrom(node.Params, theirs.Params, paramList.key)
+	node.Headers = schemasFrom(node.Headers, theirs.Headers, headerList.key)
+	node.PathParams = schemasFrom(node.PathParams, theirs.PathParams, pathList.key)
+
+	node.Responses = slices.Clone(node.Responses)
+	for index, example := range node.Responses {
+		at := slices.IndexFunc(theirs.Responses, func(one domain.ResponseExample) bool {
+			return exampleList.key(one) == exampleList.key(example)
+		})
+		if at < 0 {
+			at = slices.IndexFunc(theirs.Responses, func(one domain.ResponseExample) bool { return one.Status == example.Status })
+		}
+		if at >= 0 {
+			node.Responses[index].Description = theirs.Responses[at].Description
+			node.Responses[index].Fields = theirs.Responses[at].Fields
+		}
+	}
+	return node
+}
+
+func schemasFrom(rows, theirs []domain.Row, key func(domain.Row) string) []domain.Row {
+	if len(rows) == 0 {
+		return rows
+	}
+	declared := map[string]*domain.Schema{}
+	for _, row := range theirs {
+		if _, seen := declared[key(row)]; !seen {
+			declared[key(row)] = row.Schema
+		}
+	}
+	out := slices.Clone(rows)
+	for index, row := range out {
+		if schema, ok := declared[key(row)]; ok {
+			out[index].Schema = schema
+		}
+	}
+	return out
 }

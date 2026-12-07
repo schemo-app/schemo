@@ -498,6 +498,7 @@ const (
 	maxParams       = 100
 	maxFields       = 200
 	maxResponses    = 50
+	maxEnumValues   = 100
 	maxTitleRunes   = 200
 	maxNameRunes    = 300
 	maxTextRunes    = 8000
