@@ -107,9 +107,10 @@ func TestImportReadsAnOperationAsARequest(t *testing.T) {
 	if len(list.Headers) != 1 || !list.Headers[0].Enabled || list.Headers[0].Value != "example" {
 		t.Errorf("headers = %+v, want the required header with its default", list.Headers)
 	}
-	if len(collection.Children) != 2 || collection.Children[0].Name != "cart" ||
-		collection.Children[1].Name != "products" {
-		t.Errorf("children = %+v, want a folder per tag where the walk met it", collection.Children)
+	if len(collection.Children) != 2 || collection.Children[0].Name != "products" ||
+		collection.Children[1].Name != "cart" {
+		t.Errorf("children = %+v, want a folder per tag in the order the document declares them",
+			collection.Children)
 	}
 }
 
@@ -150,6 +151,62 @@ func TestImportNestsTagsOnlyWhenTheDocumentShowsAHierarchy(t *testing.T) {
 	if got := doc.Collections[0].Children[0].Name; got != "x/y" {
 		t.Errorf("folder = %q, want the tag as one plain name where nothing nests", got)
 	}
+}
+
+// The document's tags array orders the folders: tags it declares come first, in its order, however
+// the sorted paths meet them; tags only operations use follow, in the order the walk meets them.
+func TestImportOrdersFoldersByTheDeclaredTags(t *testing.T) {
+	document := []byte(`{"openapi": "3.1.0", "info": {"title": "Ordered"},
+		"tags": [{"name": "users"}, {"name": "billing"}, {"name": "admin"}],
+		"paths": {
+			"/a": {"get": {"tags": ["zeta"], "responses": {"200": {"description": "OK"}}}},
+			"/b": {"get": {"tags": ["admin"], "responses": {"200": {"description": "OK"}}}},
+			"/c": {"get": {"tags": ["alpha"], "responses": {"200": {"description": "OK"}}}},
+			"/d": {"get": {"tags": ["billing"], "responses": {"200": {"description": "OK"}}}},
+			"/e": {"get": {"tags": ["users"], "responses": {"200": {"description": "OK"}}}}}}`)
+	doc, err := Import(document)
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if got, want := folderNames(doc.Collections[0].Children), []string{"users", "billing", "admin", "zeta", "alpha"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("folders = %v, want %v", got, want)
+	}
+	for at, child := range doc.Collections[0].Children {
+		if child.Position != int64(at) {
+			t.Errorf("%s position = %d, want %d", child.Name, child.Position, at)
+		}
+	}
+}
+
+// Nested tags keep the order too: a parent stands where its first tag does, its folders follow
+// their own tags inside it.
+func TestImportOrdersNestedFoldersByTheDeclaredTags(t *testing.T) {
+	document := []byte(`{"openapi": "3.1.0", "info": {"title": "Nested"},
+		"tags": [{"name": "shop/orders"}, {"name": "account"}, {"name": "shop/cart"}],
+		"paths": {
+			"/a": {"get": {"tags": ["account"], "responses": {"200": {"description": "OK"}}}},
+			"/b": {"get": {"tags": ["shop/cart"], "responses": {"200": {"description": "OK"}}}},
+			"/c": {"get": {"tags": ["shop/orders"], "responses": {"200": {"description": "OK"}}}},
+			"/d": {"get": {"tags": ["shop/extra"], "responses": {"200": {"description": "OK"}}}}}}`)
+	doc, err := Import(document)
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	top := doc.Collections[0].Children
+	if got, want := folderNames(top), []string{"shop", "account"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("folders = %v, want %v", got, want)
+	}
+	if got, want := folderNames(top[0].Children), []string{"orders", "cart", "extra"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("shop folders = %v, want %v", got, want)
+	}
+}
+
+func folderNames(children []domain.Collection) []string {
+	names := []string{}
+	for _, child := range children {
+		names = append(names, child.Name)
+	}
+	return names
 }
 
 // What a document declares an operation answers with is read as the examples beside the request:
