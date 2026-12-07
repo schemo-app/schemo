@@ -117,7 +117,7 @@ func trueOrNil(set bool) *bool {
 }
 
 // readSchema is what a page says of a parameter, read back as the row's schema; nil when the page
-// says no more than a page always did.
+// says no more than its value already does.
 func readSchema(from snapshotv1.Parameter) *domain.Schema {
 	schema := domain.Schema{
 		Type:       from.Type,
@@ -135,7 +135,8 @@ func readSchema(from snapshotv1.Parameter) *domain.Schema {
 		MinItems:   from.MinItems,
 		MaxItems:   from.MaxItems,
 	}
-	plain := domain.Schema{Type: "string", Required: from.Required}
+	// A type the page only read off the value is not a declared one.
+	plain := domain.Schema{Type: valueType(from.Example), Required: from.Required}
 	if schema.Type == plain.Type && schema.Format == "" && schema.Items == "" && !schema.Nullable &&
 		!schema.Deprecated && len(schema.Enum) == 0 && schema.Default == "" && schema.Minimum == nil &&
 		schema.Maximum == nil && schema.MinLength == nil && schema.MaxLength == nil &&

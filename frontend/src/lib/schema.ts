@@ -43,17 +43,3 @@ export function constraints(schema: Schema | null | undefined, words: SchemaWord
   if (items) out.push(`${words.items}: ${items}`)
   return out
 }
-
-/** Whether a request carries anything a description declared, so the section is worth showing. */
-export function declares(node: {
-  params?: { schema?: Schema | null }[] | null
-  pathParams?: { schema?: Schema | null }[] | null
-  bodyFields?: unknown[] | null
-  responses?: { description?: string; fields?: unknown[] | null }[] | null
-  deprecated?: boolean
-}): boolean {
-  return !!node.deprecated ||
-    [...(node.params ?? []), ...(node.pathParams ?? [])].some((row) => !!row.schema) ||
-    !!node.bodyFields?.length ||
-    !!node.responses?.some((one) => !!one.description || !!one.fields?.length)
-}

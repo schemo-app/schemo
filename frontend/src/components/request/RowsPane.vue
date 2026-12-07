@@ -13,7 +13,6 @@ import { useRowOrder } from '../../composables/useRowOrder'
 import { t } from '../../i18n'
 import { parsePastedRows, insertRows } from '../../lib/bulkRows'
 import { paramsFromUrl } from '../../lib/draftRows'
-import { typeLabel } from '../../lib/schema'
 import { protocolOf } from '../../lib/protocol'
 import { Drafts } from '../../../bindings/schemo/internal/request'
 import { Kind } from '../../../bindings/schemo/internal/convert/command'
@@ -33,6 +32,14 @@ const rowKind = computed(() => (kind === 'params' ? RowKind.RowParams : RowKind.
 const rows = computed(() => (kind === 'params' ? source.params : source.headers))
 
 const pathRows = computed(() => (kind === 'params' ? source.pathParams : []))
+
+// A table whose rows were described, by a person or by an API description, gets a column for it;
+// one nobody described stays two columns wide.
+const described = computed(() => [...rows.value, ...pathRows.value].some((row) => row.description || row.schema))
+
+function patchDescription(kind: RowKind, id: string, value: string) {
+  source.patchRow(kind, id, { description: value })
+}
 
 const derived = computed(() => source.projected.filter((row) => row.target === rowKind.value))
 const requests = useSetting('requests')
@@ -131,7 +138,7 @@ function patchValue(id: string, value: string) {
 </script>
 
 <template>
-  <div class="rows-pane" :class="kind">
+  <div class="rows-pane" :class="[kind, { 'is-described': described }]">
     <Teleport :to="toolbar" :disabled="!toolbar">
       <button
         type="button"
@@ -155,7 +162,6 @@ function patchValue(id: string, value: string) {
           :name-placeholder="t('request.placeholderKey')"
           :checkable="false"
           :removable="false"
-          :hint="typeLabel(row.schema)"
           name-readonly
         >
           <TokenField
@@ -164,6 +170,15 @@ function patchValue(id: string, value: string) {
             :placeholder="t('request.placeholderValue')"
             @change="source.patchRow(RowKind.RowPathParams, row.id, { value: $event })"
           />
+          <template v-if="described" #desc>
+            <input
+              class="kv-input kv-description"
+              :value="row.description ?? ''"
+              :placeholder="t('request.placeholderDescription')"
+              :aria-label="t('request.placeholderDescription')"
+              @change="patchDescription(RowKind.RowPathParams, row.id, ($event.target as HTMLInputElement).value)"
+            />
+          </template>
         </KvRow>
       </div>
     </template>
@@ -179,8 +194,6 @@ function patchValue(id: string, value: string) {
         :class="[states[index].class, { pasted: pastedIds.includes(row.id) }]"
         :style="states[index].style"
         grabbable
-        :hint="typeLabel(row.schema)"
-        :required="!!row.schema?.required"
         :name-placeholder="kind === 'headers' ? t(protocolOf(source.protocol).headerName ?? 'request.pane.headerName') : t('request.placeholderKey')"
         @toggle="source.toggleRow(rowKind, row.id, !row.enabled)"
         @rename="patchName(row.id, $event)"
@@ -193,6 +206,15 @@ function patchValue(id: string, value: string) {
           :placeholder="t('request.placeholderValue')"
           @change="patchValue(row.id, $event)"
         />
+        <template v-if="described" #desc>
+          <input
+            class="kv-input kv-description"
+            :value="row.description ?? ''"
+            :placeholder="t('request.placeholderDescription')"
+            :aria-label="t('request.placeholderDescription')"
+            @change="patchDescription(rowKind, row.id, ($event.target as HTMLInputElement).value)"
+          />
+        </template>
       </KvRow>
 
       <RowCreate
@@ -206,6 +228,7 @@ function patchValue(id: string, value: string) {
         <template #value-suffix>
           <span class="paste-hint">{{ t('request.pane.pasteHint', {shortcut: shortcut('V')}) }}</span>
         </template>
+        <span v-if="described"></span>
       </RowCreate>
 
       <template v-if="kind === 'headers'">
@@ -275,6 +298,10 @@ function patchValue(id: string, value: string) {
   --create-cell-padding: 0 0.5rem;
 }
 
+.rows-pane.is-described {
+  --row-columns: 1.375rem var(--key-width) minmax(0, 1fr) minmax(0, 1fr) 1.75rem;
+}
+
 .kv {
   @apply relative;
   outline: none;
@@ -314,6 +341,19 @@ function patchValue(id: string, value: string) {
 .kv-path .kv-row {
   grid-template-columns: var(--key-width) minmax(0, 1fr) 1.75rem;
   padding-inline-start: 1.375rem;
+}
+
+.kv-row.has-desc {
+  grid-template-columns: 1.375rem var(--key-width) minmax(0, 1fr) minmax(0, 1fr) 1.75rem;
+}
+
+.kv-path .kv-row.has-desc {
+  grid-template-columns: var(--key-width) minmax(0, 1fr) minmax(0, 1fr) 1.75rem;
+}
+
+.kv-description {
+  font-family: inherit;
+  color: var(--text-secondary);
 }
 
 .kv-path {

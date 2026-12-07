@@ -599,10 +599,6 @@
       "bulkError": "Строка {line}: используйте имя: значение или имя=значение. Проверьте кавычки."
     },
     "schema": {
-      "title": "Из описания API",
-      "parameters": "Параметры",
-      "body": "Тело запроса",
-      "responses": "Ответы",
       "required": "обязательный",
       "nullable": "может быть null",
       "deprecated": "устарело",
@@ -613,7 +609,9 @@
       "atMost": "не больше {n}",
       "range": "{min}–{max}",
       "length": "Длина",
-      "items": "Элементов"
+      "items": "Элементов",
+      "fields": "Поля",
+      "example": "Пример"
     },
     "docs": {
       "markdown": "Markdown",

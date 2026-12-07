@@ -11,7 +11,6 @@ import ScriptsPane from './ScriptsPane.vue'
 import WebSocketComposer from './WebSocketComposer.vue'
 import DescriptionEditor from '../collections/DescriptionEditor.vue'
 import ExamplesPane from './ExamplesPane.vue'
-import RequestSchema from './RequestSchema.vue'
 import { findNode } from '../../lib/collectionTree'
 import { useCollectionsStore } from '../../stores/collections'
 import { useResizeDrag } from '../../composables/useResizeDrag'
@@ -46,7 +45,7 @@ const described = computed(() =>
   source.nodeId ? (findNode(collections.tree, source.nodeId)?.description ?? '').trim() !== '' : false
 )
 
-const node = computed(() => findNode(collections.tree, source.nodeId ?? null))
+const bodyFields = computed(() => findNode(collections.tree, source.nodeId ?? null)?.bodyFields ?? [])
 
 const open = computed(() => {
   const chip = source.openChip
@@ -150,18 +149,16 @@ function resetPaneHeight() {
       <RowsPane v-if="open === 'params'" v-model:text-mode="rowsTextMode" :source :toolbar kind="params" @open-auth="choose('auth')" />
       <RowsPane v-else-if="open === 'headers'" v-model:text-mode="rowsTextMode" :source :toolbar kind="headers" @open-auth="choose('auth')" />
       <AuthPane v-else-if="open === 'auth'" :source />
-      <BodyPane v-else-if="open === 'body' && !protocolEditor" :source />
+      <BodyPane v-else-if="open === 'body' && !protocolEditor" :source :fields="bodyFields" />
       <ExamplesPane v-else-if="open === 'examples'" :source />
       <WebSocketComposer v-else-if="open === 'messages'" :source />
-      <template v-else-if="open === 'docs' && source.nodeId">
-        <DescriptionEditor
-          :key="source.nodeId"
-          :id="source.nodeId"
-          :toolbar
-          empty-key="request.docs.emptyRequest"
-        />
-        <RequestSchema v-if="node" :node />
-      </template>
+      <DescriptionEditor
+        v-else-if="open === 'docs' && source.nodeId"
+        :key="source.nodeId"
+        :id="source.nodeId"
+        :toolbar
+        empty-key="request.docs.emptyRequest"
+      />
       <div v-else-if="open === 'scripts'" class="scripts-pane">
         <ScriptsPane :source compact />
       </div>

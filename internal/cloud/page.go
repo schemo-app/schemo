@@ -364,7 +364,7 @@ func (p *page) parameters(node domain.CollectionNode) ([]snapshotv1.Parameter, e
 		parameter := snapshotv1.Parameter{
 			Name:        name,
 			In:          held.where,
-			Type:        "string",
+			Type:        valueType(held.row.Value),
 			Required:    held.where == "path",
 			Description: p.cut(name, held.row.Description, maxTextRunes),
 			Example:     p.clipped(name, example, maxExampleRunes),
@@ -373,6 +373,25 @@ func (p *page) parameters(node domain.CollectionNode) ([]snapshotv1.Parameter, e
 		out = append(out, parameter)
 	}
 	return out, nil
+}
+
+// valueType is the type a parameter's value reads as, for a row no API description typed: a whole
+// number, a number, a boolean, or text. A value written in terms of a variable is text.
+func valueType(value string) string {
+	value = strings.TrimSpace(value)
+	switch {
+	case value == "" || strings.Contains(value, "{{"):
+		return "string"
+	case value == "true" || value == "false":
+		return "boolean"
+	}
+	if _, err := strconv.ParseInt(value, 10, 64); err == nil {
+		return "integer"
+	}
+	if _, err := strconv.ParseFloat(value, 64); err == nil && !strings.ContainsAny(value, "xXnN") {
+		return "number"
+	}
+	return "string"
 }
 
 // paramRow is one row with the page's word for where it is read.
@@ -551,7 +570,9 @@ func (p *page) bodyFields(owner string, node domain.CollectionNode, example stri
 // fieldsOf lists a body's fields from its example text, when no description declares them.
 func fieldsOf(example string) ([]snapshotv1.Field, error) {
 	var shape map[string]any
-	if err := json.Unmarshal([]byte(example), &shape); err != nil {
+	decoder := json.NewDecoder(strings.NewReader(example))
+	decoder.UseNumber()
+	if err := decoder.Decode(&shape); err != nil {
 		return nil, nil
 	}
 	if err := tooMany("fields", len(shape), maxFields); err != nil {
@@ -572,6 +593,11 @@ func jsonType(value any) string {
 		return "null"
 	case bool:
 		return "boolean"
+	case json.Number:
+		if _, err := value.(json.Number).Int64(); err == nil {
+			return "integer"
+		}
+		return "number"
 	case float64:
 		return "number"
 	case string:

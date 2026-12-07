@@ -25,10 +25,3 @@ test('the allowed values and every bound are said, each once', () => {
   assert.deepEqual(schema.constraints({ type: 'array', minItems: 1 }, words), ['Items: at least 1'])
   assert.deepEqual(schema.constraints({ type: 'integer', minimum: 0 }, words), ['at least 0'])
 })
-
-test('a request says it is documented only when a description declared something', () => {
-  assert.equal(schema.declares({ params: [{}], responses: [{ name: 'OK' }] }), false)
-  assert.equal(schema.declares({ params: [{ schema: { type: 'integer' } }] }), true)
-  assert.equal(schema.declares({ deprecated: true }), true)
-  assert.equal(schema.declares({ responses: [{ description: 'Found' }] }), true)
-})

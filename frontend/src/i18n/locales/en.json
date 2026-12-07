@@ -487,10 +487,6 @@
       "bulkError": "Line {line}: use name: value or name=value. Check quoted strings."
     },
     "schema": {
-      "title": "From the API description",
-      "parameters": "Parameters",
-      "body": "Request body",
-      "responses": "Responses",
       "required": "required",
       "nullable": "nullable",
       "deprecated": "deprecated",
@@ -501,7 +497,9 @@
       "atMost": "at most {n}",
       "range": "{min}–{max}",
       "length": "Length",
-      "items": "Items"
+      "items": "Items",
+      "fields": "Fields",
+      "example": "Example"
     },
     "docs": {
       "markdown": "Markdown",

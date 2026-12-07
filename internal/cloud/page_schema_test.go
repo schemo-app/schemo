@@ -74,7 +74,7 @@ func TestABodyWithoutADescriptionIsListedFromItsExample(t *testing.T) {
 	tree.Items[0].Body = `{"name":"x","count":2}`
 	snapshot, _ := treeWith(t, tree)
 	endpoint := snapshot.Collection.Groups[0].Endpoints[0]
-	if fields := endpoint.Body.Fields; len(fields) != 2 || fields[0].Name != "count" || fields[0].Type != "number" {
+	if fields := endpoint.Body.Fields; len(fields) != 2 || fields[0].Name != "count" || fields[0].Type != "integer" {
 		t.Errorf("fields = %+v, want the example's", fields)
 	}
 	if endpoint.Parameters == nil && endpoint.Deprecated != nil {
@@ -82,5 +82,29 @@ func TestABodyWithoutADescriptionIsListedFromItsExample(t *testing.T) {
 	}
 	if back := readEndpoint(endpoint, 1); back.BodyFields != nil {
 		t.Errorf("fields guessed from an example came back declared: %+v", back.BodyFields)
+	}
+}
+
+// A row no description typed is typed by its value; one a description typed keeps that type.
+func TestAParameterIsTypedByItsValueUnlessADescriptionTypedIt(t *testing.T) {
+	tree := published()
+	tree.Items[0].URL = "{{baseUrl}}/v1/products?limit=20&active=true&price=9.5&q=shoes&code=007"
+	tree.Items[0].Params = []domain.Row{
+		{Name: "limit", Value: "20", Enabled: true},
+		{Name: "active", Value: "true", Enabled: true},
+		{Name: "price", Value: "9.5", Enabled: true},
+		{Name: "q", Value: "shoes", Enabled: true},
+		{Name: "code", Value: "007", Enabled: true, Schema: &domain.Schema{Type: "string"}},
+	}
+	snapshot, _ := treeWith(t, tree)
+	got := map[string]string{}
+	for _, parameter := range snapshot.Collection.Groups[0].Endpoints[0].Parameters {
+		got[parameter.Name] = parameter.Type
+	}
+	want := map[string]string{"limit": "integer", "active": "boolean", "price": "number", "q": "string", "code": "string"}
+	for name, kind := range want {
+		if got[name] != kind {
+			t.Errorf("%s = %q, want %q", name, got[name], kind)
+		}
 	}
 }
