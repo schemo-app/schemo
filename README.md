@@ -131,18 +131,9 @@ Open an [issue](https://github.com/schemo-app/schemo/issues) for a bug or featur
 [pull request](https://github.com/schemo-app/schemo/pulls) with a fix. For translation changes, see
 the [translation guide](docs/TRANSLATIONS.md).
 
-## Continuous Integration
-
-[GitHub Actions](https://github.com/schemo-app/schemo/actions) runs the frontend and Go checks,
-verifies generated bindings, and builds release packages.
-
 ## Changelog
 
 Release notes and downloads are available on [GitHub Releases](https://github.com/schemo-app/schemo/releases).
-
-## Authors
-
-See the [contributors](https://github.com/schemo-app/schemo/graphs/contributors).
 
 ## License
 
