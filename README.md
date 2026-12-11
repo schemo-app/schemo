@@ -128,8 +128,9 @@ task build
 ## Contributing
 
 Open an [issue](https://github.com/schemo-app/schemo/issues) for a bug or feature request, or open a
-[pull request](https://github.com/schemo-app/schemo/pulls) with a fix. For translation changes, see
-the [translation guide](docs/TRANSLATIONS.md).
+[pull request](https://github.com/schemo-app/schemo/pulls) with a fix.
+
+For translation changes, see the [translation guide](docs/TRANSLATIONS.md).
 
 ## Changelog
 
