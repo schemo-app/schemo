@@ -125,15 +125,22 @@ test('the publications page reads one page at a time through its tabs', async ()
 
   const summary = await renderPage('summary')
   for (const key of ['sectionSummary', 'changes', 'versions', 'sectionAccess', 'sectionLook', 'viewsTitle',
-    'mostOpened', 'waiting', 'events', 'firstPublication', 'publishedVersion', 'factTries', 'factReaders']) {
+    'mostOpened', 'changesWait', 'afterUpdate', 'newDetail', 'events', 'firstPublication', 'publishedVersion', 'factTries',
+    'factReaders', 'visUnlisted']) {
     assert.match(summary, new RegExp(`publications.${key}`))
   }
   assert.equal((summary.match(/class="(?:current )?bar(?: current)?"/g) ?? []).length, 30)
   assert.match(summary, /List products/)
   assert.match(summary, /New request/)
-  assert.match(summary, /class="(?:up delta|delta up)"/)
+  assert.doesNotMatch(summary, /publications.allChanges/)
   assert.match(summary, /class="update"/)
   assert.doesNotMatch(summary, /class="publication-field"/)
+
+  globalThis.publicationUi.changes = Array.from({length: 5}, (_, at) => ({sign: '~', method: 'GET', name: `Change ${at}`}))
+  const many = await renderPage('summary')
+  assert.match(many, /Change 3/)
+  assert.doesNotMatch(many, /Change 4/)
+  assert.match(many, /publications.allChanges · 5/)
 
   const versions = await renderPage('versions')
   assert.match(versions, /publications.onPage/)
@@ -159,8 +166,8 @@ test('publication settings open on the collection selected by the share popover'
   globalThis.publicationUi.pages = [first, chosen]
   globalThis.publicationUi.selectedCollection = 'chosen'
   const html = await renderToString(createSSRApp(PublicationsPage))
-  assert.match(html, /https:\/\/share.example.com\/chosen/)
-  assert.doesNotMatch(html, /https:\/\/share.example.com\/first/)
+  assert.match(html, /share.example.com\/chosen/)
+  assert.doesNotMatch(html, /share.example.com\/first/)
 })
 
 test('a reader sees publication settings and history without write actions', async () => {

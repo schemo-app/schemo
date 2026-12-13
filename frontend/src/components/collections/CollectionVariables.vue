@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
+import NoMatches from '../ui/NoMatches.vue'
 import Icon from '../ui/Icon.vue'
 import Input from '../ui/Input.vue'
 import Modal from '../ui/Modal.vue'
@@ -184,7 +185,7 @@ function confirmMove() {
           <DropdownMenuRoot>
             <DropdownMenuTrigger as-child :disabled="locked(set)">
               <button type="button" class="scope" :class="{ all: !set }">
-                <span v-if="set" class="dot" :style="{ background: dotOf(environments.envOf(set)?.color ?? '') }"></span>
+                <span class="dot" :class="{ none: !set }" :style="set ? { background: dotOf(environments.envOf(set)?.color ?? '') } : undefined"></span>
                 <span class="cap-line">{{ environments.envOf(set)?.name ?? t('collections.varsAll') }}</span>
                 <Icon v-if="locked(set)" name="Lock" :size="12" class="caret" />
               </button>
@@ -204,7 +205,7 @@ function confirmMove() {
       >
         <span v-if="hasBlocks">{{ filterEnv?.name ?? t('collections.varsAll') }}</span>
       </RowCreate>
-      <span v-if="query && !shown.length" class="note">{{ t('common.nothingFound') }}</span>
+      <NoMatches v-if="query.trim() && !shown.length" v-model="query" class="note" />
       <span v-if="notice" class="note bad">{{ notice }}</span>
     </div>
     <Modal
@@ -317,6 +318,10 @@ function confirmMove() {
   width: 7px;
   height: 7px;
   border-radius: 50%;
+}
+
+.dot.none {
+  box-shadow: inset 0 0 0 1.5px var(--text-tertiary);
 }
 
 .variable-table {

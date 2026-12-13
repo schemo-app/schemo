@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { t } from '../../i18n'
+import NoMatches from '../ui/NoMatches.vue'
 import Icon from '../ui/Icon.vue'
 import PopoverContent from '../ui/PopoverContent.vue'
 import type { OperationGroup, SchemaOperation } from '../../lib/schemaEditor'
@@ -107,9 +108,8 @@ function toSchema() {
             <span v-if="row.sub" class="picker-sub">{{ row.sub }}</span>
           </button>
         </template>
-        <div v-if="!loaded || (search && !found)" class="navigation-popover-empty">
-          {{ t(loaded ? 'common.nothingFound' : 'request.protocol.schemaUnloaded') }}
-        </div>
+        <div v-if="!loaded" class="navigation-popover-empty">{{ t('request.protocol.schemaUnloaded') }}</div>
+        <NoMatches v-else-if="search && !found" v-model="query" class="navigation-popover-empty" />
       </div>
       <button type="button" class="navigation-popover-footer" @click="toSchema">
         <span class="picker-name">{{ t(loaded ? 'request.protocol.showSchema' : 'request.protocol.loadSchema') }}</span>

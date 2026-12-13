@@ -139,35 +139,36 @@ func (s *Transfer) TakeImportLink() string {
 	return s.host.TakeImportLink()
 }
 
-// Export writes a collection to a file the user picks and returns its name; empty means cancelled.
+// Export writes a collection to a file the user picks and returns its name; an empty one means
+// cancelled.
 func (s *Transfer) Export(
 	ctx context.Context,
 	title string,
 	id string,
 	format string,
 	secrets bool,
-) (string, error) {
+) (Exported, error) {
 	parsed, err := FormatOf(format)
 	if err != nil {
-		return "", err
+		return Exported{}, err
 	}
 	out, err := s.export(ctx, id, parsed, secrets)
 	if err != nil {
-		return "", err
+		return Exported{}, err
 	}
 
 	kind := kindOf(parsed)
 	path, err := s.host.SaveFile(title,
 		platform.SafeFileName(out.Name, "collection", kind.suffix), filterOf(parsed)...)
 	if err != nil || path == "" {
-		return "", err
+		return Exported{}, err
 	}
 	// 0644 and not the database's 0600: the file is meant to be handed to somebody else. When the
 	// person asked for the secret values, they are in it — and the window has said so.
 	if err := os.WriteFile(path, out.Data, 0o644); err != nil {
-		return "", fmt.Errorf("file %s: %w", path, err)
+		return Exported{}, fmt.Errorf("file %s: %w", path, err)
 	}
-	return filepath.Base(path), nil
+	return Exported{File: filepath.Base(path), AuthLeftOut: out.AuthLeftOut}, nil
 }
 
 // ExportText is the same export as the text the window copies: a collection somebody is handed in a
@@ -177,16 +178,16 @@ func (s *Transfer) ExportText(
 	id string,
 	format string,
 	secrets bool,
-) (string, error) {
+) (Exported, error) {
 	parsed, err := FormatOf(format)
 	if err != nil {
-		return "", err
+		return Exported{}, err
 	}
 	out, err := s.export(ctx, id, parsed, secrets)
 	if err != nil {
-		return "", err
+		return Exported{}, err
 	}
-	return string(out.Data), nil
+	return Exported{Text: string(out.Data), AuthLeftOut: out.AuthLeftOut}, nil
 }
 
 type fileKind struct {

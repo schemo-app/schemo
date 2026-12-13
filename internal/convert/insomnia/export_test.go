@@ -3,6 +3,7 @@ package insomnia
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"testing"
 
 	"schemo/internal/domain"
@@ -13,7 +14,7 @@ import (
 func exported(t *testing.T, collection domain.Collection,
 	environments []domain.EnvironmentDraft, secrets bool) []byte {
 	t.Helper()
-	data, err := Export(collection, environments, secrets)
+	data, _, err := Export(collection, environments, secrets)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -364,5 +365,114 @@ func TestExportRoundTripsPathParameters(t *testing.T) {
 	if len(back.PathParams) != 1 || back.PathParams[0].Value != "it_1" ||
 		back.PathParams[0].Description != "Which item" {
 		t.Errorf("path params = %+v, want the row back", back.PathParams)
+	}
+}
+
+// A workspace holds no authorization in this format, so what a request inherits is written on it.
+func TestExportWritesInheritedAuthorizationOnTheRequests(t *testing.T) {
+	basic := &domain.Auth{Type: domain.AuthBasic, Fields: map[string]string{"username": "shop"}}
+	collection := domain.Collection{
+		Name:  "Storefront",
+		Auth:  &domain.Auth{Type: domain.AuthBearer, Fields: map[string]string{"token": "{{token}}"}},
+		Items: []domain.CollectionNode{{Name: "Top", Method: "GET", URL: "{{base}}/a"}},
+		Children: []domain.Collection{
+			{Name: "Orders", Position: 1, Auth: basic, Items: []domain.CollectionNode{
+				{Name: "Order", Method: "GET", URL: "{{base}}/b"},
+				{Name: "Open", Position: 1, Method: "GET", URL: "{{base}}/c", Auth: &domain.Auth{Type: domain.AuthNone}},
+			}},
+			// A folder's own "None" lets the level above answer, as it does when a request is sent.
+			{Name: "Plain", Position: 2, Auth: &domain.Auth{Type: domain.AuthNone}, Items: []domain.CollectionNode{
+				{Name: "Nested", Method: "GET", URL: "{{base}}/d", Auth: &domain.Auth{Type: domain.AuthInherit}},
+			}},
+		},
+	}
+	back := only(t, roundTrip(t, collection, nil, false))
+
+	for name, got := range map[string]struct {
+		node domain.CollectionNode
+		want domain.AuthType
+	}{
+		"Top":    {back.Items[0], domain.AuthBearer},
+		"Order":  {back.Children[0].Items[0], domain.AuthBasic},
+		"Open":   {back.Children[0].Items[1], domain.AuthNone},
+		"Nested": {back.Children[1].Items[0], domain.AuthBearer},
+	} {
+		if got.node.Name != name || got.node.Auth == nil || got.node.Auth.Type != got.want {
+			t.Errorf("%s = %q with %+v, want %s", name, got.node.Name, got.node.Auth, got.want)
+		}
+	}
+}
+
+func TestExportRoundTripsOAuthDigestAndAWS(t *testing.T) {
+	schemes := map[string]domain.Auth{
+		"OAuth": {Type: domain.AuthOAuth2, Fields: map[string]string{
+			"grant": domain.GrantPassword, "authUrl": "{{base}}/authorize", "tokenUrl": "{{base}}/token",
+			"clientId": "shop", "clientSecret": "{{secret}}", "scope": "read write", "owner": "ann",
+			"ownerPassword": "{{password}}", "audience": "orders", "prefix": "Token", "clientAuth": "body"}},
+		"Digest": {Type: domain.AuthDigest, Fields: map[string]string{
+			"username": "shop", "password": "{{password}}"}},
+		"AWS": {Type: domain.AuthAWS, Fields: map[string]string{
+			"accessKeyId": "{{key}}", "secretAccessKey": "{{secret}}", "sessionToken": "{{session}}",
+			"region": "eu-west-1", "service": "execute-api"}},
+	}
+	collection := domain.Collection{Name: "Storefront"}
+	for name, auth := range schemes {
+		collection.Items = append(collection.Items,
+			domain.CollectionNode{Name: name, Method: "GET", URL: "{{base}}/a", Auth: &auth})
+	}
+	back := only(t, roundTrip(t, collection, nil, false))
+
+	for name, want := range schemes {
+		got := node(t, back, name).Auth
+		if got == nil || got.Type != want.Type || !maps.Equal(got.Fields, want.Fields) {
+			t.Errorf("%s = %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+// An OAuth 2.0 scheme that names no grant runs as the scheme's default, and the file says so.
+func TestExportNamesTheGrantAnOAuthSchemeRunsAs(t *testing.T) {
+	data := exported(t, domain.Collection{Name: "Storefront", Items: []domain.CollectionNode{
+		{Name: "OAuth", Method: "GET", URL: "{{base}}/a", Auth: &domain.Auth{Type: domain.AuthOAuth2}},
+	}}, nil, false)
+	if got := at(t, resourceRow(t, data, "request", "OAuth"), "authentication", "grantType"); got != domain.GrantClientCredentials {
+		t.Errorf("grantType = %v, want %s", got, domain.GrantClientCredentials)
+	}
+}
+
+// Insomnia reads the place of an API key from `addTo` and calls the address `queryParams`.
+func TestExportPlacesAnAPIKeyInInsomniasWords(t *testing.T) {
+	for place, want := range map[string]string{
+		"": "header", domain.PlaceHeader: "header", domain.PlaceQuery: "queryParams",
+	} {
+		data := exported(t, domain.Collection{Name: "Storefront", Items: []domain.CollectionNode{
+			{Name: "Key", Method: "GET", URL: "{{base}}/a", Auth: &domain.Auth{Type: domain.AuthAPIKey,
+				Fields: map[string]string{"key": "api_key", "value": "1", "place": place}}},
+		}}, nil, false)
+		if got := at(t, resourceRow(t, data, "request", "Key"), "authentication", "addTo"); got != want {
+			t.Errorf("place %q is written as %v, want %s", place, got, want)
+		}
+	}
+}
+
+func TestExportCountsTheAuthorizationInsomniaCannotHold(t *testing.T) {
+	collection := domain.Collection{
+		Name: "Storefront",
+		Auth: &domain.Auth{Type: domain.AuthJWT, Fields: map[string]string{"secret": "s"}},
+		Items: []domain.CollectionNode{
+			{Name: "Inherits", Method: "GET", URL: "{{base}}/a"},
+			{Name: "Own", Position: 1, Method: "GET", URL: "{{base}}/b", Auth: &domain.Auth{Type: domain.AuthJWT}},
+			{Name: "None", Position: 2, Method: "GET", URL: "{{base}}/c", Auth: &domain.Auth{Type: domain.AuthNone}},
+		},
+	}
+	data, leftOut, err := Export(collection, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leftOut != 2 {
+		t.Errorf("left out = %d, want the two requests sent under a JWT", leftOut)
+	}
+	if got := at(t, resourceRow(t, data, "request", "Own"), "authentication", "type"); got != "none" {
+		t.Errorf("type = %v, want none", got)
 	}
 }

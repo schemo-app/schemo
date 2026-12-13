@@ -175,7 +175,7 @@ const noResults = computed(
       <pre class="code px-4">{{ metaText }}</pre>
     </div>
 
-    <div v-if="noResults" class="ja-no-results">{{ t('common.nothingFound') }}</div>
+    <div v-if="noResults" class="ja-no-results">{{ query.trim() ? t('common.noMatches', { query: query.trim() }) : t('common.nothingFound') }}</div>
 
     <template v-if="filteredData.length">
       <div class="ja-section-title">

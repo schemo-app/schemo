@@ -59,7 +59,7 @@ const choices = computed(() => [
 
 .option-chip.selected {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
   box-shadow: none;
 }
 

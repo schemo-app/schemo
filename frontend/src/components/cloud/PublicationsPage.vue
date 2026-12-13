@@ -50,10 +50,6 @@ const {
         <PublicationSwitcher :rows="rows" :selected="current.collectionId" @select="selected = $event" />
         <span class="pubs-meta">{{ meta }}</span>
         <span class="pubs-gap"></span>
-        <button v-if="notes.length" type="button" class="pending-link" @click="section = 'changes'">
-          <span class="pending-dot"></span>{{ t('publications.changes') }} · {{ notes.length }}
-        </button>
-        <button type="button" class="open-page" @click="openPage">{{ t('publications.openPage') }}</button>
         <button v-if="pending && editable" type="button" class="update" :disabled="disabled || !passwordOk" @click="update">
           <Icon name="ArrowUp" :size="14" />{{ updateLabel }}
         </button>
@@ -83,13 +79,13 @@ const {
         </TabsList>
       </Tabs>
 
-      <div class="pubs-body">
+      <div class="pubs-body" :class="{ flush: section === 'summary' }">
         <PublicationSkeleton v-if="opening || initializing" :summary="section === 'summary'" />
         <!-- Kept mounted while a page reopens, so a refresh of the same page does not blink. -->
         <div v-show="!opening && !initializing" class="pubs-content">
-          <PublicationSummary v-if="section === 'summary'" :url="current.url ?? ''" :locked="current.visibility === 'password'"
-            :details="details.state.value" :period="publications.period" :notes="notes" :behind="behind"
-            @period="pickPeriod" @copy="copy" @changes="section = 'changes'" @open="openRequest" />
+          <PublicationSummary v-if="section === 'summary'" :url="current.url ?? ''" :visibility="current.visibility"
+            :revision="current.revision ?? 0" :details="details.state.value" :period="publications.period" :notes="notes" :behind="behind"
+            @period="pickPeriod" @copy="copy" @page="openPage" @changes="section = 'changes'" @open="openRequest" />
 
           <PublicationChanges v-else-if="section === 'changes'" :notes="notes" :behind="behind" />
 
@@ -162,39 +158,13 @@ const {
   min-width: 0;
 }
 
-.pending-link {
-  @apply flex items-center flex-none whitespace-nowrap border-0 bg-transparent p-0 text-text cursor-default;
-  gap: 0.4375rem;
-  font: inherit;
-}
-
-.pending-dot {
-  @apply flex-none rounded-full;
-  width: 0.4375rem;
-  height: 0.4375rem;
-  background: var(--orange);
-}
-
-.open-page {
-  @apply flex-none whitespace-nowrap border-0 bg-transparent text-text cursor-pointer;
-  height: 2rem;
-  padding: 0 0.75rem;
-  border-radius: 0.5rem;
-  box-shadow: inset 0 0 0 1px var(--border);
-  font: inherit;
-}
-
-.open-page:hover {
-  background: var(--bg-hover);
-}
-
 .update {
   @apply flex items-center flex-none whitespace-nowrap border-0 cursor-pointer;
   height: 2rem;
   padding: 0 0.875rem 0 0.6875rem;
   gap: 0.4375rem;
   border-radius: 0.5rem;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-text);
   font: inherit;
   font-weight: 600;
@@ -239,8 +209,19 @@ const {
 }
 
 .pubs-body {
-  @apply flex-1 min-h-0 overflow-auto;
+  @apply flex flex-1 flex-col min-h-0 overflow-auto;
+  container: publication / inline-size;
   padding: 1.25rem 1.5rem 1.5rem;
+}
+
+/* The summary's side column runs to the edges of the page. */
+.pubs-body.flush {
+  padding: 0;
+}
+
+.pubs-content {
+  @apply flex flex-col;
+  flex: 1 0 auto;
 }
 
 .pane {

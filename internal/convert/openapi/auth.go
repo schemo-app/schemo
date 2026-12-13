@@ -72,6 +72,8 @@ func (r *reader) schemeOf(declared map[string]any, scopes []string) *domain.Auth
 			}}
 		case "basic":
 			return &domain.Auth{Type: domain.AuthBasic, Fields: map[string]string{}}
+		case "digest":
+			return &domain.Auth{Type: domain.AuthDigest, Fields: map[string]string{}}
 		}
 	case "basic":
 		return &domain.Auth{Type: domain.AuthBasic, Fields: map[string]string{}}

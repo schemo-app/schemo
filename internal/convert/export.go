@@ -46,31 +46,35 @@ func (s *Transfer) export(
 			return Export{}, err
 		}
 	}
-	data, err := write(collection, environments, secrets)
+	data, authLeftOut, err := write(collection, environments, secrets)
 	if err != nil {
 		return Export{}, err
 	}
-	return Export{Data: data, Name: collection.Name}, nil
+	return Export{Data: data, Name: collection.Name, AuthLeftOut: authLeftOut}, nil
 }
 
-var exporters = map[Format]func(domain.Collection, []domain.EnvironmentDraft, bool) ([]byte, error){
-	FormatSchemo: func(collection domain.Collection, environments []domain.EnvironmentDraft, secrets bool) ([]byte, error) {
+// exporters answer with the file and how many requests lost an authorization the format has no shape
+// for.
+var exporters = map[Format]func(domain.Collection, []domain.EnvironmentDraft, bool) ([]byte, int, error){
+	FormatSchemo: func(collection domain.Collection, environments []domain.EnvironmentDraft, secrets bool) ([]byte, int, error) {
 		// The file carries this collection's blocks; values for every collection stay home.
 		for index := range environments {
 			environments[index].Variables = nil
 		}
-		return schemofile.Write(domain.Document{
+		data, err := schemofile.Write(domain.Document{
 			Collections:  []domain.Collection{collection},
 			Environments: environments,
 		}, secrets)
+		return data, 0, err
 	},
-	FormatPostman: func(collection domain.Collection, _ []domain.EnvironmentDraft, _ bool) ([]byte, error) {
-		return postman.Export(collection)
+	FormatPostman: func(collection domain.Collection, _ []domain.EnvironmentDraft, _ bool) ([]byte, int, error) {
+		data, err := postman.Export(collection)
+		return data, 0, err
 	},
-	FormatOpenAPI: func(collection domain.Collection, environments []domain.EnvironmentDraft, _ bool) ([]byte, error) {
+	FormatOpenAPI: func(collection domain.Collection, environments []domain.EnvironmentDraft, _ bool) ([]byte, int, error) {
 		return openapi.Export(collection, effective(environments))
 	},
-	FormatInsomnia: func(collection domain.Collection, environments []domain.EnvironmentDraft, secrets bool) ([]byte, error) {
+	FormatInsomnia: func(collection domain.Collection, environments []domain.EnvironmentDraft, secrets bool) ([]byte, int, error) {
 		return insomnia.Export(collection, effective(environments), secrets)
 	},
 }

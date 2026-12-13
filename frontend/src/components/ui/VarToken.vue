@@ -80,7 +80,7 @@ const open = computed(() => root.value !== null && hoveredVar.value === root.val
 .var-token {
   border-radius: 0.25rem;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .var-token.unknown {

@@ -73,11 +73,12 @@ function toggleSecrets() {
 }
 
 async function copyAs() {
-  const text = await transfer.exportText(colId.value, format.value, carried.value)
-  if (text === null) return
+  const exported = await transfer.exportText(colId.value, format.value, carried.value)
+  if (!exported) return
   await transfer.copy(
-    text,
-    t('transfer.copiedAs', { name: chosen.value?.name ?? '', format: formatName(format.value) })
+    exported.text ?? '',
+    t('transfer.copiedAs', { name: chosen.value?.name ?? '', format: formatName(format.value) }),
+    exported.authLeftOut
   )
   transfer.closeTransfer()
 }

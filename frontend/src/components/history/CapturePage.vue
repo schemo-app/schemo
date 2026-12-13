@@ -7,6 +7,7 @@ import { useRecordsStore } from '../../stores/records'
 import { useCaptureStatus } from '../../composables/useCaptureStatus'
 import { useLoadOlder } from '../../composables/useLoadOlder'
 import { useRecordFilter } from '../../composables/useRecordFilter'
+import NoMatches from '../ui/NoMatches.vue'
 import CaptureHeader from './CaptureHeader.vue'
 import CaptureIntro from './CaptureIntro.vue'
 import CaptureRow from './CaptureRow.vue'
@@ -33,7 +34,7 @@ const { errorCount, slowCount, rows, groups, toggleRepeat } = useRecordFilter({
   keep: (record) => !selected.value || tabKeyOf(record) === selected.value,
   scopeOf: tabKeyOf,
 })
-const filtering = computed(() => query.value.trim() || errorsOnly.value || slowOnly.value)
+const filtering = computed(() => errorsOnly.value || slowOnly.value)
 
 // A plain click selects the preview; Cmd/Ctrl-click opens a separate tab.
 function open(id: string, event: MouseEvent) {
@@ -74,11 +75,9 @@ const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElem
             @toggle="toggleRepeat(row.record.id)"
           />
         </template>
-        <div
-          v-if="!rows.length"
-          class="cap-empty"
-        >
-          {{ filtering ? t('common.nothingFound') : selected ? t('capture.noTabRequests') : t('capture.noSessions') }}
+        <NoMatches v-if="!rows.length && query.trim()" v-model="query" class="cap-empty" />
+        <div v-else-if="!rows.length" class="cap-empty">
+          {{ filtering ? t('common.noFilterMatches') : selected ? t('capture.noTabRequests') : t('capture.noSessions') }}
         </div>
         <div v-if="records.olderLoading" class="cap-empty">{{ t('history.loadingOlder') }}</div>
       </div>

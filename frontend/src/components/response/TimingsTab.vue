@@ -12,17 +12,16 @@ interface Phase {
   // Where the phase starts and how much of the whole it takes, both read off the bars above it: the
   // request is drawn as a waterfall, so a phase after a slow one is drawn after it.
   offset: number
-  fill: string
 }
 
 // An absent phase did not happen (a reused connection dials nothing); a zero means it was measured.
 const phases = computed<Phase[]>(() => {
   const all = [
-    { label: t('response.timings.dns'), us: record.dnsUs, fill: 'var(--text-tertiary)' },
-    { label: t('response.timings.connect'), us: record.connectUs, fill: 'var(--accent)' },
-    { label: t('response.timings.tls'), us: record.tlsUs, fill: 'var(--tok-bool)' },
-    { label: t('response.timings.wait'), us: record.waitUs, fill: 'var(--orange)' },
-    { label: t('response.timings.download'), us: record.downloadUs, fill: 'var(--green)' },
+    { label: t('response.timings.dns'), us: record.dnsUs },
+    { label: t('response.timings.connect'), us: record.connectUs },
+    { label: t('response.timings.tls'), us: record.tlsUs },
+    { label: t('response.timings.wait'), us: record.waitUs },
+    { label: t('response.timings.download'), us: record.downloadUs },
   ]
   let at = 0
   return all
@@ -30,7 +29,7 @@ const phases = computed<Phase[]>(() => {
     .map((phase) => {
       const offset = at
       at += phase.us ?? 0
-      return { label: phase.label, us: phase.us ?? 0, offset, fill: phase.fill }
+      return { label: phase.label, us: phase.us ?? 0, offset }
     })
 })
 
@@ -42,17 +41,8 @@ function place(phase: Phase): Record<string, string> {
   return {
     left: `${Math.min(100, (phase.offset / totalUs.value) * 100)}%`,
     width: `${Math.min(100, (phase.us / totalUs.value) * 100)}%`,
-    background: phase.fill,
   }
 }
-
-// The line under the bars. The sentence names the wait inside the total, because that is the part
-// of a request the server owns; where nothing was timed waiting, the sentence stops at the total.
-const totalNote = computed(() => {
-  const wait = record.waitUs
-  if (wait == null) return t('response.timings.total')
-  return t('response.timings.totalNote', { wait: formatMicros(wait) })
-})
 
 // A fresh connection always has a connect phase and a reused one never does.
 const reusedConnection = computed(
@@ -72,13 +62,8 @@ const connectionNote = computed(() => {
 
 <template>
   <div class="timings">
-    <!-- The total is a headline and not a bar: the phases below are its parts and each is drawn
-         against it, so a bar of its own length would be the one bar saying nothing. -->
-    <div class="head">
-      <span class="total">{{ formatMicros(record.durationUs) }}</span>
-      <span class="caption">{{ totalNote }}</span>
-    </div>
-    <div class="bars">
+    <!-- The total stands in the answer's row above. -->
+    <div v-if="phases.length" class="bars">
       <div v-for="p in phases" :key="p.label" class="timing-row">
         <span class="timing-label">{{ p.label }}</span>
         <div class="timing-track">
@@ -99,22 +84,6 @@ const connectionNote = computed(() => {
   padding: 1.125rem 1.5rem 1.5rem;
   gap: 1.125rem;
   max-width: 47.5rem;
-}
-
-.head {
-  @apply flex items-baseline flex-wrap;
-  gap: 0.75rem;
-}
-
-.total {
-  @apply font-semibold;
-  font-size: 1.5rem;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
-.caption {
-  @apply text-13 text-text-tertiary;
 }
 
 .bars {
@@ -145,6 +114,7 @@ const connectionNote = computed(() => {
   bottom: 0;
   min-width: 3px;
   border-radius: 0.3125rem;
+  background: var(--accent);
 }
 
 .timing-value {

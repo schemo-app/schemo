@@ -41,3 +41,18 @@
   width: 0.4375rem;
   height: 0.4375rem;
 }
+
+/* A control smaller than 24 pixels still takes a click that wide. */
+@utility hit-area {
+  position: relative;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 24px;
+    height: 24px;
+    transform: translate(-50%, -50%);
+  }
+}

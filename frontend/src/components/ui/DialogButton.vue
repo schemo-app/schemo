@@ -41,7 +41,7 @@ defineExpose({ focus: () => el.value?.focus() })
 }
 
 .primary {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-text);
 }
 

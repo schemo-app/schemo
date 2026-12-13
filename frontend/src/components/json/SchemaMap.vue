@@ -181,7 +181,7 @@ watchEffect(() => (matches.value = filteredTypes.value.length))
   <div class="schema">
     <div class="schema-body">
       <div v-if="filteredTypes.length === 0" class="empty">
-        {{ types.length === 0 ? t('json.noMapData') : t('common.nothingFound') }}
+        {{ types.length === 0 ? t('json.noMapData') : t('common.noMatches', { query: query.trim() }) }}
       </div>
 
       <div v-else class="cards">
@@ -359,7 +359,7 @@ watchEffect(() => (matches.value = filteredTypes.value.length))
 }
 
 .rel-target.in-doc {
-  @apply text-accent bg-accent-soft;
+  @apply text-accent-ink bg-accent-soft;
 }
 
 .rel-target.in-doc:hover {
@@ -428,6 +428,6 @@ watchEffect(() => (matches.value = filteredTypes.value.length))
 }
 
 .instance.highlighted {
-  @apply text-accent bg-accent-soft;
+  @apply text-accent-ink bg-accent-soft;
 }
 </style>

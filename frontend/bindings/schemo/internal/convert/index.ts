@@ -9,6 +9,7 @@ export {
 };
 
 export type {
+    Exported,
     Preview,
     SpecReview,
     SpecSummary,

@@ -1,18 +1,17 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import Icon from '../ui/Icon.vue'
+import { pageAddress } from '../../lib/publicationText'
 import { t } from '../../i18n'
 
 // The page's address as it is handed out, with a lock for a page behind a password.
-const props = defineProps<{ url: string; locked: boolean }>()
+defineProps<{ url: string; locked: boolean }>()
 defineEmits<{ copy: [] }>()
-const address = computed(() => props.url.replace(/^https?:\/\//, ''))
 </script>
 
 <template>
   <div class="address">
-    <span class="address-text" :title="props.url">{{ address }}</span>
-    <span v-if="props.locked" class="address-lock" :title="t('publications.visPassword')">
+    <span class="address-text" :title="url">{{ pageAddress(url) }}</span>
+    <span v-if="locked" class="address-lock" :title="t('publications.visPassword')">
       <Icon name="Lock" :size="12" />
     </span>
     <button type="button" class="address-copy" :title="t('publications.copyLink')" :aria-label="t('publications.copyLink')"

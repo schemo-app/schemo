@@ -427,7 +427,7 @@ async function pickBody() {
 
 .kv :deep(.clip.lit) {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .drop {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The extension's state in a line: a dot and what the capture is doing.
+// The extension that is not there, in a line: a hollow dot and the words.
 defineProps<{ text: string }>()
 </script>
 
@@ -19,6 +19,6 @@ defineProps<{ text: string }>()
 
 .cap-dot {
   @apply status-dot;
-  background: var(--text-tertiary);
+  box-shadow: inset 0 0 0 1.5px var(--text-tertiary);
 }
 </style>

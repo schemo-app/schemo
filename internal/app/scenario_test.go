@@ -279,12 +279,12 @@ func TestASavedRequestSendsWithASecretAndExportsWithoutIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(exported, "s3cret") || !strings.Contains(exported, "{{token}}") {
-		t.Fatalf("export = %s", exported)
+	if strings.Contains(exported.Text, "s3cret") || !strings.Contains(exported.Text, "{{token}}") {
+		t.Fatalf("export = %s", exported.Text)
 	}
 
 	// The exported document comes back as a second collection with the same request.
-	preview, err := device.Transfer.PreviewText(ctx, string(convert.FormatSchemo), exported, "")
+	preview, err := device.Transfer.PreviewText(ctx, string(convert.FormatSchemo), exported.Text, "")
 	if err != nil {
 		t.Fatal(err)
 	}

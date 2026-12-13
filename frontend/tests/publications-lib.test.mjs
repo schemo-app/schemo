@@ -8,8 +8,8 @@ const load = await vite({
     export const formatNumber = value => String(value); export const formatDate = () => 'on a day';
     export const formatClock = () => '18:40'; export const daysAgo = ms => ms;`,
 })
-const { visibilityLabel, pageName, momentText } = await load('/src/lib/publicationText.ts')
-const { barsOf, deltaOf, axisOf, eventsOf, topOf } = await load('/src/lib/publicationStats.ts')
+const { visibilityLabel, pageName, momentText, pageAddress, changeNotes } = await load('/src/lib/publicationText.ts')
+const { barsOf, eventsOf } = await load('/src/lib/publicationStats.ts')
 
 test('each access is named by the catalogue, and an unknown one reads as unlisted', () => {
   assert.equal(visibilityLabel('public'), 'publications.visPublic')
@@ -41,25 +41,17 @@ test('the chart draws every bar of the period, today last, and none of them flat
   assert.match(month[29].title, /publications.viewsPerDay/)
 })
 
-test('a period is compared only with a period that had views', () => {
-  assert.equal(deltaOf(10, null), null)
-  assert.equal(deltaOf(10, undefined), null)
-  assert.equal(deltaOf(10, 0), null)
-  assert.deepEqual(deltaOf(121, 100), { text: '+21%', tone: 'up' })
-  assert.deepEqual(deltaOf(95, 100), { text: '−5%', tone: 'down' })
-  assert.deepEqual(deltaOf(100, 100), { text: '0%', tone: 'flat' })
+test('a change says what readers will notice, and a section or a bare edit keeps its short words', () => {
+  const detail = (item) => changeNotes([{ method: 'GET', name: 'List', ...item }])[0].detail
+  assert.equal(detail({ sign: '+' }), 'publications.newDetail')
+  assert.equal(detail({ sign: '-' }), 'publications.goneDetail')
+  assert.equal(detail({ sign: '~', fields: ['body'] }), 'publications.editDetail {"what":"publications.changeFields.body"}')
+  assert.equal(detail({ sign: '~' }), 'publications.changeEdited')
+  assert.equal(detail({ sign: '+', method: '' }), 'publications.changeSectionNew')
 })
 
-test('the axis names where each period starts and ends', () => {
-  assert.deepEqual(axisOf('week'), ['publications.axis.weekStart', '', 'publications.axis.today'])
-  assert.deepEqual(axisOf('month'), ['publications.axis.monthStart', 'publications.axis.monthMiddle', 'publications.axis.today'])
-  assert.deepEqual(axisOf('year'), ['publications.axis.yearStart', 'publications.axis.yearMiddle', 'publications.axis.thisMonth'])
-})
-
-test('the most opened requests are drawn against the first', () => {
-  const top = topOf([{ name: 'a', opens: 8 }, { name: 'b', opens: 2 }])
-  assert.deepEqual(top.map(one => one.share), ['100%', '25%'])
-  assert.deepEqual(topOf(null), [])
+test('a page address is read out without its scheme', () => {
+  assert.equal(pageAddress('https://share.example.com/page'), 'share.example.com/page')
 })
 
 test('events list the latest versions, the first named as such, with imports after the newest', () => {

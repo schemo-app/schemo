@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useEventListener } from '@vueuse/core'
+import NoMatches from '../ui/NoMatches.vue'
 import SettingsSection from './SettingsSection.vue'
 import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
@@ -213,7 +214,7 @@ useEventListener(window, 'keydown', onRecordKey, { capture: true })
       </div>
     </SettingsSection>
 
-    <p v-if="!groups.length" class="empty">{{ t('common.nothingFound') }}</p>
+    <NoMatches v-if="!groups.length" v-model="query" class="empty" />
   </div>
 </template>
 

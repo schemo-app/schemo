@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { refAutoReset, useDebounceFn } from '@vueuse/core'
 import { SECRET_MASK } from '../../lib/layout'
+import NoMatches from '../ui/NoMatches.vue'
 import Icon from '../ui/Icon.vue'
 import VariableRow from './VariableRow.vue'
 import RowCreate from '../ui/RowCreate.vue'
@@ -195,7 +196,7 @@ defineExpose({ cancelTop: editor.cancelTop })
         @remove="removeVar(variable)"
       />
 
-      <p v-if="query && !shown.length" class="nothing">{{ t('common.nothingFound') }}</p>
+      <NoMatches v-if="query.trim() && !shown.length" v-model="query" class="nothing" />
 
       <RowCreate
         v-if="!locked"

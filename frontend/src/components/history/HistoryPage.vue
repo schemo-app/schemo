@@ -7,6 +7,7 @@ import { useRecordsStore } from '../../stores/records'
 import { useLoadOlder } from '../../composables/useLoadOlder'
 import { useRecordFilter } from '../../composables/useRecordFilter'
 import { useRecordSenders } from '../../composables/useRecordSenders'
+import NoMatches from '../ui/NoMatches.vue'
 import HistoryCaptureBar from './HistoryCaptureBar.vue'
 import HistoryRow from './HistoryRow.vue'
 import HistoryToolbar from './HistoryToolbar.vue'
@@ -71,8 +72,13 @@ watch(() => records.workspaceId, collapseRepeats)
         />
       </template>
 
-      <div v-if="!groups.length && !records.olderLoading" class="hist-empty">
-        {{ records.records.length ? t('common.nothingFound') : t('history.empty') }}
+      <NoMatches
+        v-if="!groups.length && !records.olderLoading && records.historyQuery.trim()"
+        v-model="records.historyQuery"
+        class="hist-empty"
+      />
+      <div v-else-if="!groups.length && !records.olderLoading" class="hist-empty">
+        {{ records.records.length ? t('common.noFilterMatches') : t('history.empty') }}
       </div>
 
       <div v-if="records.olderLoading" class="hist-more">

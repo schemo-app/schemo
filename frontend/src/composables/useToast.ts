@@ -1,5 +1,4 @@
-import { ref, shallowRef } from 'vue'
-import { refAutoReset } from '@vueuse/core'
+import { computed, ref, shallowRef } from 'vue'
 
 /** A button in the toast, such as "Undo". */
 export interface ToastAction {
@@ -7,20 +6,26 @@ export interface ToastAction {
   run: () => void
 }
 
-const message = refAutoReset('', 5000)
+const message = ref('')
 // A confirmation draws a check, a warning a mark, and a plain note nothing.
 const kind = ref<'info' | 'error' | 'plain'>('info')
 const action = shallowRef<ToastAction | null>(null)
+// A failure or an offer waits to be read; a confirmation leaves on its own.
+const sticky = computed(() => kind.value === 'error' || action.value !== null)
+let leaving: ReturnType<typeof setTimeout> | undefined
 
-/** The one toast the window shows: a new one replaces the last and starts its own countdown. */
+/** The one toast the window shows: a new one replaces the last. */
 export function useToast() {
   function show(text: string, severity: 'info' | 'error' | 'plain' = 'info', act: ToastAction | null = null): void {
+    clearTimeout(leaving)
     message.value = text
     kind.value = severity
     action.value = act
+    if (!sticky.value) leaving = setTimeout(clear, 2400)
   }
 
   function clear(): void {
+    clearTimeout(leaving)
     message.value = ''
     action.value = null
   }
@@ -31,5 +36,5 @@ export function useToast() {
     act?.run()
   }
 
-  return { message, kind, action, show, clear, runAction }
+  return { message, kind, action, sticky, show, clear, runAction }
 }

@@ -99,7 +99,7 @@ input {
 }
 
 .tools .save-password {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-text);
   border-radius: 0.5rem;
   font-weight: 600;

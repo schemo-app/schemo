@@ -108,7 +108,7 @@ function onKeydown(e: KeyboardEvent) {
         />
       </template>
 
-      <div v-if="search.rows.length === 0" class="search-empty">{{ t('common.nothingFound') }}</div>
+      <div v-if="search.rows.length === 0" class="search-empty">{{ search.query ? t('common.noMatches', { query: search.query }) : t('common.nothingFound') }}</div>
     </div>
 
     <div class="search-foot">
@@ -165,7 +165,7 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 .search-chip-on {
-  color: var(--accent);
+  color: var(--accent-ink);
   font-weight: 600;
   background: var(--accent-soft);
 }

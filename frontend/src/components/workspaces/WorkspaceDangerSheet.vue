@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import ConfirmSheet from '../ui/ConfirmSheet.vue'
+import Input from '../ui/Input.vue'
 import { useSheetLines } from '../../composables/useSheetLines'
 import { useWorkspacesStore } from '../../stores/workspaces'
+import { isComposing } from '../../lib/keys'
 import { type MessageKey, t } from '../../i18n'
 
 const { leaving = false } = defineProps<{ leaving?: boolean }>()
@@ -35,6 +37,18 @@ const sub = computed(() => {
   if (leaving) return t('workspaces.leaveSub')
   return t(workspaces.edited?.remoteId ? 'workspaces.deleteSubSynced' : 'workspaces.deleteSub')
 })
+
+// Other people lose a team's workspace with it, so its name is typed first.
+const asksName = computed(() => !leaving && workspaces.edited?.kind === 'team' && !!workspaces.edited.remoteId)
+const typed = ref('')
+const field = useTemplateRef<InstanceType<typeof Input>>('field')
+watch(field, (input) => input?.focus(), { flush: 'post' })
+
+const confirmed = computed(() => !asksName.value || typed.value.trim() === workspaces.edited?.name.trim())
+
+function onEnter(event: KeyboardEvent) {
+  if (!isComposing(event) && confirmed.value) emit('confirm')
+}
 </script>
 
 <template>
@@ -43,7 +57,24 @@ const sub = computed(() => {
     :sub
     :rows
     :action="t(leaving ? 'workspaces.leaveAction' : 'workspaces.removeAction')"
+    :action-tone="leaving ? 'accent' : 'danger'"
+    :action-disabled="!confirmed"
     @close="emit('close')"
     @confirm="emit('confirm')"
-  />
+  >
+    <label v-if="asksName" class="name">
+      {{ t('workspaces.confirmName', { name: workspaces.edited?.name ?? '' }) }}
+      <Input ref="field" v-model="typed" spellcheck="false" autocomplete="off" @keydown.enter="onEnter" />
+    </label>
+  </ConfirmSheet>
 </template>
+
+<style scoped>
+@reference "../../style.css";
+
+.name {
+  @apply flex flex-col text-12 text-text-secondary;
+  gap: 0.375rem;
+  margin-top: 1rem;
+}
+</style>

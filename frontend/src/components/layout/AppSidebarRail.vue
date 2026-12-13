@@ -275,7 +275,7 @@ watch(() => collections.tree, (tree) => {
 }
 
 .rail-dot.warn {
-  background: var(--orange);
+  background: var(--warn-dot);
 }
 
 .rail-name-form {

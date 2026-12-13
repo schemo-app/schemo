@@ -104,6 +104,10 @@ function onClick(event: MouseEvent) {
   background: var(--bg-hover);
 }
 
+.cap-row:focus-visible {
+  outline-offset: -2px;
+}
+
 .cap-row-tab {
   @apply flex justify-center;
 }

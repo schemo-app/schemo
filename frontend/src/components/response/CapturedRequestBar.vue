@@ -186,7 +186,7 @@ const copyQuery = () => copy(query.value)
 }
 
 .params-chip {
-  @apply text-13 text-accent py-0.5 px-2 rounded-md;
+  @apply text-13 text-accent-ink py-0.5 px-2 rounded-md;
   background: var(--accent-soft);
 }
 

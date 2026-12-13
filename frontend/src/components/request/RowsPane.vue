@@ -474,7 +474,7 @@ button.header-auto-badge:hover {
 }
 
 .auto-link {
-  @apply flex-none cursor-pointer border-0 text-accent;
+  @apply flex-none cursor-pointer border-0 text-accent-ink;
   height: 1.25rem;
   padding: 0 0.4375rem;
   border-radius: 0.3125rem;

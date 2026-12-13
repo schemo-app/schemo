@@ -10,6 +10,9 @@ import (
 	"schemo/internal/domain"
 )
 
+// addToQuery is Insomnia's word for an API key sent in the address.
+const addToQuery = "queryParams"
+
 // untitledCollection names a workspace that has no name of its own.
 const untitledCollection = "Insomnia"
 
@@ -126,7 +129,6 @@ type auth struct {
 	Password string `json:"password,omitempty"`
 	Key      string `json:"key,omitempty"`
 	Value    string `json:"value,omitempty"`
-	In       string `json:"in,omitempty"`
 	AddTo    string `json:"addTo,omitempty" yaml:"addTo"`
 
 	GrantType        string `json:"grantType,omitempty" yaml:"grantType"`
@@ -135,6 +137,15 @@ type auth struct {
 	ClientID         string `json:"clientId,omitempty" yaml:"clientId"`
 	ClientSecret     string `json:"clientSecret,omitempty" yaml:"clientSecret"`
 	Scope            string `json:"scope,omitempty"`
+	Audience         string `json:"audience,omitempty"`
+	TokenPrefix      string `json:"tokenPrefix,omitempty" yaml:"tokenPrefix"`
+	InBody           bool   `json:"credentialsInBody,omitzero" yaml:"credentialsInBody"`
+
+	AccessKeyID     string `json:"accessKeyId,omitempty" yaml:"accessKeyId"`
+	SecretAccessKey string `json:"secretAccessKey,omitempty" yaml:"secretAccessKey"`
+	SessionToken    string `json:"sessionToken,omitempty" yaml:"sessionToken"`
+	Region          string `json:"region,omitempty"`
+	Service         string `json:"service,omitempty"`
 }
 
 type reader struct {
@@ -341,25 +352,54 @@ func requestAuth(from *auth, out *domain.Document) *domain.Auth {
 		}}
 	case "apikey":
 		place := domain.PlaceHeader
-		if strings.EqualFold(from.In, domain.PlaceQuery) || strings.EqualFold(from.AddTo, domain.PlaceQuery) {
+		if from.AddTo == addToQuery {
 			place = domain.PlaceQuery
 		}
 		return &domain.Auth{Type: domain.AuthAPIKey, Fields: map[string]string{
 			"key": templated(from.Key, out), "value": templated(from.Value, out), "place": place,
 		}}
 	case "oauth2":
-		return &domain.Auth{Type: domain.AuthOAuth2, Fields: map[string]string{
-			"grant":        domain.GrantNamed(from.GrantType),
-			"authUrl":      templated(from.AuthorizationURL, out),
-			"tokenUrl":     templated(from.AccessTokenURL, out),
-			"clientId":     templated(from.ClientID, out),
-			"clientSecret": templated(from.ClientSecret, out),
-			"scope":        templated(from.Scope, out),
+		return oauth2(from, out)
+	case "digest":
+		return &domain.Auth{Type: domain.AuthDigest, Fields: map[string]string{
+			"username": templated(from.Username, out), "password": templated(from.Password, out),
+		}}
+	case "iam":
+		return &domain.Auth{Type: domain.AuthAWS, Fields: map[string]string{
+			"accessKeyId":     templated(from.AccessKeyID, out),
+			"secretAccessKey": templated(from.SecretAccessKey, out),
+			"sessionToken":    templated(from.SessionToken, out),
+			"region":          templated(from.Region, out),
+			"service":         templated(from.Service, out),
 		}}
 	default:
 		out.LeftOut(domain.CodeSkippedAuthScheme, 1)
 		return &domain.Auth{Type: domain.AuthNone}
 	}
+}
+
+// oauth2 leaves out the fields the file leaves empty, so that the scheme's defaults answer for them.
+func oauth2(from *auth, out *domain.Document) *domain.Auth {
+	fields := map[string]string{
+		"grant":        domain.GrantNamed(from.GrantType),
+		"authUrl":      templated(from.AuthorizationURL, out),
+		"tokenUrl":     templated(from.AccessTokenURL, out),
+		"clientId":     templated(from.ClientID, out),
+		"clientSecret": templated(from.ClientSecret, out),
+		"scope":        templated(from.Scope, out),
+	}
+	for key, value := range map[string]string{
+		"owner": from.Username, "ownerPassword": from.Password,
+		"audience": from.Audience, "prefix": from.TokenPrefix,
+	} {
+		if value != "" {
+			fields[key] = templated(value, out)
+		}
+	}
+	if from.InBody {
+		fields["clientAuth"] = "body"
+	}
+	return &domain.Auth{Type: domain.AuthOAuth2, Fields: fields}
 }
 
 // template is Insomnia's way of naming a value (`{{ _.base_url }}`), written as this app writes it.

@@ -24,30 +24,12 @@ func (s *Collections) Above(ctx context.Context, id domain.DraftID) (Above, erro
 	}
 	for _, top := range tree {
 		_, auth, variables, ok := findNodeInherited(top, string(id),
-			effectiveAuth(top.Auth, nil), appendLevel(nil, top.Variables))
+			domain.LevelAuth(top.Auth, nil), appendLevel(nil, top.Variables))
 		if ok {
 			return Above{Auth: auth, Levels: domain.VarLevels{Collection: top.ID, Variables: variables}}, nil
 		}
 	}
 	return Above{}, nil
-}
-
-// effectiveAuth is what a collection level passes down: its "None" with nothing filled in is stored as
-// nothing, so it lets the level above answer.
-func effectiveAuth(level *domain.Auth, inherited *domain.Auth) *domain.Auth {
-	if level.Answered() {
-		return level
-	}
-	return inherited
-}
-
-// requestAuth is what a request goes out under, in a run as from a tab. Unlike a collection's, a
-// request's own "None" is an answer: it is how the request says it sends no credentials.
-func requestAuth(own, above *domain.Auth) *domain.Auth {
-	if own != nil && own.Type == domain.AuthNone {
-		return own
-	}
-	return effectiveAuth(own, above)
 }
 
 // A nil auth stays nil — a level nobody touched; "None" with no answers behind it is stored as
@@ -92,7 +74,7 @@ func runnablesUnder(tree []domain.Collection, collectionID, nodeID string) ([]ru
 
 	// What the run was started from is a level inside the anchor, and the anchor is one of the levels
 	// above it — so the pair handed to the walk is the anchor's own, not the one it was given.
-	at := effectiveAuth(anchor.Auth, inherited)
+	at := domain.LevelAuth(anchor.Auth, inherited)
 	variables := appendLevel(above, anchor.Variables)
 
 	if nested, nAt, nAbove, ok := findCollectionInherited(anchor.Children, nodeID, at, variables); ok {
@@ -102,7 +84,7 @@ func runnablesUnder(tree []domain.Collection, collectionID, nodeID string) ([]ru
 	if !ok {
 		return nil, fmt.Errorf("node %s: %w", nodeID, domain.ErrNotFound)
 	}
-	return []runnable{{node: node, auth: requestAuth(node.Auth, auth), variables: nAbove}}, nil
+	return []runnable{{node: node, auth: domain.RequestAuth(node.Auth, auth), variables: nAbove}}, nil
 }
 
 // findCollectionInherited is a collection and what the levels above it answer — the pair requestsIn
@@ -117,7 +99,7 @@ func findCollectionInherited(
 		if collection.ID == id {
 			return collection, inherited, above, true
 		}
-		at := effectiveAuth(collection.Auth, inherited)
+		at := domain.LevelAuth(collection.Auth, inherited)
 		variables := appendLevel(above, collection.Variables)
 		if found, fAt, fAbove, ok := findCollectionInherited(collection.Children, id, at, variables); ok {
 			return found, fAt, fAbove, true
@@ -141,7 +123,7 @@ func findNodeInherited(
 		}
 	}
 	for _, nested := range collection.Children {
-		at := effectiveAuth(nested.Auth, inherited)
+		at := domain.LevelAuth(nested.Auth, inherited)
 		variables := appendLevel(above, nested.Variables)
 		if node, nAt, nAbove, ok := findNodeInherited(nested, id, at, variables); ok {
 			return node, nAt, nAbove, true
@@ -165,7 +147,7 @@ func runnablesIn(
 	inherited *domain.Auth,
 	above []domain.Variable,
 ) []runnable {
-	at := effectiveAuth(collection.Auth, inherited)
+	at := domain.LevelAuth(collection.Auth, inherited)
 	// A level's own variables stand over the ones above it, so they are appended: the reader takes the
 	// last answer for a name, which is the nearest level.
 	variables := appendLevel(above, collection.Variables)
@@ -178,7 +160,7 @@ func runnablesIn(
 		}
 		out = append(out, runnable{
 			node:      *entry.Node,
-			auth:      requestAuth(entry.Node.Auth, at),
+			auth:      domain.RequestAuth(entry.Node.Auth, at),
 			variables: variables,
 		})
 	}

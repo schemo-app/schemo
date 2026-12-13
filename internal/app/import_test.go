@@ -29,7 +29,7 @@ collection:
           text: '{"product":"lamp"}'
         authentication:
           type: apikey
-          addTo: query
+          addTo: queryParams
           key: access_key
           value: "{{ _.credential }}"
 environments:

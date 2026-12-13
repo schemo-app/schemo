@@ -317,7 +317,7 @@ async function save() {
 .save {
   @apply flex-none h-7.5 px-3 rounded-[0.4375rem] border-0 cursor-pointer text-accent-text text-13 font-semibold;
   font-family: inherit;
-  background: var(--accent);
+  background: var(--accent-fill);
 }
 
 .save:hover:not(:disabled) {

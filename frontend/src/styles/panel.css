@@ -30,6 +30,10 @@
   color: var(--text);
 }
 
+.panel-row:focus-visible {
+  outline-offset: -2px;
+}
+
 .panel-row.active {
   background: var(--bg-hover);
   color: var(--text);

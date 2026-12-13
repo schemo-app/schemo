@@ -1,6 +1,6 @@
 const PALETTE: Record<string, string> = {
   green: 'var(--green)',
-  yellow: 'var(--orange)',
+  yellow: 'var(--warn-dot)',
   red: 'var(--red)',
   blue: 'var(--accent)',
   pink: 'var(--tok-bool)',

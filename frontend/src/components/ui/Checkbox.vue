@@ -44,11 +44,12 @@ defineOptions({ inheritAttrs: false })
 }
 
 .check[data-state='checked'] {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
 }
 
 .check.small {
+  @apply hit-area;
   width: 14px;
   height: 14px;
   border-width: 1.5px;

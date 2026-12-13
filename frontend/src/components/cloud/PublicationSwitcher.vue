@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { PopoverRoot as Popover, PopoverTrigger } from 'reka-ui'
+import NoMatches from '../ui/NoMatches.vue'
 import Icon from '../ui/Icon.vue'
 import PopoverContent from '../ui/PopoverContent.vue'
 import { t } from '../../i18n'
@@ -60,7 +61,7 @@ function pick(id: string) {
           </span>
           <span v-if="row.missing" class="badge" :title="t('publications.changesBadge')">{{ row.missing }}</span>
         </button>
-        <div v-if="!shown.length" class="none">{{ t('common.nothingFound') }}</div>
+        <NoMatches v-if="!shown.length" v-model="query" class="none" />
       </div>
     </PopoverContent>
   </Popover>
@@ -93,7 +94,7 @@ function pick(id: string) {
 }
 
 .dot.behind {
-  background: var(--orange);
+  background: var(--warn-dot);
 }
 
 .switch-name {

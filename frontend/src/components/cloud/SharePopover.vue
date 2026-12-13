@@ -176,7 +176,7 @@ function selectAddress(event: FocusEvent) {
 
 .share-dot.behind,
 .pending-dot {
-  background: var(--orange);
+  background: var(--warn-dot);
 }
 
 :global(.popover.share-pop) {
@@ -255,7 +255,7 @@ function selectAddress(event: FocusEvent) {
   @apply w-full border-0 cursor-pointer font-semibold;
   height: 2rem;
   border-radius: 0.5rem;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-text);
   font: inherit;
   font-weight: 600;

@@ -1,14 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { DropdownMenuRoot as DropdownMenu, DropdownMenuTrigger } from 'reka-ui'
 import { Browser } from '@wailsio/runtime'
 import { t } from '../../i18n'
 import { EXTENSION_STORES } from '../../lib/extensions'
 import Button from '../ui/Button.vue'
-import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
-import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
 import Icon from '../ui/Icon.vue'
-import PageIntro from '../ui/PageIntro.vue'
 import Spinner from '../ui/Spinner.vue'
 import CaptureStatus from './CaptureStatus.vue'
 
@@ -16,13 +12,15 @@ import CaptureStatus from './CaptureStatus.vue'
 // the stores to get it from, and the wait for it.
 defineProps<{ status: string }>()
 
-const introSteps = computed(() => [
+const [mainStore, ...otherStores] = EXTENSION_STORES
+
+const steps = computed(() => [
   { title: t('capture.stepInstall'), note: t('capture.stepInstallNote') },
   { title: t('capture.stepOpen'), note: t('capture.stepOpenNote') },
   { title: t('capture.stepEnable'), note: t('capture.stepEnableNote') },
 ])
 
-function openInstall(url: string) {
+function openStore(url: string) {
   void Browser.OpenURL(url)
 }
 </script>
@@ -33,39 +31,35 @@ function openInstall(url: string) {
     <CaptureStatus :text="status" />
   </header>
   <div class="cap-intro">
-    <PageIntro icon="Puzzle" :title="t('capture.introTitle')" :text="t('capture.introNote')" />
+    <div class="intro-column">
+      <p class="intro-note">{{ t('capture.introNote') }}</p>
 
-    <div class="intro-steps">
-      <div v-for="(step, i) in introSteps" :key="step.title" class="intro-step">
-        <span class="intro-num" :class="{ now: i === 0 }">{{ i + 1 }}</span>
-        <span class="intro-step-text">
-          <span class="intro-step-title">{{ step.title }}</span>
-          <span class="intro-step-note">{{ step.note }}</span>
-        </span>
-      </div>
-    </div>
+      <ol class="intro-steps">
+        <li v-for="(step, i) in steps" :key="step.title" class="intro-step">
+          <span class="intro-num" :class="{ now: i === 0 }">{{ i + 1 }}</span>
+          <div class="intro-step-text">
+            <span class="intro-step-title">{{ step.title }}</span>
+            <span class="intro-step-note">{{ step.note }}</span>
+            <div v-if="i === 0" class="intro-install">
+              <Button variant="primary" size="field" @click="openStore(mainStore.url)">
+                <Icon name="Download" :size="12" />
+                {{ t('capture.install', { browser: mainStore.name }) }}
+              </Button>
+              <span class="intro-others">
+                {{ t('capture.alsoFor') }}
+                <button v-for="store in otherStores" :key="store.name" type="button" class="intro-store" @click="openStore(store.url)">
+                  {{ store.name }}
+                </button>
+              </span>
+            </div>
+          </div>
+        </li>
+      </ol>
 
-    <div class="intro-install">
-      <DropdownMenu>
-        <DropdownMenuTrigger as-child>
-          <Button variant="primary" size="lg">
-            <Icon name="Download" :size="12" />
-            <span>{{ t('capture.install') }}</span>
-            <Icon name="ChevronDown" :size="12" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuItem v-for="listing in EXTENSION_STORES" :key="listing.name" @select="openInstall(listing.url)">
-            <span class="flex-1">{{ listing.name }}</span>
-            <Icon name="ArrowUpRight" :size="12" class="shrink-0 text-text-tertiary" />
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <span class="flex-1 min-w-0"></span>
-      <span class="intro-wait">
+      <div class="intro-wait" role="status">
         <Spinner />
         {{ t('capture.waiting') }}
-      </span>
+      </div>
     </div>
   </div>
 </template>
@@ -88,45 +82,49 @@ function openInstall(url: string) {
 
 .cap-intro {
   @apply flex-1 min-h-0 overflow-auto;
-  padding: 2rem 1.5rem;
+  padding: 1.5rem 1.5rem 2.5rem;
+}
+
+.intro-column {
+  max-width: 40rem;
+}
+
+.intro-note {
+  @apply m-0 text-14 text-text-secondary;
+  padding-bottom: 1.25rem;
+  line-height: 1.55;
+  text-wrap: pretty;
 }
 
 .intro-steps {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13.75rem, 1fr));
-  max-width: 67.5rem;
-  margin-top: 1.75rem;
-  gap: 0.75rem;
+  @apply m-0 list-none p-0;
 }
 
 .intro-step {
-  @apply flex flex-col;
-  gap: 0.625rem;
-  padding: 1rem;
-  border-radius: 0.625rem;
-  box-shadow: inset 0 0 0 1px var(--border);
+  @apply flex items-start;
+  gap: 0.875rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--line2);
 }
 
 .intro-num {
-  @apply flex items-center justify-center flex-none font-semibold;
+  @apply flex items-center justify-center flex-none rounded-full text-12 text-text-tertiary font-semibold;
   width: 1.375rem;
   height: 1.375rem;
-  border-radius: 999px;
   box-shadow: inset 0 0 0 1px var(--border);
-  color: var(--text-tertiary);
-  font-size: var(--text-12);
   font-variant-numeric: tabular-nums;
 }
 
 .intro-num.now {
   box-shadow: inset 0 0 0 1px var(--accent);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .intro-step-text {
-  @apply flex flex-col;
+  @apply flex flex-1 flex-col min-w-0;
   gap: 0.1875rem;
+  padding-top: 0.125rem;
 }
 
 .intro-step-title {
@@ -134,23 +132,35 @@ function openInstall(url: string) {
 }
 
 .intro-step-note {
-  color: var(--text-tertiary);
-  font-size: var(--text-13);
+  @apply text-13 text-text-tertiary;
   line-height: 1.45;
   text-wrap: pretty;
 }
 
 .intro-install {
   @apply flex items-center flex-wrap;
-  max-width: 67.5rem;
-  margin-top: 1.75rem;
-  gap: 0.625rem 1rem;
+  gap: 0.5rem 0.875rem;
+  padding-top: 0.625rem;
+}
+
+.intro-others {
+  @apply flex flex-wrap text-13 text-text-tertiary;
+  gap: 0.375rem;
+}
+
+.intro-store {
+  @apply cursor-pointer border-0 bg-transparent p-0 text-accent;
+  font: inherit;
+}
+
+.intro-store:hover {
+  text-decoration: underline;
 }
 
 .intro-wait {
-  @apply flex items-center;
+  @apply flex items-center text-13 text-text-tertiary;
   gap: 0.5625rem;
-  color: var(--text-tertiary);
-  font-size: var(--text-13);
+  padding-top: 1rem;
+  border-top: 1px solid var(--line2);
 }
 </style>

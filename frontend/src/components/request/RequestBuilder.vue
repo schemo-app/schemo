@@ -400,7 +400,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
   @apply inline-flex flex-none items-stretch;
   height: 2.375rem;
   border-radius: 0.5625rem;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-text);
 }
 

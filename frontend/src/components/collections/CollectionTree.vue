@@ -338,7 +338,7 @@ defineExpose({ cancelTop })
 }
 
 .caret {
-  @apply flex-none inline-flex items-center justify-center text-text-tertiary transition-transform duration-150;
+  @apply hit-area flex-none inline-flex items-center justify-center text-text-tertiary transition-transform duration-150;
   width: 0.875rem;
   height: 1.125rem;
   margin-inline-start: -0.25rem;

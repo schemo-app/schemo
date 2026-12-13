@@ -160,7 +160,7 @@ watch(signOutOpen, (leaving) => {
   width: 2.75rem;
   height: 2.75rem;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .who {

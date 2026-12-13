@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import Spinner from '../ui/Spinner.vue'
-import PublicationHead from './PublicationHead.vue'
 import type { PublicationVersion } from '../../../bindings/schemo/internal/domain'
 import { momentText } from '../../lib/publicationText'
 import { versionNote } from '../../lib/publicationStats'
@@ -20,16 +19,13 @@ defineEmits<{ restore: [revision: number]; retry: [] }>()
 </script>
 
 <template>
-  <section class="pane">
-    <PublicationHead :title="t('publications.versions')" :hint="t('publications.versionsHint')">
-      <span v-if="versions.length">· {{ versions.length }}</span>
-    </PublicationHead>
+  <section>
     <Spinner v-if="loading && !loaded" class="text-accent" />
     <div v-for="version in versions" :key="version.revision" class="version">
       <span class="version-number">v{{ version.revision }}</span>
       <span class="version-text" data-fit-title>{{ momentText(version.publishedAt) }}<span class="version-note"> · {{ versionNote(version) }}</span></span>
       <span v-if="version.revision === revision" class="version-current">{{ t('publications.onPage') }}</span>
-      <button v-else-if="editable" type="button" class="link" :disabled="disabled" @click="$emit('restore', version.revision)">
+      <button v-else-if="editable" type="button" class="link" :title="t('publications.versionsHint')" :disabled="disabled" @click="$emit('restore', version.revision)">
         {{ t(restoring === version.revision ? 'publications.restoring' : 'publications.restore') }}
       </button>
     </div>

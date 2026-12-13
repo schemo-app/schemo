@@ -77,11 +77,11 @@ const { variant = 'outline', size = 'md' } = defineProps<{
 }
 
 .btn--primary {
-  @apply bg-accent border-accent text-accent-text;
+  @apply bg-accent-fill border-accent-fill text-accent-text;
 }
 
 .btn--primary:hover:not(:disabled) {
-  @apply bg-accent border-accent brightness-110;
+  @apply bg-accent-fill border-accent-fill brightness-110;
 }
 
 .btn--primary:active:not(:disabled) {

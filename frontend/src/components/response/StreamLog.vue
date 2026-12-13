@@ -6,6 +6,7 @@ import { formatBytes, formatClock, formatDuration, t } from '../../i18n'
 import type { RecordView } from '../../lib/requestRecord'
 import { formatStatus, statusBadgeClass } from '../../lib/format'
 import { protocolOf } from '../../lib/protocol'
+import NoMatches from '../ui/NoMatches.vue'
 import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
 import Icon from '../ui/Icon.vue'
@@ -57,7 +58,7 @@ const filters = computed(() => [
 const searchCount = computed(() => query.value.trim()
   ? t('request.protocol.logMatches', { shown: rows.value.length, total: messages.value.length }) : '')
 const emptyHint = computed(() => {
-  if (count.value) return t('common.nothingFound')
+  if (count.value) return t('common.noFilterMatches')
   if (stream.value && (loading || current.value)) return t(stream.value.empty)
   return ''
 })
@@ -162,6 +163,7 @@ function pick(message: StreamMessage) {
     <p v-else-if="current && !current.active && !count && stream?.outgoing" class="stream-notice">{{ current.statusText }}</p>
     <p v-if="count > messages.length" class="stream-notice">{{ t('request.protocol.logTruncated') }}</p>
     <RequestShortcuts v-if="!rows.length && !emptyHint" :protocol />
+    <NoMatches v-else-if="!rows.length && count && query.trim()" v-model="query" class="stream-empty" />
     <div v-else-if="!rows.length" class="stream-empty">
       {{ emptyHint }}
     </div>

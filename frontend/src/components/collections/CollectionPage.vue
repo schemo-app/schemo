@@ -312,12 +312,12 @@ function addRequest() {
   padding: 0 0.75rem;
   gap: 0.3125rem;
   font-weight: 500;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-text);
 }
 
 .col-new:hover:not(:disabled) {
-  background: var(--accent);
+  background: var(--accent-fill);
   opacity: 0.9;
 }
 

@@ -15,16 +15,15 @@
   @apply inline-flex items-center px-1.5 py-px rounded-sm text-11 font-semibold leading-normal;
 }
 
-/* A success is quiet: a dot and the plain number, so only what went wrong stands out. */
-.badge-status-2xx {
+/* A status is a dot and the plain number; a success keeps its number grey, so only what went wrong stands out. */
+[class*='badge-status-'] {
   position: relative;
   padding-inline-start: 0.875rem !important;
   background: transparent;
-  color: var(--text-secondary);
   font-weight: 500 !important;
 }
 
-.badge-status-2xx::before {
+[class*='badge-status-']::before {
   content: '';
   position: absolute;
   inset-inline-start: 0.1875rem;
@@ -33,18 +32,24 @@
   height: 0.375rem;
   margin-top: -0.1875rem;
   border-radius: 50%;
+  background: currentColor;
+}
+
+.badge-status-2xx {
+  color: var(--text-secondary);
+}
+
+.badge-status-2xx::before {
   background: var(--green);
 }
 
 .badge-status-3xx {
   color: var(--orange-text);
-  background: color-mix(in oklch, var(--orange) 16%, transparent);
 }
 
 .badge-status-4xx,
 .badge-status-5xx {
   color: var(--red-text);
-  @apply bg-red-soft;
 }
 
 .search-match {

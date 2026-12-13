@@ -8,6 +8,7 @@ import { addressOf } from '../../lib/address'
 import { findCollection } from '../../lib/collectionTree'
 import { urlPieces } from '../../lib/vars'
 import { formatClock, t } from '../../i18n'
+import NoMatches from '../ui/NoMatches.vue'
 import MarkdownText from '../ui/MarkdownText.vue'
 import Icon from '../ui/Icon.vue'
 import StatusBadge from '../ui/StatusBadge.vue'
@@ -208,7 +209,8 @@ function toggleMethod(method: string, checked: boolean) {
       </template>
 
       <div v-if="!rows.length && !loading" class="none">{{ t('collections.noRequests') }}</div>
-      <div v-else-if="rows.length && !filtered.length" class="none">{{ t('common.nothingFound') }}</div>
+      <NoMatches v-else-if="rows.length && !filtered.length && query.trim()" v-model="query" class="none" />
+      <div v-else-if="rows.length && !filtered.length" class="none">{{ t('common.noFilterMatches') }}</div>
     </div>
   </div>
 </template>
@@ -303,8 +305,8 @@ function toggleMethod(method: string, checked: boolean) {
 }
 
 .overview-method-option[data-state="checked"] .method-check {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
 }
 
 .overview-count {

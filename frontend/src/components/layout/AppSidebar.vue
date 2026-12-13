@@ -137,7 +137,7 @@ function openSettings() {
           :class="{ accent: item.active }"
         />
         <span class="nav-label cap-line">{{ item.label }}</span>
-        <span v-if="item.live" class="nav-live-dot" :title="t('sidebar.live')"></span>
+        <span v-if="item.live" class="nav-live-dot" :title="t('capture.recording')"></span>
         <span v-else-if="item.warn" class="nav-warn-dot" :title="t('publications.changes')"></span>
         <span v-else-if="item.kbd" class="nav-kbd">{{ item.kbd }}</span>
       </button>
@@ -252,6 +252,10 @@ function openSettings() {
   color: var(--text);
 }
 
+.nav-row:focus-visible {
+  outline-offset: -2px;
+}
+
 .nav-row.active {
   background: var(--bg-hover);
   color: var(--text);
@@ -286,7 +290,7 @@ function openSettings() {
   @apply flex-none rounded-full;
   width: 0.4375rem;
   height: 0.4375rem;
-  background: var(--orange);
+  background: var(--warn-dot);
 }
 
 .sidebar-foot {

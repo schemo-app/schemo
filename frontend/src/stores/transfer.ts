@@ -7,6 +7,7 @@ import { copyToClipboard } from '../lib/clipboard'
 import {
   Specs,
   Transfer,
+  type Exported,
   type Preview,
   type SpecReview,
   type Workspace,
@@ -239,8 +240,8 @@ export const useTransferStore = defineStore('transfer', () => {
       Transfer.Export(t('files.exportCollection'), id, format, secrets),
       'transfer.exportFailed'
     )
-    if (!written) return false
-    toast.show(t(secrets ? 'transfer.savedSecrets' : 'transfer.saved', { file: written }))
+    if (!written?.file) return false
+    announce(t(secrets ? 'transfer.savedSecrets' : 'transfer.saved', { file: written.file }), written.authLeftOut)
     return true
   }
 
@@ -248,12 +249,11 @@ export const useTransferStore = defineStore('transfer', () => {
     id: string,
     format: TransferFormat,
     secrets: boolean
-  ): Promise<string | null> {
-    const text = await callOrToast(
+  ): Promise<Exported | null> {
+    return (await callOrToast(
       Transfer.ExportText(id, format, secrets),
       'transfer.exportFailed'
-    )
-    return text ?? null
+    )) ?? null
   }
 
   async function curlText(id: string, secrets: boolean): Promise<string | null> {
@@ -261,8 +261,14 @@ export const useTransferStore = defineStore('transfer', () => {
     return text ?? null
   }
 
-  async function copy(text: string, message: string): Promise<void> {
-    if (await copyToClipboard(text)) toast.show(message)
+  // An export that lost something stays on screen as a warning; a whole one is a confirmation.
+  function announce(said: string, authLeftOut: number): void {
+    if (authLeftOut === 0) return toast.show(said)
+    toast.show(`${said} · ${t('transfer.authLeftOut', { n: t('counts.requests', authLeftOut) })}`, 'error')
+  }
+
+  async function copy(text: string, message: string, authLeftOut = 0): Promise<void> {
+    if (await copyToClipboard(text)) announce(message, authLeftOut)
   }
 
   return {

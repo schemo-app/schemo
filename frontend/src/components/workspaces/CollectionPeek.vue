@@ -6,6 +6,7 @@ import { findCollection, findNode, requestCount } from '../../lib/collectionTree
 import { methodInkClass } from '../../lib/format'
 import { useCollectionsStore } from '../../stores/collections'
 import { t } from '../../i18n'
+import NoMatches from '../ui/NoMatches.vue'
 import Icon from '../ui/Icon.vue'
 import SearchField from '../ui/SearchField.vue'
 import { isComposing } from '../../lib/keys'
@@ -68,7 +69,8 @@ function openFirst() {
       <span class="peek-name">{{ row.name }}</span>
       <span v-if="'sub' in row && row.sub" class="peek-sub">{{ row.sub }}</span>
     </button>
-    <div v-if="!rows.length" class="navigation-popover-empty">{{ t(query.trim() ? 'common.nothingFound' : 'collections.emptyPeek') }}</div>
+    <NoMatches v-if="!rows.length && query.trim()" v-model="query" class="navigation-popover-empty" />
+    <div v-else-if="!rows.length" class="navigation-popover-empty">{{ t('collections.emptyPeek') }}</div>
   </div>
   <button type="button" class="navigation-popover-footer" @click="choose(collection.id)">
     <span class="peek-name">{{ t('collections.openNamed', { name: collection.name }) }}</span>

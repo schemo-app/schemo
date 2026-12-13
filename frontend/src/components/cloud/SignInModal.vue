@@ -217,7 +217,7 @@ function giveUp() {
 }
 
 .mark {
-  @apply inline-flex items-center justify-center w-12 h-12 rounded-xl bg-accent text-accent-text;
+  @apply inline-flex items-center justify-center w-12 h-12 rounded-xl bg-accent-fill text-accent-text;
 }
 
 .mark.bad {
@@ -243,7 +243,7 @@ function giveUp() {
 
 .wide {
   @apply w-full h-9 inline-flex items-center justify-center gap-2 rounded-[0.5625rem] border-0
-         bg-accent text-accent-text text-13 font-semibold cursor-pointer;
+         bg-accent-fill text-accent-text text-13 font-semibold cursor-pointer;
   font-family: inherit;
 }
 

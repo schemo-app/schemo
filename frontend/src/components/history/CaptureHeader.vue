@@ -233,7 +233,7 @@ function toggleSelected() {
 }
 
 .cap-dot.slow {
-  background: var(--orange);
+  background: var(--warn-dot);
 }
 
 .cap-quick.quiet {

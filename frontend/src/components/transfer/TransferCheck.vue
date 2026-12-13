@@ -23,7 +23,7 @@ defineProps<{ on: boolean }>()
 }
 
 .box.on {
-  background: var(--accent);
+  background: var(--accent-fill);
   box-shadow: none;
   color: var(--accent-text);
 }

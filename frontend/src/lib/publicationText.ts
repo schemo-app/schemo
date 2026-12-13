@@ -50,6 +50,11 @@ export function pageName(tree: Collection[], collectionId: string, slug?: string
   return findCollection(tree, collectionId)?.name || slug || ''
 }
 
+/** A page's address as it is read out, without the scheme. */
+export function pageAddress(url: string): string {
+  return url.replace(/^https?:\/\//, '')
+}
+
 /** Whether the text a server answered with is one of the accesses this window draws. */
 export function isVisibility(held: string | undefined): held is Visibility {
   return held === 'unlisted' || held === 'public' || held === 'password'
@@ -97,20 +102,31 @@ export interface ChangeNote {
   method: string
   name: string
   what: string
+  /** The change as a sentence, for a row with room for one. */
+  detail: string
 }
 
 /** What a page is missing, row by row. A sign this window has no word for is drawn as it came. */
 export function changeNotes(items: PageItem[]): ChangeNote[] {
   return items.map((item) => {
     const held = CHANGE_SIGNS[item.sign]
+    const what = changeText(item)
     return {
       sign: held?.glyph ?? item.sign,
       tone: held?.tone ?? '',
       method: item.method,
       name: item.name,
-      what: changeText(item),
+      what,
+      detail: changeDetail(item, what),
     }
   })
+}
+
+function changeDetail(item: PageItem, what: string): string {
+  if (!item.method) return what
+  if (item.sign === '+') return t('publications.newDetail')
+  if (item.sign === '-') return t('publications.goneDetail')
+  return item.fields?.length ? t('publications.editDetail', { what }) : what
 }
 
 function changeText(item: PageItem): string {

@@ -5,13 +5,14 @@ import { vite } from './vite.mjs'
 
 globalThis.window = new EventTarget()
 globalThis.transferService = {}
+globalThis.toasts = []
 
 const load = await vite({
   '/bindings/schemo/internal/convert/index.ts': 'export const Transfer = globalThis.transferService',
   '/src/i18n/index.ts': 'export const t = (key) => key',
-  '/src/composables/useToast.ts': 'export const useToast = () => ({ show() {} })',
+  '/src/composables/useToast.ts': 'export const useToast = () => ({ show: (...said) => { globalThis.toasts.push(said) } })',
   '/src/composables/useGettingStarted.ts': 'export function markStep() {}',
-  '/src/lib/clipboard.ts': 'export async function copyToClipboard() {}',
+  '/src/lib/clipboard.ts': 'export async function copyToClipboard() { return true }',
   '/src/lib/calls.ts': 'export const callOrToast = async (call) => call.catch(() => undefined)',
   '/src/stores/collections.ts': 'export const useCollectionsStore = () => ({})',
   '/src/stores/environments.ts': 'export const useEnvironmentsStore = () => ({})',
@@ -64,4 +65,32 @@ test('a dropped path uses the file preview and releases busy after a failed read
     globalThis.transferService.PreviewPath = async () => { throw new Error('unreadable file') }
     assert.equal(await transfer.previewPath('postman', '/tmp/missing.json'), null)
     assert.equal(transfer.busy, false)
+})
+
+test('an export that lost an authorization is announced as a warning', async () => {
+  setActivePinia(createPinia())
+  const transfer = useTransferStore()
+  globalThis.toasts.length = 0
+
+  globalThis.transferService.Export = async () => ({ file: 'shop.yaml', authLeftOut: 0 })
+  assert.equal(await transfer.exportSave('id', 'openapi', false), true)
+  globalThis.transferService.Export = async () => ({ file: 'shop.yaml', authLeftOut: 2 })
+  assert.equal(await transfer.exportSave('id', 'openapi', false), true)
+  await transfer.copy('text', 'copied', 1)
+
+  assert.deepEqual(globalThis.toasts, [
+    ['transfer.saved'],
+    ['transfer.saved · transfer.authLeftOut', 'error'],
+    ['copied · transfer.authLeftOut', 'error'],
+  ])
+})
+
+test('a cancelled save dialog says nothing', async () => {
+  setActivePinia(createPinia())
+  const transfer = useTransferStore()
+  globalThis.toasts.length = 0
+  globalThis.transferService.Export = async () => ({ authLeftOut: 2 })
+
+  assert.equal(await transfer.exportSave('id', 'openapi', false), false)
+  assert.deepEqual(globalThis.toasts, [])
 })

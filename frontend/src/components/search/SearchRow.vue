@@ -58,7 +58,7 @@ const note = computed(() => {
 .search-badge {
   @apply inline-flex items-center justify-center flex-none w-11 h-5 rounded-[0.3125rem] text-10 font-bold;
   font-family: var(--mono);
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--accent-soft);
 }
 

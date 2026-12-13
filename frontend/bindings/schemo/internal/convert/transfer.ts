@@ -35,9 +35,10 @@ export function Curl(id: string, secrets: boolean): $CancellablePromise<string> 
 }
 
 /**
- * Export writes a collection to a file the user picks and returns its name; empty means cancelled.
+ * Export writes a collection to a file the user picks and returns its name; an empty one means
+ * cancelled.
  */
-export function Export(title: string, id: string, format: string, secrets: boolean): $CancellablePromise<string> {
+export function Export(title: string, id: string, format: string, secrets: boolean): $CancellablePromise<$models.Exported> {
     return $Call.ByID(1479769239, title, id, format, secrets);
 }
 
@@ -45,7 +46,7 @@ export function Export(title: string, id: string, format: string, secrets: boole
  * ExportText is the same export as the text the window copies: a collection somebody is handed in a
  * chat is handed as its text.
  */
-export function ExportText(id: string, format: string, secrets: boolean): $CancellablePromise<string> {
+export function ExportText(id: string, format: string, secrets: boolean): $CancellablePromise<$models.Exported> {
     return $Call.ByID(2343494096, id, format, secrets);
 }
 

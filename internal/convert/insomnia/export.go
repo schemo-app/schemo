@@ -95,12 +95,13 @@ type writtenEnvironment struct {
 const baseID = "env_base"
 
 // Export writes a collection as an Insomnia v4 export: its variables as the base environment and
-// each draft, already merged for this collection, as a sub environment. Scripts are not carried.
+// each draft, already merged for this collection, as a sub environment. Scripts are not carried. The
+// count is of the requests whose authorization the format has no shape for.
 func Export(
 	collection domain.Collection,
 	environments []domain.EnvironmentDraft,
 	secrets bool,
-) ([]byte, error) {
+) ([]byte, int, error) {
 	file := exportFile{
 		Type:      "export",
 		Format:    4,
@@ -115,7 +116,7 @@ func Export(
 	})
 
 	tree := &writer{}
-	tree.walk(&collection, workspaceID)
+	tree.walk(&collection, workspaceID, domain.LevelAuth(collection.Auth, nil))
 	file.Resources = append(file.Resources, tree.rows...)
 	file.Resources = append(file.Resources, writtenEnvironment{
 		writtenRow: writtenRow{ID: baseID, Type: "environment", ParentID: new(workspaceID)},
@@ -126,22 +127,24 @@ func Export(
 
 	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
-		return nil, fmt.Errorf("the collection %q could not be written: %w", collection.Name, err)
+		return nil, 0, fmt.Errorf("the collection %q could not be written: %w", collection.Name, err)
 	}
-	return append(data, '\n'), nil
+	return append(data, '\n'), tree.authLeftOut, nil
 }
 
 // writer numbers the folders and the requests as it walks, each kind in the order the walk reaches
 // it.
 type writer struct {
-	folders  int
-	requests int
-	rows     []any
+	folders     int
+	requests    int
+	rows        []any
+	authLeftOut int
 }
 
 // walk writes one level depth-first, in the order the tree draws it: a folder's own row comes
-// before everything inside it, so no row ever arrives before the row it hangs off.
-func (w *writer) walk(collection *domain.Collection, parent string) {
+// before everything inside it, so no row ever arrives before the row it hangs off. An Insomnia
+// workspace holds no authorization, so each request is written with the one it goes out under.
+func (w *writer) walk(collection *domain.Collection, parent string, auth *domain.Auth) {
 	for _, entry := range collection.Level() {
 		if entry.Collection != nil {
 			w.folders++
@@ -152,12 +155,14 @@ func (w *writer) walk(collection *domain.Collection, parent string) {
 				Description: entry.Collection.Description,
 				Environment: map[string]any{},
 			})
-			w.walk(entry.Collection, id)
+			w.walk(entry.Collection, id, domain.LevelAuth(entry.Collection.Auth, auth))
 			continue
 		}
 		w.requests++
 		id := fmt.Sprintf("req_%d", w.requests)
-		w.rows = append(w.rows, exportedRequest(*entry.Node, id, parent))
+		row := exportedRequest(*entry.Node, id, parent)
+		row.Auth = w.auth(domain.RequestAuth(entry.Node.Auth, auth))
+		w.rows = append(w.rows, row)
 	}
 }
 
@@ -173,7 +178,6 @@ func exportedRequest(node domain.CollectionNode, id, parent string) writtenReque
 		URL:            referenced(address),
 		Headers:        exportedRows(node.Headers),
 		Parameters:     exportedParameters(node.Params, domain.QueryPairs(query)),
-		Auth:           exportedAuth(node.Auth),
 		PathParameters: exportedRows(node.PathParams),
 		Body:           exportedBody(node),
 	}
@@ -211,9 +215,9 @@ func exportedParameters(rows []domain.Row, query []domain.QueryPair) []writtenFi
 	return out
 }
 
-// exportedAuth writes the schemes both tools hold. A scheme with no shape here is left out rather
-// than written as another: sending a credential the person never chose is worse than sending none.
-func exportedAuth(from *domain.Auth) *auth {
+// auth writes the schemes both tools hold. One with no shape here is counted and written as `none`:
+// sending a credential the person never chose is worse than sending none.
+func (w *writer) auth(from *domain.Auth) *auth {
 	if from == nil {
 		return nil
 	}
@@ -234,14 +238,49 @@ func exportedAuth(from *domain.Auth) *auth {
 			Password: referenced(from.Answer("password")),
 		}
 	case domain.AuthAPIKey:
+		addTo := "header"
+		if from.Answer("place") == domain.PlaceQuery {
+			addTo = addToQuery
+		}
 		return &auth{
 			Type:  "apikey",
 			Key:   referenced(from.Answer("key")),
 			Value: referenced(from.Answer("value")),
-			In:    from.Answer("place"),
+			AddTo: addTo,
+		}
+	case domain.AuthOAuth2:
+		return &auth{
+			Type:             "oauth2",
+			GrantType:        from.OrDefault("grant"),
+			AuthorizationURL: referenced(from.Answer("authUrl")),
+			AccessTokenURL:   referenced(from.Answer("tokenUrl")),
+			ClientID:         referenced(from.Answer("clientId")),
+			ClientSecret:     referenced(from.Answer("clientSecret")),
+			Scope:            referenced(from.Answer("scope")),
+			Audience:         referenced(from.Answer("audience")),
+			Username:         referenced(from.Answer("owner")),
+			Password:         referenced(from.Answer("ownerPassword")),
+			TokenPrefix:      from.Answer("prefix"),
+			InBody:           from.Answer("clientAuth") == "body",
+		}
+	case domain.AuthDigest:
+		return &auth{
+			Type:     "digest",
+			Username: referenced(from.Answer("username")),
+			Password: referenced(from.Answer("password")),
+		}
+	case domain.AuthAWS:
+		return &auth{
+			Type:            "iam",
+			AccessKeyID:     referenced(from.Answer("accessKeyId")),
+			SecretAccessKey: referenced(from.Answer("secretAccessKey")),
+			SessionToken:    referenced(from.Answer("sessionToken")),
+			Region:          referenced(from.Answer("region")),
+			Service:         referenced(from.Answer("service")),
 		}
 	default:
-		return nil
+		w.authLeftOut++
+		return &auth{Type: "none"}
 	}
 }
 

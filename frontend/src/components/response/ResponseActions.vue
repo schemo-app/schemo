@@ -12,7 +12,7 @@ import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
 import Icon from '../ui/Icon.vue'
 import IconButton from '../ui/IconButton.vue'
 
-// The marks at the end of the response row, by reading: the cookies' undo and manager, the copy
+// The marks at the end of the response row, by reading: the cookies' undo, the copy
 // (a menu once a node or an export has something of its own to copy), saving a binary body, and
 // formatting the raw text.
 const { record, tab } = defineProps<{
@@ -37,8 +37,7 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToast()
-const cookies = useResponseCookies(() => record)
-const { touched: wroteCookies, undoing } = cookies
+const { touched: wroteCookies, undoing, undo } = useResponseCookies(() => record)
 
 async function saveBody() {
   const written = await callOrToast(
@@ -50,28 +49,17 @@ async function saveBody() {
 </script>
 
 <template>
-  <template v-if="tab === 'cookies'">
-    <IconButton
-      v-if="wroteCookies"
-      variant="bare"
-      size="bar"
-      class="row-mark"
-      :disabled="undoing"
-      :hint="t('cookies.undo')"
-      @click="cookies.undo"
-    >
-      <Icon name="Undo2" :size="14" />
-    </IconButton>
-    <IconButton
-      variant="bare"
-      size="bar"
-      class="row-mark"
-      :hint="t('response.cookies.manager')"
-      @click="cookies.openManager"
-    >
-      <Icon name="Cookie" :size="14" />
-    </IconButton>
-  </template>
+  <IconButton
+    v-if="tab === 'cookies' && wroteCookies"
+    variant="bare"
+    size="bar"
+    class="row-mark"
+    :disabled="undoing"
+    :hint="t('cookies.undo')"
+    @click="undo"
+  >
+    <Icon name="Undo2" :size="14" />
+  </IconButton>
   <DropdownMenu v-else-if="copyIsMenu">
     <DropdownMenuTrigger as-child>
       <!-- The mark carries the meaning and the caret says there is more behind it: a menu

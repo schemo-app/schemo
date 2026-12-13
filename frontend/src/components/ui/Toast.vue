@@ -1,8 +1,14 @@
 <script setup lang="ts">
+import { useEventListener } from '@vueuse/core'
 import { useToast } from '../../composables/useToast'
+import { t } from '../../i18n'
 import Icon from './Icon.vue'
 
-const { message, kind, action, runAction } = useToast()
+const { message, kind, action, sticky, clear, runAction } = useToast()
+
+useEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && message.value && sticky.value && !event.defaultPrevented) clear()
+})
 </script>
 
 <template>
@@ -19,6 +25,9 @@ const { message, kind, action, runAction } = useToast()
         </span>
         <span class="toast-text">{{ message }}</span>
         <button v-if="action" type="button" class="toast-action" @click="runAction">{{ action.label }}</button>
+        <button v-if="sticky" type="button" class="toast-close" :aria-label="t('common.close')" @click="clear">
+          <Icon name="X" :size="12" />
+        </button>
       </div>
     </div>
   </transition>
@@ -68,13 +77,29 @@ const { message, kind, action, runAction } = useToast()
 .toast-action {
   @apply flex flex-none items-center border-0 cursor-default;
   height: 1.75rem;
-  margin: -0.25rem -0.5rem -0.25rem 0.25rem;
+  margin-block: -0.25rem;
+  margin-inline-start: 0.25rem;
   padding: 0 0.625rem;
   border-radius: 0.4375rem;
   background: var(--tipkbd);
   color: inherit;
   font: inherit;
   font-weight: 500;
+}
+
+.toast-close {
+  @apply flex flex-none items-center justify-center border-0 bg-transparent cursor-default;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-block: -0.125rem;
+  margin-inline-end: -0.5rem;
+  border-radius: 0.375rem;
+  color: inherit;
+  opacity: 0.75;
+}
+
+.toast-close:hover {
+  opacity: 1;
 }
 
 .toast-action:hover {

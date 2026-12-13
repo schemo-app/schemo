@@ -74,7 +74,7 @@ func TestExportWritesEnvironmentServers(t *testing.T) {
 		}},
 		{Name: "Empty"},
 	}
-	data, err := Export(collection, environments)
+	data, _, err := Export(collection, environments)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}

@@ -119,6 +119,10 @@ function onClick(event: MouseEvent) {
   background: var(--bg-hover);
 }
 
+.hist-row:focus-visible {
+  outline-offset: -2px;
+}
+
 .hist-row.indented {
   padding-inline-start: 1.75rem;
 }

@@ -163,7 +163,7 @@ const describedBy = computed(() => (sub ? {} : { 'aria-describedby': undefined }
 }
 
 .sheet-action {
-  @apply h-8.5 px-4 rounded-lg border-0 bg-accent text-accent-text text-13 font-semibold
+  @apply h-8.5 px-4 rounded-lg border-0 bg-accent-fill text-accent-text text-13 font-semibold
          cursor-pointer;
   font-family: inherit;
 }

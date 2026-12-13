@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { DropdownMenuGroup } from 'reka-ui'
+import NoMatches from '../ui/NoMatches.vue'
 import Icon from '../ui/Icon.vue'
 import Input from '../ui/Input.vue'
 import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
@@ -48,7 +49,7 @@ const listed = computed(() => {
         <Icon v-if="env.readonly" name="Lock" :size="12" class="lock" />
         <span class="check"><Icon v-if="env.id === selected" name="Check" :size="12" /></span>
       </DropdownMenuItem>
-      <span v-if="query && !listed.length" class="empty">{{ t('common.nothingFound') }}</span>
+      <NoMatches v-if="query.trim() && !listed.length" v-model="query" class="empty" @keydown.stop />
     </DropdownMenuGroup>
     <template v-if="manage">
       <DropdownMenuSeparator />

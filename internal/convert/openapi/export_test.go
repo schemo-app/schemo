@@ -13,7 +13,7 @@ import (
 // reimport is one collection through the document and back, as the collection the reader builds.
 func reimport(t *testing.T, collection domain.Collection) domain.Collection {
 	t.Helper()
-	data, err := Export(collection, nil)
+	data, _, err := Export(collection, nil)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestExportRoundTripsAuthorization(t *testing.T) {
 // A collection with nothing in it writes a document all the same — its name, its version — and
 // importing that document back is refused: there would be no request to write.
 func TestExportOfAnEmptyCollection(t *testing.T) {
-	data, err := Export(domain.Collection{Name: "Storefront"}, nil)
+	data, _, err := Export(domain.Collection{Name: "Storefront"}, nil)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -220,7 +220,7 @@ func TestExportWritesTheVersionAndTheSuccessTheFormatDemands(t *testing.T) {
 			{Name: "List products", Method: "GET", URL: "{{baseUrl}}/products"},
 		},
 	}
-	data, err := Export(collection, nil)
+	data, _, err := Export(collection, nil)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -258,7 +258,7 @@ func TestExportLeavesHeadersTheDocumentStatesElsewhereOut(t *testing.T) {
 			},
 		},
 	}
-	data, err := Export(collection, nil)
+	data, _, err := Export(collection, nil)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -296,7 +296,7 @@ func TestExportNamesARequestsSchemeAfterItsBaseName(t *testing.T) {
 				Auth: &domain.Auth{Type: domain.AuthAPIKey, Fields: map[string]string{}}},
 		},
 	}
-	data, err := Export(collection, nil)
+	data, _, err := Export(collection, nil)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -375,5 +375,97 @@ func TestExportWritesTheNestingBack(t *testing.T) {
 	}
 	if len(v2.Children[0].Items) != 1 || v2.Children[0].Items[0].Name != "List products" {
 		t.Errorf("items = %+v, want the request two folders down", v2.Children[0].Items)
+	}
+}
+
+// A request whose scheme the document cannot hold asks for nothing: saying nothing would hand it the
+// document's own scheme.
+func TestExportNeverClaimsTheDocumentsSchemeForAnother(t *testing.T) {
+	collection := domain.Collection{
+		Name: "Storefront",
+		Auth: &domain.Auth{Type: domain.AuthBearer, Fields: map[string]string{"token": "{{token}}"}},
+		Items: []domain.CollectionNode{
+			{Name: "Inherits", Method: "GET", URL: "{{baseUrl}}/inherits"},
+			{Name: "AWS", Method: "GET", URL: "{{baseUrl}}/aws", Auth: &domain.Auth{Type: domain.AuthAWS}},
+			{Name: "Digest", Method: "GET", URL: "{{baseUrl}}/digest", Auth: &domain.Auth{Type: domain.AuthDigest}},
+			{Name: "JWT in the address", Method: "GET", URL: "{{baseUrl}}/query", Auth: &domain.Auth{
+				Type: domain.AuthJWT, Fields: map[string]string{"place": domain.PlaceQuery}}},
+		},
+	}
+	_, leftOut, err := Export(collection, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leftOut != 2 {
+		t.Errorf("left out = %d, want the AWS request and the token in the address", leftOut)
+	}
+
+	back := reimport(t, collection)
+	if auth := node(t, back, "Inherits").Auth; auth != nil {
+		t.Errorf("Inherits = %+v, want the document's own scheme", auth)
+	}
+	for name, want := range map[string]domain.AuthType{
+		"AWS": domain.AuthNone, "Digest": domain.AuthDigest, "JWT in the address": domain.AuthNone,
+	} {
+		if auth := node(t, back, name).Auth; auth == nil || auth.Type != want {
+			t.Errorf("%s = %+v, want %s", name, auth, want)
+		}
+	}
+}
+
+// Every request that inherits a scheme the document cannot hold has lost it.
+func TestExportCountsTheRequestsUnderASchemeWithNoShape(t *testing.T) {
+	_, leftOut, err := Export(domain.Collection{
+		Name: "Storefront",
+		Auth: &domain.Auth{Type: domain.AuthAWS},
+		Items: []domain.CollectionNode{
+			{Name: "One", Method: "GET", URL: "{{baseUrl}}/one"},
+			{Name: "Two", Method: "GET", URL: "{{baseUrl}}/two"},
+			{Name: "Open", Method: "GET", URL: "{{baseUrl}}/open", Auth: &domain.Auth{Type: domain.AuthNone}},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leftOut != 2 {
+		t.Errorf("left out = %d, want 2", leftOut)
+	}
+}
+
+// A tag holds no authorization, so a folder's is written on the requests under it.
+func TestExportWritesAFoldersAuthorizationOnItsRequests(t *testing.T) {
+	back := reimport(t, domain.Collection{
+		Name: "Storefront",
+		Auth: &domain.Auth{Type: domain.AuthBearer, Fields: map[string]string{"token": "{{token}}"}},
+		Children: []domain.Collection{{
+			Name: "Orders", Auth: &domain.Auth{Type: domain.AuthBasic},
+			Items: []domain.CollectionNode{{Name: "List orders", Method: "GET", URL: "{{baseUrl}}/orders"}},
+		}},
+	})
+	if auth := node(t, back, "List orders").Auth; auth == nil || auth.Type != domain.AuthBasic {
+		t.Errorf("auth = %+v, want the folder's basic scheme", auth)
+	}
+}
+
+// A signed token reaches the server as a bearer token, and the document names its format.
+func TestExportWritesAJWTAsABearerFormat(t *testing.T) {
+	data, _, err := Export(domain.Collection{
+		Name:  "Storefront",
+		Auth:  &domain.Auth{Type: domain.AuthJWT},
+		Items: []domain.CollectionNode{{Name: "List orders", Method: "GET", URL: "{{baseUrl}}/orders"}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Components struct {
+			SecuritySchemes map[string]map[string]string `yaml:"securitySchemes"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Components.SecuritySchemes["jwtAuth"]; got["scheme"] != "bearer" || got["bearerFormat"] != "JWT" {
+		t.Errorf("jwtAuth = %v, want a bearer scheme with its format", got)
 	}
 }

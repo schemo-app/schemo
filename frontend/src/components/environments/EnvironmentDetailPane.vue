@@ -230,7 +230,7 @@ defineExpose({ cancelTop })
 }
 
 .manager-head :deep(.on) {
-  @apply text-accent;
+  @apply text-accent-ink;
   background: var(--accent-soft);
 }
 

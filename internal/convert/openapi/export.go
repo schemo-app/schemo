@@ -13,24 +13,27 @@ import (
 	"schemo/internal/domain"
 )
 
-// schemeNames are the names the three schemes this app can write are declared under. The reader
+// schemeNames are the names the schemes a document has a shape for are declared under. The reader
 // answers to any name — what a scheme is, the requirement's definition says — so these are labels.
 var schemeNames = map[domain.AuthType]string{
 	domain.AuthBearer: "bearerAuth",
 	domain.AuthBasic:  "basicAuth",
 	domain.AuthAPIKey: "apiKey",
 	domain.AuthOAuth2: "oauth2",
+	domain.AuthDigest: "digestAuth",
+	domain.AuthJWT:    "jwtAuth",
 }
 
 // Export writes a collection as an OpenAPI 3.1 document in YAML: paths and schemas, no scripts.
 // Servers are the collection's baseUrl, then each environment's, described by the environment's name.
-func Export(collection domain.Collection, environments []domain.EnvironmentDraft) ([]byte, error) {
+// The count is of the requests whose authorization the format has no shape for.
+func Export(collection domain.Collection, environments []domain.EnvironmentDraft) ([]byte, int, error) {
 	w := &writer{
 		paths:   map[string]map[string]any{},
 		schemes: map[string]map[string]any{},
 	}
 	w.collectionAuth(collection.Auth)
-	w.walk(collection, "")
+	w.walk(collection, "", w.documentAuth)
 
 	// The format requires a title and a version, and this side knows no version better than the one
 	// a document written by hand starts at.
@@ -68,9 +71,9 @@ func Export(collection domain.Collection, environments []domain.EnvironmentDraft
 
 	data, err := yaml.Marshal(doc)
 	if err != nil {
-		return nil, fmt.Errorf("collection %q could not be written: %w", collection.Name, err)
+		return nil, 0, fmt.Errorf("collection %q could not be written: %w", collection.Name, err)
 	}
-	return data, nil
+	return data, w.authLeftOut, nil
 }
 
 // serverAddress is the address every request is written against: the value of the collection's own
@@ -91,41 +94,38 @@ type writer struct {
 	schemes      map[string]map[string]any
 	security     []any
 	tags         []any
-	declaredType domain.AuthType
-	declaredName string
+	documentAuth *domain.Auth
+	authLeftOut  int
 }
 
-// collectionAuth writes the scheme the whole document asks for. Digest, AWS and JWT have no shape
-// here, and such a scheme is left out rather than written as something it is not.
+// collectionAuth writes the scheme the whole document asks for. One with no shape here is left out
+// rather than written as something it is not.
 func (w *writer) collectionAuth(auth *domain.Auth) {
-	if auth == nil {
+	w.documentAuth = domain.LevelAuth(auth, nil)
+	if w.documentAuth == nil {
 		return
 	}
-	definition := schemeDefinition(*auth)
-	if definition == nil {
-		return
+	if name := w.schemeName(*w.documentAuth); name != "" {
+		w.security = []any{map[string]any{name: []any{}}}
 	}
-	w.declaredType = auth.Type
-	w.declaredName = schemeNames[auth.Type]
-	w.schemes[w.declaredName] = definition
-	w.security = []any{map[string]any{w.declaredName: []any{}}}
 }
 
 // walk writes one level: a folder hands its own path down as the tag of every request inside it,
-// and a request at the top of a collection belongs to no tag at all.
-func (w *writer) walk(collection domain.Collection, tag string) {
+// and a request at the top of a collection belongs to no tag at all. Tags carry no authorization, so
+// a folder's is handed down to the requests that inherit it.
+func (w *writer) walk(collection domain.Collection, tag string, auth *domain.Auth) {
 	for _, entry := range collection.Level() {
 		if entry.Collection != nil {
-			w.folder(*entry.Collection, tag)
+			w.folder(*entry.Collection, tag, auth)
 			continue
 		}
-		w.operation(*entry.Node, tag)
+		w.operation(*entry.Node, tag, domain.RequestAuth(entry.Node.Auth, auth))
 	}
 }
 
 // folder walks a folder under its whole path as the tag, so the document says the tags nest and
 // readers find the folders as they were. Every folder is declared, empty ones included.
-func (w *writer) folder(folder domain.Collection, parent string) {
+func (w *writer) folder(folder domain.Collection, parent string, auth *domain.Auth) {
 	path := folder.Name
 	if parent != "" {
 		path = parent + "/" + folder.Name
@@ -135,12 +135,12 @@ func (w *writer) folder(folder domain.Collection, parent string) {
 		declaration["description"] = folder.Description
 	}
 	w.tags = append(w.tags, declaration)
-	w.walk(folder, path)
+	w.walk(folder, path, domain.LevelAuth(folder.Auth, auth))
 }
 
 // operation writes one request as the operation of its path: the name as the summary, the address
 // as the path, and what it carries and asks for beside them.
-func (w *writer) operation(node domain.CollectionNode, tag string) {
+func (w *writer) operation(node domain.CollectionNode, tag string, auth *domain.Auth) {
 	path, parameters := pathOf(node)
 	item := w.paths[path]
 	if item == nil {
@@ -165,7 +165,7 @@ func (w *writer) operation(node domain.CollectionNode, tag string) {
 	if body := bodyOf(node); body != nil {
 		op["requestBody"] = body
 	}
-	if security := w.nodeSecurity(node.Auth); security != nil {
+	if security := w.nodeSecurity(auth); security != nil {
 		op["security"] = security
 	}
 	// The format demands an answer for every operation: the saved examples where the request has
@@ -389,8 +389,8 @@ func formExample(form []domain.FormRow) map[string]any {
 	return fields
 }
 
-// nodeSecurity is what one operation asks for: nothing where the request inherits, an empty list
-// where it asks for nothing, and a scheme where the collection declares none of the request's kind.
+// nodeSecurity is what one operation asks for: nothing where the document's own security already
+// says it, an empty list where the request asks for nothing, and its scheme otherwise.
 func (w *writer) nodeSecurity(auth *domain.Auth) []any {
 	if auth == nil {
 		return nil
@@ -398,23 +398,26 @@ func (w *writer) nodeSecurity(auth *domain.Auth) []any {
 	if auth.Type == domain.AuthNone {
 		return []any{}
 	}
-	if auth.Type == w.declaredType && w.declaredName != "" {
-		return []any{map[string]any{w.declaredName: []any{}}}
-	}
-	name := w.nodeSchemeName(*auth)
-	if name == "" {
+	name := w.schemeName(*auth)
+	switch {
+	case name == "":
+		w.authLeftOut++
+		if len(w.security) == 0 {
+			return nil
+		}
+		// Saying nothing would claim the document's scheme, which this request does not use.
+		return []any{}
+	case auth == w.documentAuth:
 		return nil
 	}
 	return []any{map[string]any{name: []any{}}}
 }
 
-// nodeSchemeName names a request's scheme: the base name if free or identical, else the first free
-// `_2`, `_3` suffix.
-func (w *writer) nodeSchemeName(auth domain.Auth) string {
+// schemeName declares a scheme and names it: the base name if free or identical, else the first free
+// `_2`, `_3` suffix. Empty is a scheme a document has no shape for.
+func (w *writer) schemeName(auth domain.Auth) string {
 	definition := schemeDefinition(auth)
 	if definition == nil {
-		// A kind of authorization a document has no shape for is written as nothing: the request
-		// then inherits, rather than being written as a scheme it is not.
 		return ""
 	}
 	base := schemeNames[auth.Type]
@@ -429,14 +432,22 @@ func (w *writer) nodeSchemeName(auth domain.Auth) string {
 	}
 }
 
-// schemeDefinition is one of the three schemes a document here declares, written the way the
-// reader answers it back: the same type, scheme name or key, so that the trip is whole.
+// schemeDefinition is a scheme as a document declares it, written the way the reader answers it back:
+// the same type, scheme name or key. Nil is a scheme the format has no shape for.
 func schemeDefinition(auth domain.Auth) map[string]any {
 	switch auth.Type {
 	case domain.AuthBearer:
 		return map[string]any{"type": "http", "scheme": "bearer"}
 	case domain.AuthBasic:
 		return map[string]any{"type": "http", "scheme": "basic"}
+	case domain.AuthDigest:
+		return map[string]any{"type": "http", "scheme": "digest"}
+	case domain.AuthJWT:
+		// A signed token is a bearer token to whoever reads the document, unless it goes in the query.
+		if auth.OrDefault("place") == domain.PlaceQuery {
+			return nil
+		}
+		return map[string]any{"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
 	case domain.AuthAPIKey:
 		place := auth.Answer("place")
 		if place == "" {
@@ -459,7 +470,7 @@ func schemeDefinition(auth domain.Auth) map[string]any {
 		authUrl, tokenUrl := auth.Answer("authUrl"), auth.Answer("tokenUrl")
 		var flow string
 		var body map[string]any
-		switch grant := auth.Answer("grant"); grant {
+		switch grant := auth.OrDefault("grant"); grant {
 		case domain.GrantImplicit:
 			flow, body = "implicit", map[string]any{"authorizationUrl": authUrl, "scopes": scopes}
 		case domain.GrantPassword:
@@ -467,7 +478,6 @@ func schemeDefinition(auth domain.Auth) map[string]any {
 		case domain.GrantClientCredentials:
 			flow, body = "clientCredentials", map[string]any{"tokenUrl": tokenUrl, "scopes": scopes}
 		default:
-			// authorization_code, which is also what a scheme with no grant at all is run as.
 			flow = "authorizationCode"
 			body = map[string]any{"authorizationUrl": authUrl, "tokenUrl": tokenUrl, "scopes": scopes}
 		}

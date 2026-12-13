@@ -9,6 +9,7 @@ import { CookieState } from '../../../bindings/schemo/internal/domain'
 import type { JarCookie } from '../../../bindings/schemo/internal/domain'
 import type { RecordView } from '../../lib/requestRecord'
 import type { RequestSource } from '../../lib/requestSource'
+import Button from '../ui/Button.vue'
 import CaptureButton from './CaptureButton.vue'
 import MatchText from '../search/MatchText.vue'
 import { CaptureSource } from '../../../bindings/schemo/internal/domain'
@@ -113,10 +114,9 @@ function openManager() {
 
 <template>
   <div class="resp-cookies">
-    <!-- The way into the manager, and the way back from what the answer wrote, are the answer's
-         row, beside the tabs; here is only what this answer did to the cookies. -->
     <div class="head">
       <span class="note">{{ note }}</span>
+      <Button variant="outline" size="bar" @click="openManager">{{ t('response.cookies.manager') }}</Button>
     </div>
 
     <div v-if="rows.length > 0" class="table">
@@ -162,7 +162,7 @@ function openManager() {
         </span>
       </div>
 
-      <div v-if="shown.length === 0" class="none">{{ t('common.nothingFound') }}</div>
+      <div v-if="shown.length === 0" class="none">{{ t('common.noMatches', { query: query.trim() }) }}</div>
     </div>
   </div>
 </template>

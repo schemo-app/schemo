@@ -684,3 +684,21 @@ func exportedVariable(t *testing.T, data []byte, name string) exportedVar {
 	}
 	return exportedVar{}
 }
+
+// The window is told of a scheme the format has no shape for; Postman and the app's own file name them all.
+func TestExportSaysHowManyRequestsLostTheirAuthorization(t *testing.T) {
+	h := newHarness(t)
+	ledger := h.seed(personal, domain.Collection{
+		Name:  "Ledger",
+		Items: []domain.CollectionNode{{Name: "Signed", Method: "GET", URL: "https://example.test", Auth: &domain.Auth{Type: domain.AuthJWT, Fields: map[string]string{"place": domain.PlaceQuery}}}},
+	})[0]
+	for format, want := range map[Format]int{FormatSchemo: 0, FormatPostman: 0, FormatOpenAPI: 1, FormatInsomnia: 1} {
+		got, err := h.transfer.ExportText(t.Context(), ledger, string(format), false)
+		if err != nil {
+			t.Fatalf("%s: %v", format, err)
+		}
+		if got.AuthLeftOut != want || got.Text == "" {
+			t.Errorf("%s left out %d, want %d", format, got.AuthLeftOut, want)
+		}
+	}
+}

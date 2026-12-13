@@ -41,7 +41,7 @@ function capture(header: { name: string; value: string }) {
     </div>
 
     <div v-if="headers.length === 0" class="header-empty">{{ empty }}</div>
-    <div v-else-if="shown.length === 0" class="header-empty">{{ t('common.nothingFound') }}</div>
+    <div v-else-if="shown.length === 0" class="header-empty">{{ t('common.noMatches', { query: query.trim() }) }}</div>
   </div>
 </template>
 

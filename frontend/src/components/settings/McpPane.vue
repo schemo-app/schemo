@@ -290,7 +290,7 @@ function toggleWorkspace(id: string): void {
 }
 
 .dot.warn {
-  background: var(--orange);
+  background: var(--warn-dot);
 }
 
 .status-text {
@@ -390,8 +390,8 @@ function toggleWorkspace(id: string): void {
 }
 
 .chip.picked .tick {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
 }
 
 .swatch {

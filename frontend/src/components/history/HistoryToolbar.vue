@@ -264,7 +264,7 @@ async function clearAll() {
 }
 
 .hist-quick-dot.slow {
-  background: var(--orange);
+  background: var(--warn-dot);
 }
 
 .hist-quick-count {
@@ -281,7 +281,7 @@ async function clearAll() {
   padding: 0 0.3125rem 0 0.625rem;
   border-radius: 0.4375rem;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
   font-size: var(--text-12);
 }
 
@@ -290,7 +290,7 @@ async function clearAll() {
 }
 
 .hist-chip-x {
-  @apply flex items-center justify-center flex-none;
+  @apply hit-area flex items-center justify-center flex-none;
   width: 1.125rem;
   height: 1.125rem;
   border: 0;

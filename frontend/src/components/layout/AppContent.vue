@@ -217,7 +217,7 @@ async function openCapturedInRequest() {
 }
 
 .work-empty-start {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-text);
   font-weight: 500;
 }

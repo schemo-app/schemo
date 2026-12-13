@@ -217,7 +217,7 @@ func TestExportWritesTheSchemasBack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
-	written, err := Export(doc.Collections[0], nil)
+	written, _, err := Export(doc.Collections[0], nil)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}

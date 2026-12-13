@@ -1,11 +1,10 @@
 <script setup lang="ts">
-defineProps<{ title: string; hint?: string; spaced?: boolean }>()
+defineProps<{ title: string; spaced?: boolean }>()
 </script>
 
 <template>
   <div class="head" :class="{ spaced }">
-    <span class="head-title" :title="hint">{{ title }}</span>
-    <slot />
+    <span class="head-title">{{ title }}</span>
   </div>
 </template>
 

@@ -119,7 +119,7 @@ function start(): void {
   font-family: inherit;
   font-size: inherit;
   font-weight: 600;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-text);
 }
 

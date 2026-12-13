@@ -191,7 +191,7 @@ async function copyValue() {
 }
 
 .kind {
-  @apply flex-none rounded-[0.25rem] px-1.5 text-11 font-semibold text-accent;
+  @apply flex-none rounded-[0.25rem] px-1.5 text-11 font-semibold text-accent-ink;
   background: var(--accent-soft);
   line-height: 1.25rem;
 }

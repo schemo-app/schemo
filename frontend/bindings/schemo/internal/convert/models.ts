@@ -9,6 +9,16 @@ import * as merge$0 from "./merge/models.js";
 import * as domain$0 from "../domain/models.js";
 
 /**
+ * Exported is what the window says of an export: the name of the file it was saved under, empty where
+ * the dialog was cancelled, or the text it copies.
+ */
+export interface Exported {
+    "file"?: string;
+    "text"?: string;
+    "authLeftOut": number;
+}
+
+/**
  * Preview is what a source holds before anything is written, with the counts the dialog shows.
  */
 export interface Preview {

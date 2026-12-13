@@ -27,7 +27,7 @@ const colRows = [
 
 const envRows = [
   { name: 'Local · dev', dot: 'var(--green)', on: true },
-  { name: 'Staging', dot: 'var(--orange)', on: false },
+  { name: 'Staging', dot: 'var(--warn-dot)', on: false },
   { name: 'Production', dot: 'var(--red)', on: false },
 ] as const
 
@@ -297,7 +297,7 @@ const people = [
   height: 1.75rem;
   padding: 0 0.625rem;
   border-radius: 0.4375rem;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-text);
   font-weight: 600;
 }
@@ -372,7 +372,7 @@ const people = [
   padding: 0 0.3125rem;
   border-radius: 0.25rem;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
   font-size: var(--text-10);
 }
 
@@ -509,7 +509,7 @@ const people = [
   padding: 0.0625rem 0.125rem;
   border-radius: 0.25rem;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .cap {

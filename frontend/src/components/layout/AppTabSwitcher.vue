@@ -5,6 +5,7 @@ import { useWailsEvent } from '../../composables/useWailsEvent'
 import { useTabsStore } from '../../stores/tabs'
 import { t } from '../../i18n'
 import { methodInkClass } from '../../lib/format'
+import NoMatches from '../ui/NoMatches.vue'
 import PopoverContent from '../ui/PopoverContent.vue'
 import { PopoverRoot as Popover, PopoverTrigger } from 'reka-ui'
 import Icon from '../ui/Icon.vue'
@@ -124,7 +125,7 @@ useEventListener(window, 'keyup', (event: KeyboardEvent) => {
             <Icon v-else-if="entry.pinned" name="Pin" :size="12" />
           </span>
         </div>
-        <div v-if="!filtered.length" class="navigation-popover-empty">{{ t('common.nothingFound') }}</div>
+        <NoMatches v-if="!filtered.length" v-model="query" class="navigation-popover-empty" />
       </div>
       <button type="button" class="navigation-popover-footer" @click="tabs.closeOthers(tabs.activeId); open = false">
         <span class="switcher-title">{{ t('tabs.closeOthers') }}</span>

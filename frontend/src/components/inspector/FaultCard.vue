@@ -63,7 +63,7 @@ async function returnToField(problem: Problem) {
 }
 
 .where {
-  @apply self-start cursor-pointer rounded-md border-0 px-2 text-12 text-accent;
+  @apply self-start cursor-pointer rounded-md border-0 px-2 text-12 text-accent-ink;
   background: var(--accent-soft);
   line-height: 1.375rem;
 }
