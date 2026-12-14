@@ -444,8 +444,8 @@ func TestMoveNodeChangesItsCollection(t *testing.T) {
 	ctx := context.Background()
 	seedTree(t, store)
 
-	if err := store.MoveNode(ctx, ws, "r-2", "f-1", 1); err != nil {
-		t.Fatalf("MoveNode: %v", err)
+	if err := store.Move(ctx, ws, domain.EntityRequest, "r-2", "f-1", 1); err != nil {
+		t.Fatalf("Move: %v", err)
 	}
 
 	moved, err := store.Node(ctx, "r-2")
@@ -487,8 +487,8 @@ func TestMoveNodePutsARowBetweenItsNeighbours(t *testing.T) {
 	}
 	// The level is now: f-1 (0), r-2 (1), r-3 (2), r-4 (3).
 
-	if err := store.MoveNode(ctx, ws, "r-4", "col-1", 1); err != nil {
-		t.Fatalf("MoveNode: %v", err)
+	if err := store.Move(ctx, ws, domain.EntityRequest, "r-4", "col-1", 1); err != nil {
+		t.Fatalf("Move: %v", err)
 	}
 
 	tree, err := store.Collections(ctx, ws)
@@ -521,8 +521,8 @@ func TestMoveCollectionNestsAndComesBack(t *testing.T) {
 		t.Fatalf("SaveCollection: %v", err)
 	}
 
-	if err := store.MoveCollection(ctx, ws, "col-2", "f-1", 0); err != nil {
-		t.Fatalf("MoveCollection: %v", err)
+	if err := store.Move(ctx, ws, domain.EntityCollection, "col-2", "f-1", 0); err != nil {
+		t.Fatalf("Move: %v", err)
 	}
 
 	tree, err := store.Collections(ctx, ws)
@@ -540,7 +540,7 @@ func TestMoveCollectionNestsAndComesBack(t *testing.T) {
 		t.Errorf("moved = %+v, want its own name and its own (empty) level", inner)
 	}
 
-	if err := store.MoveCollection(ctx, ws, "col-2", "", 0); err != nil {
+	if err := store.Move(ctx, ws, domain.EntityCollection, "col-2", "", 0); err != nil {
 		t.Fatalf("MoveCollection back out: %v", err)
 	}
 	tree, err = store.Collections(ctx, ws)
@@ -846,5 +846,43 @@ func TestADeletedCollectionLeavesEveryScreen(t *testing.T) {
 	}
 	if marked != 2 {
 		t.Errorf("%d nodes are marked, want the two the collection took with it", marked)
+	}
+}
+
+// A deletion passes over a row already gone, and not over a database that cannot be read.
+func TestADeletionThatCannotReadItsRowSaysSo(t *testing.T) {
+	store := newMigratedStore(t)
+	if err := store.DeleteNode(t.Context(), "not-found"); err != nil {
+		t.Fatalf("deleting what is gone = %v", err)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := store.DeleteNode(cancelled, "r-1"); err == nil {
+		t.Error("a deletion that read nothing said it was done")
+	}
+}
+
+// The server's copy of a key takes the place of a live duplicate here, and leaves alone a deleted row
+// of that key: its deletion is still owed to the server.
+func TestARemoteRowKeepsADeletionOfTheSameKey(t *testing.T) {
+	store := newMigratedStore(t)
+	ctx := t.Context()
+	local := entity{ID: "v-old", Workspace: ws, Kind: domain.EntityVariable, Name: "TOKEN", Key: "TOKEN", Data: []byte("{}")}
+	err := store.inTx(ctx, "seeding", func(tx *writeTx) error {
+		if err := putRemote(ctx, tx, local); err != nil {
+			return err
+		}
+		if err := deleteEntities(ctx, tx, ws, []entity{local}); err != nil {
+			return err
+		}
+		sent := local
+		sent.ID = "v-new"
+		return putRemote(ctx, tx, sent)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := anyEntity(ctx, store.db, "v-old"); err != nil {
+		t.Errorf("the deleted row = %v, want it kept until the server hears of it", err)
 	}
 }

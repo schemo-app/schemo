@@ -1,4 +1,5 @@
 import type { Collection } from '../../bindings/schemo/internal/domain'
+import { walkTree } from './collectionTree'
 
 export interface Place {
   id: string
@@ -9,14 +10,9 @@ export interface Place {
 }
 
 export function collectionPlaces(tree: Collection[]): Place[] {
-  const out: Place[] = []
-  const walk = (collections: Collection[], path: string[]) => {
-    for (const collection of collections) {
-      const trail = [...path, collection.name]
-      out.push({ id: collection.id, path: trail, requests: (collection.items ?? []).length })
-      walk(collection.children ?? [], trail)
-    }
-  }
-  walk(tree, [])
-  return out
+  return Array.from(walkTree(tree), ({ collection, ancestors }) => ({
+    id: collection.id,
+    path: [...ancestors, collection].map(({ name }) => name),
+    requests: collection.items?.length ?? 0,
+  }))
 }

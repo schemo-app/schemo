@@ -516,8 +516,8 @@ export interface EnvEntry {
 }
 
 /**
- * EnvScope names where a variable lives: one environment, one collection's block in it, or the
- * globals that always apply.
+ * EnvScope names where a variable lives: one environment, one collection's block in it, a collection's
+ * own variables when no environment is named, or the globals that always apply.
  */
 export interface EnvScope {
     "environment"?: string;

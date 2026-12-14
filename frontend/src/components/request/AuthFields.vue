@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import Icon from '../ui/Icon.vue'
 import VarHighlight from '../ui/VarHighlight.vue'
 import { vVarPeek } from '../../lib/varPeek'
@@ -56,6 +56,17 @@ function choiceLabel(field: Field): string {
   return option ? textOf(option.label) : valueOf(field)
 }
 
+// The text is drawn over the field with its variables marked, so it moves with what the field shows.
+// After a keystroke the drawn text is one tick behind.
+async function follow(event: Event) {
+  const input = event.target as HTMLElement
+  await nextTick()
+  const drawn = input.nextElementSibling
+  if (!drawn) return
+  drawn.scrollLeft = input.scrollLeft
+  drawn.scrollTop = input.scrollTop
+}
+
 function choose(field: Field, value: string) {
   emit('update', field.key, value)
   emit('commit')
@@ -105,7 +116,8 @@ function onInput(field: Field, event: Event) {
           spellcheck="false"
           autocorrect="off"
           autocapitalize="off"
-          @input="onInput(field, $event)"
+          @input="onInput(field, $event); follow($event)"
+          @scroll="follow"
           @blur="emit('commit')"
           @keydown.enter.meta.prevent="emit('commit')"
         />
@@ -141,7 +153,8 @@ function onInput(field: Field, event: Event) {
           autocorrect="off"
           autocapitalize="off"
           autocomplete="off"
-          @input="onInput(field, $event)"
+          @input="onInput(field, $event); follow($event)"
+          @scroll="follow"
           @blur="emit('commit')"
           @keydown.enter.prevent="!isComposing($event) && emit('commit')"
         />

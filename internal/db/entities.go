@@ -109,7 +109,7 @@ func putRemote(ctx context.Context, tx *writeTx, e entity) error {
 	if e.Key != "" {
 		if _, err := tx.ExecContext(ctx, `
 		DELETE FROM entities
-		WHERE workspace_id = ? AND kind = ? AND key = ? AND id <> ?`, e.Workspace, e.Kind, e.Key, e.ID); err != nil {
+		WHERE workspace_id = ? AND kind = ? AND key = ? AND id <> ? AND deleted_at IS NULL`, e.Workspace, e.Kind, e.Key, e.ID); err != nil {
 			return err
 		}
 	}
@@ -197,6 +197,14 @@ func getEntity(ctx context.Context, q querier, kind domain.EntityType, id string
 		return entity{}, fmt.Errorf("reading %s %s: %w", kind, id, err)
 	}
 	return e, nil
+}
+
+// ignoreNotFound lets a deletion pass over a row that is already gone.
+func ignoreNotFound(err error) error {
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	return err
 }
 
 // anyEntity reads a row whether or not it is deleted: what the sync engine sends.

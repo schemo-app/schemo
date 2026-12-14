@@ -73,19 +73,17 @@ function write(change: (id: string) => Promise<unknown>) {
   return saved
 }
 
-function save(set: string | null, change: (vars: Variable[]) => Variable[]) {
+// A set with no environment is the collection's own list, which is read with the tree.
+function save(set: string, change: (collection: string) => Promise<unknown>) {
   return write(async id => {
     if (locked(set)) return
-    const vars = change(varsOf(set, id))
-    if (set) await environments.saveScope(set, vars, id)
-    else await collections.saveVariables(id, vars)
+    await change(id)
+    if (!set) await collections.load()
   })
 }
 
-function patch(set: string | null, id: string, change: Partial<Variable>) {
-  if (set) return write(collection => locked(set) ? Promise.resolve() : environments.updateVar(set, id, change, collection))
-  return save(set, vars => vars.map(variable => variable.id === id ? { ...variable, ...change } : variable))
-}
+const patch = (set: string | null, id: string, change: Partial<Variable>) =>
+  save(set ?? '', collection => environments.updateVar(set ?? '', id, change, collection))
 
 const editor = useVariableCells({
   rows: () => shown.value.map(({ set, variable }) => ({ scope: set, variable })),
@@ -113,7 +111,7 @@ async function add(name: string, value: string): Promise<boolean> {
   const set = filterEnv.value?.id ?? ''
   if (locked(set) || !name.trim()) return false
   const variable = { ...environments.blankVar(name), value }
-  const saved = await withNotice(() => save(set, vars => [...vars, variable]))
+  const saved = await withNotice(() => save(set, collection => environments.insertVar(set, variable, collection)))
   if (saved && !closed && level.value?.id === id) {
     await nextTick()
     void editor.start(variable, 'value', set)
@@ -179,7 +177,7 @@ function confirmMove() {
         :locked="locked(set)"
         :allow-secret="Boolean(set)"
         @patch="withNotice(() => patch(set, variable.id, $event))"
-        @remove="withNotice(() => save(set, vars => vars.filter(item => item.id !== variable.id)))"
+        @remove="withNotice(() => save(set, collection => environments.dropVar(set, variable.id, collection)))"
       >
         <span v-if="hasBlocks" class="scope-cell">
           <DropdownMenuRoot>

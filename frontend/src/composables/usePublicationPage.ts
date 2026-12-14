@@ -45,7 +45,7 @@ export function usePublicationPage() {
       if (closed) return
       await publications.refresh()
       if (closed) return
-      await publications.markAll(publications.pages.map((page) => page.collectionId))
+      await publications.markAll()
     } finally {
       initializing.value = false
     }
@@ -127,9 +127,7 @@ export function usePublicationPage() {
     const signal = details.signal()
     try {
       const restored = await callOrToast(Publications.Restore(workspaces.activeId, page.collectionId, revision).cancelOn(signal), 'publications.restoreFailed')
-      if (!restored || signal.aborted) return
-      await publications.markAll(Object.keys(publications.marks))
-      if (!signal.aborted) await publications.load()
+      if (restored && !signal.aborted) await publications.reread()
     } finally { restoring.value = 0 }
   }
 

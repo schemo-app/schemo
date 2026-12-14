@@ -39,12 +39,12 @@ func (s *Store) Owed(
 	changes := make([]domain.PendingChange, 0, len(waiting))
 	weighed := int64(0)
 	for _, entry := range waiting {
-		entity, found, err := entityFor(ctx, s.db, workspace, entry, scopes)
+		entity, found, err := entityFor(ctx, s.conn(ctx), workspace, entry, scopes)
 		if err != nil {
 			return nil, err
 		}
 		if !found {
-			if err := s.forget(ctx, s.db, entry.QueueID); err != nil {
+			if err := s.forget(ctx, s.conn(ctx), entry.QueueID); err != nil {
 				return nil, fmt.Errorf("dropping the queued %s: %w", entry.EntityID, err)
 			}
 			continue
@@ -91,7 +91,7 @@ func (s *Store) parentsFirst(
 			id    string
 			depth int
 		}
-		found, err := queryAll(ctx, s.db, func(row rowScanner) (depth, error) {
+		found, err := queryAll(ctx, s.conn(ctx), func(row rowScanner) (depth, error) {
 			var at depth
 			return at, row.Scan(&at.id, &at.depth)
 		}, `
@@ -125,7 +125,7 @@ func (s *Store) parentsFirst(
 // claim marks an entry in flight if its operation id is unchanged; a newer edit leaves it for the next
 // round. A later edit to an entry in flight adds a second entry.
 func (s *Store) claim(ctx context.Context, entry queueRow) (bool, error) {
-	done, err := s.db.ExecContext(ctx, `
+	done, err := s.conn(ctx).ExecContext(ctx, `
 	UPDATE sync_queue
 	SET status = 'sending'
 	WHERE id = ? AND operation_id = ? AND status IN ('pending', 'failed')`,
@@ -140,7 +140,7 @@ func (s *Store) claim(ctx context.Context, entry queueRow) (bool, error) {
 // owed reads the sync_queue entries of a workspace that are due. It does not claim them: the batch a
 // round can carry is bounded by bytes, and only what the round takes is marked as in flight.
 func (s *Store) owed(ctx context.Context, workspaceID string) ([]queueRow, error) {
-	entries, err := queryAll(ctx, s.db, scanQueueRow, `
+	entries, err := queryAll(ctx, s.conn(ctx), scanQueueRow, `
 	SELECT id, entity_type, entity_id, action, operation_id, retry_count
 	FROM sync_queue
 	WHERE workspace_id = ?
@@ -282,7 +282,7 @@ const waitingListed = 100
 
 // Waiting retrieves the oldest queued changes for a workspace, described for the window.
 func (s *Store) Waiting(ctx context.Context, workspaceID string) ([]domain.QueuedChange, error) {
-	held, err := queryAll(ctx, s.db, func(row rowScanner) (domain.QueuedChange, error) {
+	held, err := queryAll(ctx, s.conn(ctx), func(row rowScanner) (domain.QueuedChange, error) {
 		var entry domain.QueuedChange
 		err := row.Scan(&entry.Kind, &entry.EntityID, &entry.Action, &entry.Status, &entry.Attempts,
 			&entry.Reason, &entry.RetryAt)
@@ -297,7 +297,7 @@ func (s *Store) Waiting(ctx context.Context, workspaceID string) ([]domain.Queue
 		return nil, fmt.Errorf("reading the queue of %s: %w", workspaceID, err)
 	}
 	for at := range held {
-		held[at].Name = nameOf(ctx, s.db, held[at].Kind, held[at].EntityID)
+		held[at].Name = nameOf(ctx, s.conn(ctx), held[at].Kind, held[at].EntityID)
 	}
 	return held, nil
 }
@@ -342,7 +342,7 @@ func (s *Store) QueueCounts(ctx context.Context) (map[string]domain.SyncCounts, 
 		status    domain.QueueStatus
 		count     int
 	}
-	groups, err := queryAll(ctx, s.db, func(row rowScanner) (group, error) {
+	groups, err := queryAll(ctx, s.conn(ctx), func(row rowScanner) (group, error) {
 		var held group
 		return held, row.Scan(&held.workspace, &held.status, &held.count)
 	}, `

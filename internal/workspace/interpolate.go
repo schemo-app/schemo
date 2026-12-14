@@ -10,7 +10,7 @@ import (
 )
 
 // lookup answers what a name comes to, and whether it came to anything at all.
-type lookup func(name string) (domain.Resolution, bool)
+type lookup func(name string) (domain.Variable, bool)
 
 // token is one `{{name}}` in a text: where it starts, where it ends, what it is called, and how it
 // was written.
@@ -102,17 +102,19 @@ func redact(text string, secrets []string) string {
 	return text
 }
 
-// missing lists the names a text mentions that came to nothing, in the order they were written and
+// missing lists the names the texts mention that came to nothing, in the order they were written and
 // each of them once.
-func missing(text string, resolve lookup) []string {
+func missing(resolve lookup, texts ...string) []string {
 	out := []string{}
 	seen := map[string]bool{}
-	for _, t := range tokens(text) {
-		if _, ok := resolve(t.name); ok || seen[t.name] {
-			continue
+	for _, text := range texts {
+		for _, t := range tokens(text) {
+			if _, ok := resolve(t.name); ok || seen[t.name] {
+				continue
+			}
+			seen[t.name] = true
+			out = append(out, t.name)
 		}
-		seen[t.name] = true
-		out = append(out, t.name)
 	}
 	return out
 }

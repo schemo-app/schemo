@@ -314,6 +314,9 @@ func (s *Drafts) schemaInput(ctx context.Context, draft domain.Draft) (SendInput
 	options.Variables, options.OperationName = "", ""
 	draft.Options = &options
 	draft.Body = ""
-	above := s.above(ctx, draft.ID)
+	above, err := s.above(ctx, draft.ID)
+	if err != nil {
+		return SendInput{}, err
+	}
 	return s.Prepared(ctx, draft, above.Auth, above.Levels)
 }

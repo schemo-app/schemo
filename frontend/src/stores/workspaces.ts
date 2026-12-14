@@ -14,6 +14,7 @@ import type {
 import { t as tr } from '../i18n'
 import { markStep } from '../composables/useGettingStarted'
 import { useWorkspaceSnapshot } from '../composables/useWorkspaceSnapshot'
+import { useChangedEvent } from '../composables/useWailsEvent'
 
 export type CreateResult = { id: string; invites: InviteOutcome[] }
 
@@ -42,6 +43,10 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
     await snapshot.take(Workspaces.Snapshot())
   }
 
+  useChangedEvent(['workspace'], () => {
+    if (state.value !== null) void load().catch(() => {})
+  })
+
   async function switchTo(id: string) {
     await snapshot.take(Workspaces.Switch(id))
   }
@@ -49,13 +54,10 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
   async function create(input: WorkspaceInput): Promise<CreateResult> {
     const before = new Set(list.value.map((one) => one.id))
     const answer = await snapshot.take(Workspaces.Create(input))
-    const workspaces = answer.workspaces ?? list.value
-    const made = workspaces.find((workspace) => !before.has(workspace.id))
+    const made = answer.workspaces?.find((workspace) => !before.has(workspace.id))
     if (made) markStep('ws')
-    if (state.value === answer) {
-      editedId.value = made?.id ?? null
-      creating.value = false
-    }
+    editedId.value = made?.id ?? null
+    creating.value = false
     return { id: made?.id ?? '', invites: answer.invites ?? [] }
   }
 

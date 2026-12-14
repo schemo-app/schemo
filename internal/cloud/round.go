@@ -39,6 +39,7 @@ func (s *Sync) exchange(ctx context.Context, only []string) error {
 	if err != nil {
 		s.setSignedIn(false)
 		if isRefusal(err) && domain.CodeOf(err) != domain.CodeServerUnreachable {
+			s.watch(ctx, nil)
 			return signedOut{err}
 		}
 		return err
@@ -57,12 +58,9 @@ func (s *Sync) exchange(ctx context.Context, only []string) error {
 
 	var discoveryErr error
 	if only == nil {
-		var discovered bool
-		discovered, discoveryErr = s.reconcile(ctx, caller, workspaces)
-		if discovered {
-			if workspaces, err = s.store.SyncWorkspaces(ctx); err != nil {
-				return err
-			}
+		discoveryErr = s.reconcile(ctx, caller, workspaces)
+		if workspaces, err = s.store.SyncWorkspaces(ctx); err != nil {
+			return err
 		}
 	}
 
@@ -145,83 +143,66 @@ func isRefusal(err error) bool {
 	return domain.AsFailure(err) != nil
 }
 
-// reconcile pairs local and remote workspaces and handles account switches. It reports whether
-// anything changed even on error, since earlier work stays done.
+// reconcile pairs local and remote workspaces and handles account switches. What it did before an
+// error stays done.
 func (s *Sync) reconcile(
 	ctx context.Context,
 	caller domain.Caller,
 	workspaces []domain.SyncWorkspace,
-) (bool, error) {
+) error {
 	if allLinkedWorkspacesPaused(workspaces) {
-		return false, nil
+		return nil
 	}
 
 	account, err := s.server.Workspaces(ctx, caller)
 	if err != nil {
-		return false, err
+		return err
 	}
 	remote := account.Workspaces
 
 	who, err := s.resolveIdentity(ctx, caller)
 	if err != nil {
-		return false, err
+		return err
 	}
 	mine := who.Key
 	s.rememberAccountWorkspaces(remote, mine)
 
-	again, err := s.rebindIfRecreated(ctx, who)
-	if err != nil {
-		return false, err
+	if err := s.rebindIfRecreated(ctx, who); err != nil {
+		return err
 	}
-	released, err := s.releaseOtherAccounts(ctx, mine)
-	if err != nil {
-		return false, err
+	if err := s.releaseOtherAccounts(ctx, mine); err != nil {
+		return err
 	}
-	if again || released > 0 {
-		if workspaces, err = s.store.SyncWorkspaces(ctx); err != nil {
-			return false, err
-		}
+	if workspaces, err = s.store.SyncWorkspaces(ctx); err != nil {
+		return err
 	}
-
-	gone, err := s.discardRemovedWorkspaces(ctx, workspaces, remote, mine)
-	if err != nil {
-		return false, err
+	if err := s.discardRemovedWorkspaces(ctx, workspaces, remote, mine); err != nil {
+		return err
 	}
-	changed := gone || again || released > 0
 
 	pairs := newPairing(workspaces, remote)
-	steps := []func() (bool, error){
-		func() (bool, error) { return s.adoptKinds(ctx, pairs) },
-		func() (bool, error) { return s.pairPersonal(ctx, pairs, mine) },
-		func() (bool, error) { return s.mirrorRemoteWorkspaces(ctx, pairs, mine) },
-		func() (bool, error) { return s.adoptAccountContext(ctx, mine) },
+	if err := s.adoptKinds(ctx, pairs); err != nil {
+		return err
 	}
-	for _, step := range steps {
-		did, err := step()
-		changed = changed || did
-		if err != nil {
-			return changed, err
-		}
+	if err := s.pairPersonal(ctx, pairs, mine); err != nil {
+		return err
 	}
-
-	made, refused, err := s.createWaiting(ctx, caller, account.OwnOrgID, pairs, mine)
-	changed = changed || made
-	if err != nil {
-		return changed, err
+	if err := s.mirrorRemoteWorkspaces(ctx, pairs, mine); err != nil {
+		return err
 	}
-
-	if changed {
-		s.noteContentArrived()
+	if err := s.store.SetContext(ctx, mine); err != nil {
+		return err
 	}
-	return changed, refused
+	refused, err := s.createWaiting(ctx, caller, account.OwnOrgID, pairs, mine)
+	return cmp.Or(err, refused)
 }
 
 // releaseOtherAccounts lets go of what an account this device was signed in to before has left in
-// it, and says how many rows that was. Nothing is let go of the account that is signed in now.
-func (s *Sync) releaseOtherAccounts(ctx context.Context, mine string) (int, error) {
+// it. Nothing is let go of the account that is signed in now.
+func (s *Sync) releaseOtherAccounts(ctx context.Context, mine string) error {
 	before, err := s.store.Context(ctx)
 	if err != nil || before == "" || before == mine {
-		return 0, err
+		return err
 	}
 	return s.store.Release(ctx, before)
 }
@@ -270,8 +251,7 @@ func (p *pairing) unpaired() ([]domain.SyncWorkspace, []domain.RemoteWorkspace) 
 }
 
 // adoptKinds applies the account's kind and access for paired workspaces; a revoked role stops pushes.
-func (s *Sync) adoptKinds(ctx context.Context, p *pairing) (bool, error) {
-	did := false
+func (s *Sync) adoptKinds(ctx context.Context, p *pairing) error {
 	for _, workspace := range p.workspaces {
 		if workspace.RemoteID == "" {
 			continue
@@ -280,48 +260,44 @@ func (s *Sync) adoptKinds(ctx context.Context, p *pairing) (bool, error) {
 			if one.ID != workspace.RemoteID {
 				continue
 			}
-			moved, err := s.store.Adopt(ctx, workspace.ID, one)
-			if err != nil {
-				return did, err
+			if err := s.store.Adopt(ctx, workspace.ID, one); err != nil {
+				return err
 			}
-			did = did || moved
 		}
 	}
-	return did, nil
+	return nil
 }
 
 // pairPersonal links the workspace the app is born with to the account's own workspace, when both are
 // still waiting for it.
-func (s *Sync) pairPersonal(ctx context.Context, p *pairing, mine string) (bool, error) {
+func (s *Sync) pairPersonal(ctx context.Context, p *pairing, mine string) error {
 	here, there := p.unpaired()
 	personal := findWorkspace(here, domain.WorkspacePersonalID)
 	if personal == nil {
-		return false, nil
+		return nil
 	}
 	twin, found := personalWorkspaceOfAccount(there)
 	if !found {
-		return false, nil
+		return nil
 	}
 	if err := s.store.Link(ctx, personal.ID, twin, mine); err != nil {
-		return false, err
+		return err
 	}
 	p.paired[twin.ID] = true
 	p.linked[personal.ID] = true
-	return true, nil
+	return nil
 }
 
 // mirrorRemoteWorkspaces makes here the workspaces that are only in the account.
-func (s *Sync) mirrorRemoteWorkspaces(ctx context.Context, p *pairing, mine string) (bool, error) {
+func (s *Sync) mirrorRemoteWorkspaces(ctx context.Context, p *pairing, mine string) error {
 	_, there := p.unpaired()
-	did := false
 	for _, one := range there {
 		if err := s.store.Mirror(ctx, one, mine); err != nil {
-			return did, err
+			return err
 		}
 		p.paired[one.ID] = true
-		did = true
 	}
-	return did, nil
+	return nil
 }
 
 // createWaiting creates local-only workspaces in the account, continuing past failures: `refused` is
@@ -332,7 +308,7 @@ func (s *Sync) createWaiting(
 	orgID string,
 	p *pairing,
 	mine string,
-) (made bool, refused error, err error) {
+) (refused, err error) {
 	for _, workspace := range p.workspaces {
 		if p.linked[workspace.ID] || !isWaitingToLink(workspace) || isForeign(workspace, mine) {
 			continue
@@ -340,17 +316,16 @@ func (s *Sync) createWaiting(
 		if workspace.Name == "" {
 			held, err := s.store.Holds(ctx, workspace.ID)
 			if err != nil {
-				return made, refused, err
+				return refused, err
 			}
 			if !held {
 				continue
 			}
 		}
 
-		did, failed, err := s.createRemote(ctx, caller, orgID, workspace, mine)
-		made = made || did
+		failed, err := s.createRemote(ctx, caller, orgID, workspace, mine)
 		if err != nil {
-			return made, refused, err
+			return refused, err
 		}
 		if failed != nil {
 			s.recordFailure(workspace, failed)
@@ -359,37 +334,36 @@ func (s *Sync) createWaiting(
 			}
 		}
 	}
-	return made, refused, nil
+	return refused, nil
 }
 
 // createRemote makes the account's copy of a local workspace. The remote id is kept before asking, so
 // a retry after a lost answer creates nothing twice. `refused` is the server's answer, `err` a local
-// failure, and `changed` whether anything was written here.
+// failure.
 func (s *Sync) createRemote(
 	ctx context.Context,
 	caller domain.Caller,
 	orgID string,
 	workspace domain.SyncWorkspace,
 	mine string,
-) (changed bool, refused, err error) {
+) (refused, err error) {
 	remoteID := workspace.RemoteID
 	if remoteID == "" {
 		remoteID = s.ids()
 		if err := s.store.MarkLinkPending(ctx, workspace.ID, remoteID, mine); err != nil {
-			return false, nil, err
+			return nil, err
 		}
-		changed = true
 	}
 	created, refused := s.server.Create(ctx, caller, orgID, remoteID,
 		workspace.Name, workspace.Color, workspace.Kind)
 	if refused != nil {
-		return changed, refused, nil
+		return refused, nil
 	}
 	if err := s.store.Link(ctx, workspace.ID, created, mine); err != nil {
-		return changed, nil, err
+		return nil, err
 	}
 	s.noteSeen(created.ID)
-	return true, nil, nil
+	return nil, nil
 }
 
 // LinkNow immediately creates a remote workspace and links it to a local workspace.
@@ -425,12 +399,11 @@ func (s *Sync) linkNow(ctx context.Context, workspaceID string) error {
 	if isForeign(*workspace, who.Key) {
 		return domain.Refuse(domain.CodeWorkspaceMissing, domain.ErrNotFound, nil)
 	}
-	_, refused, err := s.createRemote(ctx, caller, account.OwnOrgID, *workspace, who.Key)
+	refused, err := s.createRemote(ctx, caller, account.OwnOrgID, *workspace, who.Key)
 	if err := cmp.Or(err, refused); err != nil {
 		return err
 	}
 
-	s.noteContentArrived()
 	s.Wake()
 	return nil
 }
@@ -440,9 +413,9 @@ func (s *Sync) discardRemovedWorkspaces(
 	workspaces []domain.SyncWorkspace,
 	remote []domain.RemoteWorkspace,
 	mine string,
-) (bool, error) {
+) error {
 	if len(remote) == 0 {
-		return false, nil
+		return nil
 	}
 	seen := make(map[string]bool, len(remote))
 	for _, one := range remote {
@@ -455,16 +428,15 @@ func (s *Sync) discardRemovedWorkspaces(
 			!belongsToAccount(workspace, mine) {
 			continue
 		}
-		if err := s.store.Discard(ctx, workspace.ID); err != nil {
-			return gone, err
+		if err := s.store.DeleteWorkspace(ctx, workspace.ID); err != nil {
+			return err
 		}
 		gone = true
 	}
 	if !gone {
-		return false, nil
+		return nil
 	}
-
-	return true, s.store.EnsureOne(ctx)
+	return s.store.EnsureOne(ctx)
 }
 
 // resolveIdentity resolves current caller credentials and unique account key.
@@ -480,28 +452,18 @@ func (s *Sync) resolveIdentity(ctx context.Context, caller domain.Caller) (domai
 }
 
 // rebindIfRecreated handles account re-creation cases on the server (e.g. database resets).
-func (s *Sync) rebindIfRecreated(ctx context.Context, who domain.Identity) (bool, error) {
+func (s *Sync) rebindIfRecreated(ctx context.Context, who domain.Identity) error {
 	seen, known, err := s.store.Seen(ctx, who.Key)
-	if err != nil {
-		return false, err
-	}
 	switch {
+	case err != nil:
+		return err
 	case !known:
-		return false, s.store.Remember(ctx, who.Key, who.UserID)
+		return s.store.Remember(ctx, who.Key, who.UserID)
 	case seen == who.UserID:
-		return false, nil
+		return nil
 	default:
-		return true, s.store.Rebind(ctx, who.Key, who.UserID)
+		return s.store.Rebind(ctx, who.Key, who.UserID)
 	}
-}
-
-// adoptAccountContext sets active local account context once workspaces are available.
-func (s *Sync) adoptAccountContext(ctx context.Context, key string) (bool, error) {
-	held, err := s.store.Context(ctx)
-	if err != nil || held == key {
-		return false, err
-	}
-	return true, s.store.SetContext(ctx, key)
 }
 
 // noteSeen adds a workspace this device just created to the account's list, so the same round

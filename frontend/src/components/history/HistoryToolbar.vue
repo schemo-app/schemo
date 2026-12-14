@@ -125,7 +125,7 @@ async function clearAll() {
           </button>
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent align="end" :side-offset="6">
+        <DropdownMenuContent class="hist-menu" align="end" :side-offset="6">
           <div class="hist-menu-head">{{ t('history.clearHead') }}</div>
 
           <DropdownMenuItem

@@ -3,9 +3,8 @@ import { useTimeoutFn } from '@vueuse/core'
 import type { IconName } from '../components/ui/Icon.vue'
 import { useCollectionsStore } from '../stores/collections'
 import { useTransferStore, type TransferFormat } from '../stores/transfer'
-import { requestCount } from '../lib/collectionTree'
+import { requestCount, walkTree } from '../lib/collectionTree'
 import { formatBytes, t } from '../i18n'
-import type { Collection } from '../../bindings/schemo/internal/domain'
 import type { Preview } from '../../bindings/schemo/internal/convert'
 
 /** Where an import reads from: a format Go converts, or another workspace of the person's. */
@@ -112,17 +111,12 @@ export function useImportFlow() {
   })
 
   // Every place a collection can land, nested folders included, counted over the whole subtree.
-  const places = computed(() => {
-    const out: { id: string; label: string }[] = []
-    const walk = (list: Collection[]) => {
-      for (const row of list) {
-        out.push({ id: row.id, label: `${row.name} · ${t('counts.requests', requestCount(row))}` })
-        walk(row.children ?? [])
-      }
-    }
-    walk(collections.tree)
-    return out
-  })
+  const places = computed(() =>
+    Array.from(walkTree(collections.tree), ({ collection }) => ({
+      id: collection.id,
+      label: `${collection.name} · ${t('counts.requests', requestCount(collection))}`,
+    }))
+  )
 
   const newName = computed(() => {
     if ((preview.value?.collections ?? 0) > 1) return t('transfer.separate')

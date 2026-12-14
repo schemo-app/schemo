@@ -278,26 +278,29 @@ func TestResolutionOrderAndMasking(t *testing.T) {
 	}
 	fill(t, s, id, text("a", "token", "env-value"), secret("b", "secret", "s3cret-value"))
 
-	sent, _ := s.SubstituteTexts(ctx, domain.VarLevels{}, []string{"{{token}}/{{secret}}"}, false)
-	masked, _ := s.SubstituteTexts(ctx, domain.VarLevels{}, []string{"{{token}}/{{secret}}"}, true)
-	if sent[0] != "env-value/s3cret-value" || masked[0] != "env-value/"+domain.SecretMask {
-		t.Errorf("sent %q, masked %q", sent[0], masked[0])
+	values := valuesOf(t, s, domain.VarLevels{})
+	written := "{{token}}/{{secret}}"
+	if sent, masked := values.Fill(written), values.Mask(written); sent != "env-value/s3cret-value" ||
+		masked != "env-value/"+domain.SecretMask {
+		t.Errorf("sent %q, masked %q", sent, masked)
 	}
-	// A value with no token left (a script filled it in) is still hidden; a short one is not
-	// searched for, since hiding a character or two would rewrite unrelated text.
-	hidden, _ := s.SubstituteTexts(ctx, domain.VarLevels{}, []string{"Bearer s3cret-value"}, true)
-	if hidden[0] != "Bearer "+domain.SecretMask {
-		t.Errorf("hidden = %q", hidden[0])
+	// An export names the secret and hides one that is spelled out.
+	if got := values.Reference(written + "/s3cret-value"); got != "env-value/$SCHEMO_SECRET/"+domain.SecretMask {
+		t.Errorf("referenced = %q", got)
 	}
-	missing, _ := s.Missing(ctx, domain.VarLevels{}, []string{"{{token}}/{{nope}}", "{{nope}}/{{other}}"})
-	if strings.Join(missing, ",") != "nope,other" {
+	// A value with no token left (a script filled it in) is still hidden, and a token left in it is
+	// text by then.
+	if hidden := values.Hide("Bearer s3cret-value {{token}}"); hidden != "Bearer "+domain.SecretMask+" {{token}}" {
+		t.Errorf("hidden = %q", hidden)
+	}
+	if missing := values.Missing("{{token}}/{{nope}}", "{{nope}}/{{other}}"); strings.Join(missing, ",") != "nope,other" {
 		t.Errorf("missing = %v", missing)
 	}
 
 	// A disabled row stops resolving; the globals answer instead.
 	fill(t, s, id, domain.Variable{ID: "a", Name: "token", Value: "env-value", Kind: domain.VariableText})
-	if again, _ := s.SubstituteTexts(ctx, domain.VarLevels{}, []string{"{{token}}"}, false); again[0] != "global-value" {
-		t.Errorf("with the override off = %q", again[0])
+	if again := resolved(t, s, domain.VarLevels{}, "{{token}}"); again != "global-value" {
+		t.Errorf("with the override off = %q", again)
 	}
 }
 
@@ -305,9 +308,9 @@ func TestAShortSecretValueIsNotSearchedFor(t *testing.T) {
 	s, _ := newEnvironments(t)
 	id := mustCreate(t, s, "Local")
 	fill(t, s, id, secret("a", "token", "ab"))
-	masked, _ := s.SubstituteTexts(t.Context(), domain.VarLevels{}, []string{"https://api.example.com/ab/cab"}, true)
-	if masked[0] != "https://api.example.com/ab/cab" {
-		t.Errorf("masked = %q", masked[0])
+	address := "https://api.example.com/ab/cab"
+	if masked := valuesOf(t, s, domain.VarLevels{}).Mask(address); masked != address {
+		t.Errorf("masked = %q", masked)
 	}
 }
 

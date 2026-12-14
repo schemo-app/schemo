@@ -10,6 +10,7 @@ import (
 
 	"schemo/internal/convert/command"
 	"schemo/internal/domain"
+	"schemo/internal/workspace"
 )
 
 // CopySaved writes a saved request as a command, with secret values or references as asked.
@@ -21,35 +22,35 @@ func (s *Drafts) CopySaved(
 	format command.Format,
 	secrets bool,
 ) (Copy, error) {
-	current := FromNode(from.Node)
-	cookie, err := s.jarCookies(ctx, current, from.Levels)
-	if err != nil {
-		return Copy{}, err
-	}
-	return s.renderCommand(ctx, current, from.Auth, from.Levels, format, cookie, secrets)
+	return s.copyDraft(ctx, FromNode(from.Node), workspace.Above{Auth: from.Auth, Levels: from.Levels}, format, secrets)
 }
 
-// renderCommand is the copy itself, with the jar already read.
-func (s *Drafts) renderCommand(
+// copyDraft writes a draft as a command. Only a copy asked for secrets carries them in clear; any
+// other names them by reference.
+func (s *Drafts) copyDraft(
 	ctx context.Context,
 	current domain.Draft,
-	inherits *domain.Auth,
-	above domain.VarLevels,
+	above workspace.Above,
 	format command.Format,
-	cookie string,
 	secrets bool,
 ) (Copy, error) {
-	raw := partsOf(current, inherits, cookie)
-	resolved, err := s.copyTexts(ctx, above, raw, secrets)
+	active, values, err := s.values(ctx, above.Levels)
 	if err != nil {
 		return Copy{}, err
 	}
+	cookie, err := s.cookieFor(ctx, active, current, values)
+	if err != nil {
+		return Copy{}, err
+	}
+	raw := partsOf(current, above.Auth, cookie)
+	fill := values.Reference
+	if secrets {
+		fill = values.Fill
+	}
+	resolved := raw.with(fill)
 
 	// The names a send would refuse over are the ones a copy reports.
-	omitted, err := s.unresolved(ctx, current, above, raw, format)
-	if err != nil {
-		return Copy{}, err
-	}
+	omitted := unresolved(values, raw, format)
 
 	kind := requestBodyKind(current)
 	body, boundary, err := s.copyBody(current, resolved, kind, format, secrets)
@@ -94,22 +95,6 @@ func (s *Drafts) renderCommand(
 	return Copy{Text: text, Omitted: append(omitted, byNotation...)}, nil
 }
 
-// copyTexts substitutes the draft's texts: the real values when secrets are asked for, which is the
-// one place they are written out unmasked, and references to them otherwise.
-func (s *Drafts) copyTexts(ctx context.Context, above domain.VarLevels, raw parts, secrets bool) (parts, error) {
-	var live []string
-	var err error
-	if secrets {
-		live, err = s.vars.SubstituteTexts(ctx, above, raw.texts(), false)
-	} else {
-		live, err = s.vars.ReferenceTexts(ctx, above, raw.texts())
-	}
-	if err != nil {
-		return parts{}, err
-	}
-	return raw.putBack(live), nil
-}
-
 // copyBody is the body a command carries. A link carries none, and a protocol with no command
 // notation is refused here rather than written as something it is not.
 func (s *Drafts) copyBody(
@@ -133,27 +118,16 @@ func (s *Drafts) copyBody(
 
 // unresolved is the names nothing answers, as the omissions a copy reports. It asks about the text
 // that is written, so a name the address never mentions does not stop the address being copied.
-func (s *Drafts) unresolved(
-	ctx context.Context,
-	current domain.Draft,
-	above domain.VarLevels,
-	raw parts,
-	format command.Format,
-) ([]command.Omission, error) {
+func unresolved(values workspace.Values, raw parts, format command.Format) []command.Omission {
 	texts := raw.texts()
 	if format == command.FormatURL {
 		texts = []string{raw.url}
 	}
-
-	missing, err := s.vars.Missing(ctx, above, texts)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]command.Omission, 0, len(missing))
-	for _, name := range missing {
+	out := []command.Omission{}
+	for _, name := range values.Missing(texts...) {
 		out = append(out, command.Omission{Kind: command.OmissionVariable, Name: name})
 	}
-	return out, nil
+	return out
 }
 
 // tokenOmission is a scheme that fetches its credential with none held.

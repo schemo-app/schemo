@@ -6,7 +6,6 @@ import WorkspaceDangerSheet from './WorkspaceDangerSheet.vue'
 import WorkspaceList from './WorkspaceList.vue'
 import TwoPaneSheet from '../ui/TwoPaneSheet.vue'
 import { useWorkspacesStore } from '../../stores/workspaces'
-import { enterWorkspace } from '../../lib/switchWorkspace'
 import { useSheetNotice } from '../../composables/useSheetNotice'
 import { usePlan } from '../../composables/usePlan'
 import { describeFailure, t } from '../../i18n'
@@ -56,7 +55,6 @@ async function confirmDanger() {
   const target = workspace.value
   if (!target) return
 
-  const wasActive = target.id === workspaces.activeId
   try {
     if (doing === 'leave') await workspaces.leave(target.id)
     else await workspaces.remove(target.id)
@@ -64,10 +62,6 @@ async function confirmDanger() {
     setNotice(describeFailure(error))
     return
   }
-
-  // The workspace on screen went with it: everything below this window belonged to it, so it is emptied and
-  // read again — the same gesture as a switch, and the same function.
-  if (wasActive) await enterWorkspace()
 
   // The pane moves to what is left rather than pointing at a row that is gone.
   workspaces.edit(workspaces.activeId)

@@ -146,6 +146,12 @@ func schemaSample(schema map[string]any, depth int) any {
 				maps.Copy(merged, sample)
 			}
 		}
+		// What the schema adds beside its parts is as much the body's as they are.
+		own := maps.Clone(schema)
+		delete(own, "allOf")
+		if sample, ok := schemaSample(own, depth+1).(map[string]any); ok {
+			maps.Copy(merged, sample)
+		}
 		if len(merged) > 0 {
 			return merged
 		}

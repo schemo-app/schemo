@@ -218,3 +218,59 @@ func TestImportRefusesAnExportWithNothingInIt(t *testing.T) {
 		}
 	}
 }
+
+// Folders carry an authorization of their own, and one that sends nothing says so for its requests.
+func TestImportReadsAFoldersAuthorization(t *testing.T) {
+	doc, err := Import([]byte(`{"_type":"export","__export_format":4,"resources":[
+		{"_id":"wrk","_type":"workspace","name":"Shop"},
+		{"_id":"admin","_type":"request_group","parentId":"wrk","name":"Admin","authentication":{"type":"basic","username":"shop","password":"p"}},
+		{"_id":"open","_type":"request_group","parentId":"admin","name":"Open","authentication":{"type":"none"}},
+		{"_id":"a","_type":"request","parentId":"admin","name":"List","url":"https://example.test"},
+		{"_id":"b","_type":"request","parentId":"open","name":"Status","url":"https://example.test"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := only(t, doc).Children[0]
+	if admin.Auth == nil || admin.Auth.Type != domain.AuthBasic || admin.Auth.Answer("username") != "shop" {
+		t.Errorf("folder = %+v, want its basic pair", admin.Auth)
+	}
+	if auth := admin.Items[0].Auth; auth != nil {
+		t.Errorf("List = %+v, want it to inherit", auth)
+	}
+	if auth := admin.Children[0].Items[0].Auth; auth == nil || auth.Type != domain.AuthNone {
+		t.Errorf("Status = %+v, want none", auth)
+	}
+}
+
+func TestImportReadsAYAMLAuthorizationAsItIsSpelled(t *testing.T) {
+	doc, err := Import([]byte(`type: collection.insomnia.rest/5.0
+name: Shop
+collection:
+  - name: Login
+    url: https://example.test
+    method: GET
+    authentication: {type: basic, username: shop, password: 0123, useISO88591: false}
+  - name: Token
+    url: https://example.test
+    method: GET
+    authentication: {type: oauth2, grantType: password, credentialsInBody: true}
+  - name: "Off"
+    url: https://example.test
+    method: GET
+    authentication: {type: basic, username: shop, disabled: true}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	collection := only(t, doc)
+	if auth := node(t, collection, "Login").Auth; auth == nil || auth.Answer("password") != "0123" {
+		t.Errorf("Login = %+v, want the digits as they are written", auth)
+	}
+	if auth := node(t, collection, "Token").Auth; auth == nil || auth.Answer("clientAuth") != "body" ||
+		auth.Answer("grant") != domain.GrantPassword {
+		t.Errorf("Token = %+v, want the password grant with the client in the body", auth)
+	}
+	if auth := node(t, collection, "Off").Auth; auth != nil {
+		t.Errorf("Off = %+v, want nothing where it is switched off", auth)
+	}
+}

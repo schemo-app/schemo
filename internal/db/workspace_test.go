@@ -23,11 +23,11 @@ func TestTwoWorkspacesDoNotSeeEachOther(t *testing.T) {
 		domain.Environment{ID: "env-1", Name: "Local", Position: 1}); err != nil {
 		t.Fatalf("SaveEnvironment: %v", err)
 	}
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
 		ID: "v1", Name: "base_url", Value: "https://api.example.com", Kind: domain.VariableText,
 		Enabled: true,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
 	if err := store.SaveCollection(ctx, ws,
 		domain.Collection{ID: "col-1", Name: "Users", Position: 1}); err != nil {
@@ -159,11 +159,11 @@ func TestGlobalsCanShareANameAcrossWorkspaces(t *testing.T) {
 	seedTeam(t, store)
 
 	for _, workspace := range []string{ws, team} {
-		if err := store.SaveVariable(ctx, workspace, domain.EnvScope{}, domain.Variable{
+		if err := saveVariable(ctx, store, workspace, domain.EnvScope{}, domain.Variable{
 			ID: "host-" + workspace, Name: "host", Value: "https://" + workspace + ".example.com",
 			Kind: domain.VariableText, Enabled: true,
 		}); err != nil {
-			t.Fatalf("SaveVariable in %s: %v", workspace, err)
+			t.Fatalf("saveVariable in %s: %v", workspace, err)
 		}
 	}
 
@@ -197,10 +197,10 @@ func TestDeleteWorkspaceTakesItsData(t *testing.T) {
 		domain.Environment{ID: "env-team", Name: "Local", Position: 1}); err != nil {
 		t.Fatalf("SaveEnvironment(%s): %v", team, err)
 	}
-	if err := store.SaveVariable(ctx, team, domain.EnvScope{Environment: "env-team"}, domain.Variable{
+	if err := saveVariable(ctx, store, team, domain.EnvScope{Environment: "env-team"}, domain.Variable{
 		ID: "v-team", Name: "token", Kind: domain.VariableSecret, Enabled: true,
 	}); err != nil {
-		t.Fatalf("SaveVariable(%s): %v", team, err)
+		t.Fatalf("saveVariable(%s): %v", team, err)
 	}
 	if err := store.SaveCollection(ctx, team,
 		domain.Collection{ID: "col-team", Name: "Orders", Position: 1}); err != nil {
@@ -226,10 +226,10 @@ func TestDeleteWorkspaceTakesItsData(t *testing.T) {
 		domain.Environment{ID: "env-mine", Name: "Local", Position: 1}); err != nil {
 		t.Fatalf("SaveEnvironment: %v", err)
 	}
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{Environment: "env-mine"}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{Environment: "env-mine"}, domain.Variable{
 		ID: "v-mine", Name: "token", Kind: domain.VariableSecret, Enabled: true,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
 	if err := store.SaveCollection(ctx, ws,
 		domain.Collection{ID: "col-mine", Name: "Users", Position: 1}); err != nil {

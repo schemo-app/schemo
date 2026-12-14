@@ -71,11 +71,18 @@ function mount(context) {
             return replaced
         },
     }
-    collections.saveVariables = async (id, variables) => {
-        writes.push({id, variables:copy(variables)})
+    const change = async (env, id, edit) => {
+        writes.push({env, id})
         await beforeSave()
-        collections.tree.find(collection => collection.id === id).variables = copy(variables)
+        const holder = env ? environment.collections : collections.tree.find(collection => collection.id === id)
+        const key = env ? id : 'variables'
+        holder[key] = edit(copy(holder[key]))
     }
+    environments.insertVar = (env, added, id) => change(env, id, variables => [...variables, {...added}])
+    environments.updateVar = (env, variableId, patch, id) => change(env, id, variables =>
+        variables.map(variable => variable.id === variableId ? {...variable, ...patch} : variable))
+    environments.dropVar = (env, variableId, id) => change(env, id, variables =>
+        variables.filter(variable => variable.id !== variableId))
     globalThis.collectionVariables = {collections, environments}
     const root = {children:[]}
     const renderer = createRenderer({
@@ -220,4 +227,13 @@ test('moving into All also requires confirmation when that name already exists',
     await settle()
     assert.deepEqual(view.collections.tree[0].variables,[variable('moved','host','local.test')])
     assert.deepEqual(view.environment.collections.catalog,[])
+})
+
+test('removing a row takes it out of its own set alone', async context => {
+    const view = mount(context)
+    view.rows().find(row => row.props.variable.id === 'block').props.onRemove()
+    await settle()
+    assert.deepEqual(view.writes, [{env:'local', id:'catalog'}])
+    assert.deepEqual(view.environment.collections.catalog, [])
+    assert.deepEqual(view.rows().map(row=>row.props.variable.id), ['base'])
 })

@@ -131,7 +131,7 @@ func scanRun(row rowScanner) (domain.CollectionRun, error) {
 
 // ListRuns reads run summaries for a level, newest first.
 func (s *Store) ListRuns(ctx context.Context, collectionID, nodeID string) ([]domain.CollectionRun, error) {
-	runs, err := queryAll(ctx, s.db, scanRun, selectRuns+`
+	runs, err := queryAll(ctx, s.conn(ctx), scanRun, selectRuns+`
 	WHERE collection_id = ? AND node_id = ?
 	ORDER BY started_at DESC, rowid DESC`, collectionID, nodeID)
 	if err != nil {
@@ -155,12 +155,12 @@ func (s *Store) ReadRun(ctx context.Context, collectionID, nodeID, id string) (d
 }
 
 func (s *Store) readRun(ctx context.Context, collectionID, query string, args ...any) (domain.CollectionRun, bool, error) {
-	run, err := scanRun(s.db.QueryRowContext(ctx, query, args...))
+	run, err := scanRun(s.conn(ctx).QueryRowContext(ctx, query, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.CollectionRun{}, false, nil
 	}
 	if err == nil {
-		run.Results, err = resultsOf(ctx, s.db, run.ID)
+		run.Results, err = resultsOf(ctx, s.conn(ctx), run.ID)
 	}
 	if err != nil {
 		return domain.CollectionRun{}, false, fmt.Errorf("reading a run of %s: %w", collectionID, err)

@@ -5,7 +5,7 @@ import { useCollectionsStore } from '../../stores/collections'
 import { METHODS, methodInkClass } from '../../lib/format'
 import { requestLabel } from '../../lib/protocol'
 import { addressOf } from '../../lib/address'
-import { findCollection } from '../../lib/collectionTree'
+import { findCollection, requestIds } from '../../lib/collectionTree'
 import { urlPieces } from '../../lib/vars'
 import { formatClock, t } from '../../i18n'
 import NoMatches from '../ui/NoMatches.vue'
@@ -91,11 +91,9 @@ const paths = computed(() => {
 
 const foldersByRequest = computed(() => {
   const folders = new Map<string, Collection>()
-  function index(folder: Collection, group: Collection) {
-    for (const request of folder.items ?? []) folders.set(request.id, group)
-    for (const child of folder.children ?? []) index(child, group)
+  for (const folder of level.value?.children ?? []) {
+    for (const id of requestIds([folder])) folders.set(id, folder)
   }
-  for (const folder of level.value?.children ?? []) index(folder, folder)
   return folders
 })
 

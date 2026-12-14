@@ -317,33 +317,35 @@ func (s *Cookies) Undo(
 	workspace string,
 	writes []domain.CookieWrite,
 ) error {
-	for _, write := range writes {
-		if write.State == domain.CookieNotSaved {
-			continue
-		}
-		current, err := s.heldCookie(ctx, workspace, write.Domain, cmp.Or(write.Path, "/"), write.Name)
-		if err != nil {
-			return err
-		}
-
-		if write.Previous == nil {
-			// The answer added it: taking the write back is the row going, and only if it is still
-			// the row the write left.
-			if current != nil && current.Value == write.Value {
-				if err := s.store.DeleteJarCookie(ctx, workspace, current.ID); err != nil {
-					return err
-				}
+	return s.store.Atomic(ctx, "undoing the cookies of an answer", func(ctx context.Context) error {
+		for _, write := range writes {
+			if write.State == domain.CookieNotSaved {
+				continue
 			}
-			continue
+			current, err := s.heldCookie(ctx, workspace, write.Domain, cmp.Or(write.Path, "/"), write.Name)
+			if err != nil {
+				return err
+			}
+
+			if write.Previous == nil {
+				// The answer added it: taking the write back is the row going, and only if it is still
+				// the row the write left.
+				if current != nil && current.Value == write.Value {
+					if err := s.store.DeleteJarCookie(ctx, workspace, current.ID); err != nil {
+						return err
+					}
+				}
+				continue
+			}
+			if current != nil && current.Value != write.Value {
+				continue
+			}
+			if err := s.store.SaveJarCookie(ctx, workspace, *write.Previous); err != nil {
+				return err
+			}
 		}
-		if current != nil && current.Value != write.Value {
-			continue
-		}
-		if err := s.store.SaveJarCookie(ctx, workspace, *write.Previous); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // allCookies is every cookie of the jar in one list, which is what the matching rule takes.

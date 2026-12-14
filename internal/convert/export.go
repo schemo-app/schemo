@@ -80,16 +80,10 @@ var exporters = map[Format]func(domain.Collection, []domain.EnvironmentDraft, bo
 }
 
 func checkExportProtocol(collection domain.Collection, format Format) error {
-	for _, entry := range collection.Level() {
-		if entry.Collection != nil {
-			if err := checkExportProtocol(*entry.Collection, format); err != nil {
-				return err
-			}
-			continue
-		}
-		if entry.Node != nil && entry.Node.Protocol != "" {
+	for at := range domain.Walk(collection) {
+		if at.Node != nil && at.Node.Protocol != "" {
 			return domain.Refuse(domain.CodeExportProtocol, domain.ErrNotAllowed, domain.Args{
-				"format": strings.ToUpper(string(format)), "name": entry.Node.Name,
+				"format": strings.ToUpper(string(format)), "name": at.Node.Name,
 			})
 		}
 	}

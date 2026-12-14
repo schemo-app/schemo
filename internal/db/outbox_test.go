@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"schemo/internal/domain"
@@ -110,8 +111,8 @@ func TestTheTreeIsQueuedRowByRow(t *testing.T) {
 
 	sent(t, store, ws, entityCollection, "f-1")
 	sent(t, store, ws, entityRequest, "r-2")
-	if err := store.MoveNode(ctx, ws, "r-2", "col-1", 0); err != nil {
-		t.Fatalf("MoveNode: %v", err)
+	if err := store.Move(ctx, ws, domain.EntityRequest, "r-2", "col-1", 0); err != nil {
+		t.Fatalf("Move: %v", err)
 	}
 	wantQueued(t, store, ws,
 		entry{entityCollection, "col-1", actionCreate},
@@ -130,14 +131,14 @@ func TestADropWhereTheRowAlreadyIsQueuesNothing(t *testing.T) {
 	markSent(t, store, ws)
 
 	for _, at := range []int64{1, 2} {
-		if err := store.MoveNode(ctx, ws, "r-2", "col-1", at); err != nil {
+		if err := store.Move(ctx, ws, domain.EntityRequest, "r-2", "col-1", at); err != nil {
 			t.Fatalf("MoveNode at %d: %v", at, err)
 		}
 	}
-	if err := store.MoveCollection(ctx, ws, "f-1", "col-1", 0); err != nil {
+	if err := store.Move(ctx, ws, domain.EntityCollection, "f-1", "col-1", 0); err != nil {
 		t.Fatalf("MoveCollection f-1: %v", err)
 	}
-	if err := store.MoveCollection(ctx, ws, "col-1", "", 0); err != nil {
+	if err := store.Move(ctx, ws, domain.EntityCollection, "col-1", "", 0); err != nil {
 		t.Fatalf("MoveCollection col-1: %v", err)
 	}
 	wantQueued(t, store, ws)
@@ -191,8 +192,8 @@ func TestAnEnvironmentIsQueuedWithItsVariables(t *testing.T) {
 		{ID: "v-1", Name: "host", Value: "example.test", Kind: domain.VariableText, Enabled: true},
 		{ID: "v-2", Name: "token", Value: "s3cret", Kind: domain.VariableSecret, Enabled: true},
 	} {
-		if err := store.SaveVariable(ctx, ws, scope, v); err != nil {
-			t.Fatalf("SaveVariable %s: %v", v.ID, err)
+		if err := saveVariable(ctx, store, ws, scope, v); err != nil {
+			t.Fatalf("saveVariable %s: %v", v.ID, err)
 		}
 	}
 	wantQueued(t, store, ws,
@@ -202,8 +203,10 @@ func TestAnEnvironmentIsQueuedWithItsVariables(t *testing.T) {
 	)
 
 	markSent(t, store, ws)
-	if err := store.DeleteVariable(ctx, ws, "v-1"); err != nil {
-		t.Fatalf("DeleteVariable: %v", err)
+	if err := changeVariables(ctx, store, ws, scope, func(vars []domain.Variable) []domain.Variable {
+		return slices.DeleteFunc(vars, func(v domain.Variable) bool { return v.ID == "v-1" })
+	}); err != nil {
+		t.Fatalf("deleting a variable: %v", err)
 	}
 	wantQueued(t, store, ws, entry{entityVariable, "v-1", actionDelete})
 
@@ -357,7 +360,7 @@ func TestAHistoryRecordIsNotOfferedToAWorkspaceItCannotGoTo(t *testing.T) {
 
 	workspace := linked(t, store)
 	markSent(t, store, ws)
-	if _, err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
+	if err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
 		ID: workspace.RemoteID, Kind: domain.WorkspaceTeam,
 		Access: domain.WorkspaceAccess{RoleName: "viewer"},
 	}); err != nil {
@@ -454,8 +457,8 @@ func TestAMoveWakesTheEngine(t *testing.T) {
 
 	var woken []string
 	store.SetWake(func(workspace string) { woken = append(woken, workspace) })
-	if err := store.MoveCollection(ctx, ws, "b", "a", 0); err != nil {
-		t.Fatalf("MoveCollection: %v", err)
+	if err := store.Move(ctx, ws, domain.EntityCollection, "b", "a", 0); err != nil {
+		t.Fatalf("Move: %v", err)
 	}
 
 	if len(woken) != 1 || woken[0] != ws {
@@ -517,7 +520,7 @@ func TestAStoreWithoutAWakeIsStillAStore(t *testing.T) {
 func readerIn(t *testing.T, store *Store) domain.SyncWorkspace {
 	t.Helper()
 	workspace := linked(t, store)
-	if _, err := store.Adopt(context.Background(), workspace.ID, domain.RemoteWorkspace{
+	if err := store.Adopt(context.Background(), workspace.ID, domain.RemoteWorkspace{
 		ID: workspace.RemoteID, Kind: domain.WorkspaceTeam,
 		Access: domain.WorkspaceAccess{RoleName: "viewer"},
 	}); err != nil {
@@ -543,13 +546,13 @@ func TestAReaderCannotWriteSharedContent(t *testing.T) {
 		"a request": func() error {
 			return store.SaveNode(ctx, sampleNode("r-1", "col-1", 0, "One", "GET", "/a"))
 		},
-		"a move":     func() error { return store.MoveCollection(ctx, ws, "col-1", "col-0", 0) },
+		"a move":     func() error { return store.Move(ctx, ws, domain.EntityCollection, "col-1", "col-0", 0) },
 		"a deletion": func() error { return store.DeleteCollection(ctx, ws, "col-1") },
 		"an environment": func() error {
 			return store.SaveEnvironment(ctx, ws, domain.Environment{ID: "env-1", Name: "Dev"})
 		},
 		"a variable": func() error {
-			return store.SaveVariable(ctx, ws, domain.EnvScope{},
+			return saveVariable(ctx, store, ws, domain.EnvScope{},
 				domain.Variable{ID: "v-1", Name: "host", Value: "x", Kind: domain.VariableText, Enabled: true})
 		},
 		"a cookie": func() error {
@@ -586,7 +589,7 @@ func TestAReaderCannotWriteSharedContent(t *testing.T) {
 func TestTheRightToRenameTheWorkspaceIsNotTheRightToWriteInIt(t *testing.T) {
 	store, ctx := newMigratedStore(t), context.Background()
 	workspace := linked(t, store)
-	if _, err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
+	if err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
 		ID: workspace.RemoteID, Kind: domain.WorkspaceTeam,
 		Access: domain.WorkspaceAccess{RoleName: "manager", Update: true},
 	}); err != nil {
@@ -615,7 +618,7 @@ func TestAWriterAndAWorkspaceNobodyDescribedStillWrite(t *testing.T) {
 	}
 
 	workspace := linked(t, store)
-	if _, err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
+	if err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
 		ID: workspace.RemoteID, Kind: domain.WorkspaceTeam,
 		Access: domain.WorkspaceAccess{RoleName: "editor", Write: true},
 	}); err != nil {
@@ -638,7 +641,7 @@ func TestTakingTheRoleThatWritesAwayEmptiesTheQueue(t *testing.T) {
 		t.Fatal("nothing was queued before the role changed")
 	}
 
-	if _, err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
+	if err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
 		ID: workspace.RemoteID, Kind: domain.WorkspaceTeam,
 		Access: domain.WorkspaceAccess{RoleName: "viewer"},
 	}); err != nil {

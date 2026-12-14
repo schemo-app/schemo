@@ -122,7 +122,7 @@ func (s *MCP) toolWorkspaces(
 	req *sdk.CallToolRequest,
 	_ struct{},
 ) (*sdk.CallToolResult, workspacesOut, error) {
-	policy := s.opened(req)
+	policy, _ := s.opened(req)
 	workspaces, err := s.tools.Workspaces(ctx)
 	if err != nil {
 		return nil, workspacesOut{}, err
@@ -141,7 +141,7 @@ func (s *MCP) toolCollections(
 	req *sdk.CallToolRequest,
 	in collectionsIn,
 ) (*sdk.CallToolResult, collectionsOut, error) {
-	policy := s.opened(req)
+	policy, _ := s.opened(req)
 
 	out := collectionsOut{Collections: []Collection{}}
 	if in.Workspace != "" {
@@ -174,7 +174,7 @@ func (s *MCP) toolRequests(
 	req *sdk.CallToolRequest,
 	in requestsIn,
 ) (*sdk.CallToolResult, requestsOut, error) {
-	policy := s.opened(req)
+	policy, _ := s.opened(req)
 
 	switch {
 	case in.Request != "" && in.Collection != "":
@@ -214,7 +214,7 @@ func (s *MCP) toolHistory(
 	req *sdk.CallToolRequest,
 	in historyIn,
 ) (*sdk.CallToolResult, historyOut, error) {
-	policy := s.opened(req)
+	policy, _ := s.opened(req)
 
 	if in.Record != "" {
 		response, err := s.tools.Response(ctx, in.Record)
@@ -262,7 +262,7 @@ func (s *MCP) toolSend(
 	req *sdk.CallToolRequest,
 	in sendIn,
 ) (*sdk.CallToolResult, sendOut, error) {
-	policy := s.opened(req)
+	policy, agent := s.opened(req)
 	if policy.Mode != domain.MCPSend {
 		return nil, sendOut{}, errors.New(
 			"sending is not allowed: the MCP server is set to reading only")
@@ -271,8 +271,6 @@ func (s *MCP) toolSend(
 		return nil, sendOut{}, errors.New("name the saved request to send")
 	}
 
-	agent := s.agents.track(req.Session)
-	s.publishChanged()
 	one, err := s.tools.Request(ctx, in.Request)
 	if err != nil {
 		return nil, sendOut{}, err
@@ -314,10 +312,10 @@ func (s *MCP) toolSend(
 
 // opened is the start of every tool call: the agent is noted, the window is told, and the policy
 // this call runs under is read — once, at the top, so that one call cannot see two answers.
-func (s *MCP) opened(req *sdk.CallToolRequest) domain.MCPSettings {
-	s.agents.track(req.Session)
+func (s *MCP) opened(req *sdk.CallToolRequest) (domain.MCPSettings, Agent) {
+	agent := s.agents.track(req.Session)
 	s.publishChanged()
-	return s.policyNow()
+	return s.policyNow(), agent
 }
 
 // reachable is the workspaces the agent may see, as the port answers them.

@@ -41,8 +41,11 @@ type Sync struct {
 	// claim the same entries or create a workspace twice.
 	slot chan struct{}
 
-	mu         sync.Mutex
-	cancel     context.CancelFunc
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	// life ends when the engine stops. The live stream runs on it, since the call that happened to
+	// open the stream is over long before.
+	life       context.Context
 	done       chan struct{}
 	wake       chan struct{}
 	everything bool
@@ -61,10 +64,6 @@ type Sync struct {
 	progressAt time.Time
 	// retryAt is when a failed round is tried again, and nothing while the rounds are going through.
 	retryAt int64
-	// contentAt and historyAt are the moments content and history last arrived. Arrivals happen in a
-	// round, whose end publishes them, or in LinkNow, which wakes one.
-	contentAt int64
-	historyAt int64
 
 	seen   map[string]bool
 	known  bool
@@ -128,7 +127,7 @@ func (s *Sync) Start(ctx context.Context) error {
 	}
 	running, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	done := make(chan struct{})
-	s.cancel, s.done, s.running = cancel, done, true
+	s.life, s.cancel, s.done, s.running = running, cancel, done, true
 	s.mu.Unlock()
 
 	go s.loop(running, done)
@@ -256,8 +255,6 @@ func (s *Sync) Status(ctx context.Context) (SyncStatus, error) {
 		Conflict:   s.conflict,
 		RoundAt:    s.roundAt,
 		RetryAt:    s.retryAt,
-		ContentAt:  s.contentAt,
-		HistoryAt:  s.historyAt,
 	}, nil
 }
 
@@ -431,8 +428,6 @@ type SyncStatus struct {
 	Failure    *domain.Failure                  `json:"failure,omitempty"`
 	Conflict   *Conflict                        `json:"conflict,omitempty"`
 	RoundAt    int64                            `json:"roundAt,omitzero"`
-	ContentAt  int64                            `json:"contentAt,omitzero"`
-	HistoryAt  int64                            `json:"historyAt,omitzero"`
 	// RetryAt is when the engine will try the round that failed again, zero when the last round was
 	// fine: the row counts the seconds down from it.
 	RetryAt int64 `json:"retryAt,omitzero"`
@@ -598,18 +593,6 @@ func (s *Sync) finishRound(err error) {
 	if failed || wasRound {
 		s.publishStatus()
 	}
-}
-
-func (s *Sync) noteContentArrived() {
-	s.mu.Lock()
-	s.contentAt = s.now().UnixMilli()
-	s.mu.Unlock()
-}
-
-func (s *Sync) noteHistoryArrived() {
-	s.mu.Lock()
-	s.historyAt = s.now().UnixMilli()
-	s.mu.Unlock()
 }
 
 func (s *Sync) setSignedIn(in bool) {

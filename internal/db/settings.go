@@ -12,7 +12,7 @@ import (
 
 func (s *Store) Setting(ctx context.Context, key string) (string, bool, error) {
 	var value string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&value)
+	err := s.conn(ctx).QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&value)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -23,7 +23,7 @@ func (s *Store) Setting(ctx context.Context, key string) (string, bool, error) {
 }
 
 func (s *Store) SaveSetting(ctx context.Context, key, value string) error {
-	if err := saveSettingIn(ctx, s.db, key, value); err != nil {
+	if err := saveSettingIn(ctx, s.conn(ctx), key, value); err != nil {
 		return fmt.Errorf("saving setting %s: %w", key, err)
 	}
 	return nil

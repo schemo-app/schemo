@@ -8,8 +8,10 @@ import type { JarCookie, JarDomain } from '../../bindings/schemo/internal/domain
 import { useWorkspaceSnapshot } from '../composables/useWorkspaceSnapshot'
 import { useChangedEvent } from '../composables/useWailsEvent'
 import { domainLabel } from '../lib/responseCookies'
+import { useWorkspacesStore } from './workspaces'
 
 export const useCookiesStore = defineStore('cookies', () => {
+  const workspaces = useWorkspacesStore()
   const sheetOpen = ref(false)
   const snapshot = useWorkspaceSnapshot<JarDomain[]>([])
   const domains = snapshot.state
@@ -135,7 +137,7 @@ export const useCookiesStore = defineStore('cookies', () => {
   // A response, another window or sync changed the jar: an open manager reads it again.
   useChangedEvent(['cookie', 'jar_domain'], () => {
     if (sheetOpen.value) void load()
-  })
+  }, () => workspaces.activeId)
 
   onScopeDispose(() => {
     domain.value = ''

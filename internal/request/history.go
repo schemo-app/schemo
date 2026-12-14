@@ -16,8 +16,6 @@ const (
 	TopicRequestFinished = "request:finished"
 	TopicRequestFailed   = "request:failed"
 	TopicStreamOpened    = "request:stream-opened"
-	// The settings window clears history; the main window's list must drop its rows too.
-	TopicHistoryCleared = "history:cleared"
 )
 
 // History is the history the window binds: the records, their bodies and what a send left behind.
@@ -30,7 +28,7 @@ type History struct {
 	retention RetentionSource
 	source    Source
 	screen    Screener
-	secrets   SecretMasker
+	secrets   VariableSource
 	ids       platform.IDGen
 	build     platform.BuildInfo
 	dialogs   Dialogs
@@ -53,7 +51,7 @@ type HistoryDeps struct {
 	Retention RetentionSource
 	Source    Source
 	Screen    Screener
-	Secrets   SecretMasker
+	Secrets   VariableSource
 	IDs       platform.IDGen
 	Build     platform.BuildInfo
 	Dialogs   Dialogs
@@ -109,13 +107,6 @@ type IngestInput struct {
 	TabTitle   string `json:"tabTitle,omitempty"`
 	TabURL     string `json:"tabURL,omitempty"`
 	FavIconURL string `json:"favIconUrl,omitempty"`
-}
-
-// HistoryCleared says whose history went, because every open window has to decide whether the
-// list it draws is the one that was cleared.
-type HistoryCleared struct {
-	WorkspaceID string `json:"workspaceId"`
-	Removed     int    `json:"removed"`
 }
 
 // Request is the prepared exchange passed to the engine.
@@ -183,12 +174,6 @@ type SendInput struct {
 
 	// Agent names the MCP agent that sent this; empty for the person's own sends.
 	Agent string `json:"agent,omitempty"`
-}
-
-// SecretMasker masks a workspace's secret values in the texts a capture brought in from outside the
-// app, keeping their order. The workspace is the record's, not necessarily the one on screen.
-type SecretMasker interface {
-	MaskTextsIn(ctx context.Context, workspace string, above domain.VarLevels, texts []string) ([]string, error)
 }
 
 // Masked represents a request payload with sensitive values redacted.

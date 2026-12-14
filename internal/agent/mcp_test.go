@@ -423,6 +423,9 @@ func TestReadingOnlyOffersNoSending(t *testing.T) {
 	if result.IsError {
 		t.Errorf("a send was refused after sending was allowed: %+v", result.Content)
 	}
+	if agents := server.Status().Agents; len(agents) != 1 || agents[0].Today != 1 {
+		t.Errorf("agents = %+v, want the one send counted once", agents)
+	}
 }
 
 // Workspaces the person kept the agent out of are out of the listing, out of a by-id read and out of a

@@ -20,9 +20,6 @@ import type * as domain$0 from "../../../../../schemo/internal/domain/models.js"
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as request$0 from "../../../../../schemo/internal/request/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import type * as workspace$0 from "../../../../../schemo/internal/workspace/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
@@ -32,13 +29,11 @@ declare module "@wailsio/runtime" {
             "capture-state": agent$0.CaptureState;
             "changed": domain$0.Changed;
             "files-dropped": desktop$0.FileDrop;
-            "history:cleared": request$0.HistoryCleared;
             "import-link": void;
             "mcp:changed": agent$0.MCPStatus;
             "mcp:confirm": agent$0.ConfirmRequest;
-            "mcp:data-changed": string;
             "menu-command": string;
-            "open-tab": number;
+            "open-tab": void;
             "record:added": domain$0.Record;
             "request:failed": request$0.RequestFailed;
             "request:finished": request$0.RequestFinished;
@@ -49,7 +44,6 @@ declare module "@wailsio/runtime" {
             "sync:changed": cloud$0.SyncStatus;
             "update-changed": desktop$0.UpdateStatus;
             "update-check": void;
-            "workspace:changed": workspace$0.Changed;
         }
     }
 }

@@ -49,7 +49,7 @@ func (s *Store) Save(ctx context.Context, account domain.Account) error {
 }
 
 func (s *Store) Forget(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, keyAccount); err != nil {
+	if _, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, keyAccount); err != nil {
 		return fmt.Errorf("forgetting the account: %w", err)
 	}
 	return nil

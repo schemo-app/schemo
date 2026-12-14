@@ -18,7 +18,7 @@ func (s *Store) Workspaces(ctx context.Context) ([]domain.Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := queryAll(ctx, s.db, scanWorkspace, selectWorkspaces+`
+	out, err := queryAll(ctx, s.conn(ctx), scanWorkspace, selectWorkspaces+`
 	WHERE `+visible+`
 	ORDER BY position, created_at`, args...)
 	if err != nil {
@@ -32,7 +32,7 @@ func (s *Store) Workspace(ctx context.Context, id string) (domain.Workspace, err
 	if err != nil {
 		return domain.Workspace{}, err
 	}
-	w, err := scanWorkspace(s.db.QueryRowContext(ctx, selectWorkspaces+`
+	w, err := scanWorkspace(s.conn(ctx).QueryRowContext(ctx, selectWorkspaces+`
 	WHERE id = ? AND `+visible, append([]any{id}, args...)...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Workspace{}, fmt.Errorf("workspace %s: %w", id, domain.ErrNotFound)
@@ -90,6 +90,7 @@ func (s *Store) SaveWorkspace(ctx context.Context, w domain.Workspace) error {
 			w.ID, w.Name, string(w.Kind), w.Color, w.CreatedAt, w.UpdatedAt, versionUnagreed); err != nil {
 			return err
 		}
+		tx.touched(entityWorkspace, "")
 		return enqueue(ctx, tx, w.ID, entityWorkspace, w.ID, action)
 	})
 }
@@ -97,10 +98,15 @@ func (s *Store) SaveWorkspace(ctx context.Context, w domain.Workspace) error {
 // DeleteWorkspace removes a workspace locally; the foreign-key cascade takes everything in it and the
 // vacuum frees the space. Nothing is queued: ending it in the account is a separate call.
 func (s *Store) DeleteWorkspace(ctx context.Context, id string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM workspaces WHERE id = ?`, id); err != nil {
-		return fmt.Errorf("deleting workspace %s: %w", id, err)
+	err := s.inTx(ctx, "deleting workspace "+id, func(tx *writeTx) error {
+		tx.touched(entityWorkspace, "")
+		_, err := tx.ExecContext(ctx, `DELETE FROM workspaces WHERE id = ?`, id)
+		return err
+	})
+	if err != nil {
+		return err
 	}
-	if _, err := s.db.ExecContext(ctx, vacuum); err != nil {
+	if _, err := s.conn(ctx).ExecContext(ctx, vacuum); err != nil {
 		return fmt.Errorf("vacuuming after workspace %s: %w", id, err)
 	}
 	return nil
@@ -113,7 +119,7 @@ func (s *Store) FirstWorkspace(ctx context.Context) (string, error) {
 		return "", err
 	}
 	var id string
-	err = s.db.QueryRowContext(ctx, `
+	err = s.conn(ctx).QueryRowContext(ctx, `
 	SELECT id
 	FROM workspaces
 	WHERE `+visible+`
@@ -148,7 +154,18 @@ func (s *Store) Context(ctx context.Context) (string, error) {
 
 // SetContext makes an account the one this installation works as.
 func (s *Store) SetContext(ctx context.Context, key string) error {
-	return s.SaveSetting(ctx, domain.SettingAccountContext, key)
+	return s.point(ctx, domain.SettingAccountContext, key)
+}
+
+// point saves a setting that decides which workspaces there are or which one is open.
+func (s *Store) point(ctx context.Context, setting, value string) error {
+	if held, _, err := s.Setting(ctx, setting); err != nil || held == value {
+		return err
+	}
+	return s.inTx(ctx, "saving setting "+setting, func(tx *writeTx) error {
+		tx.touched(entityWorkspace, "")
+		return saveSettingIn(ctx, tx, setting, value)
+	})
 }
 
 // Counts reports what each workspace holds. Folders count as collections; runs count through their
@@ -186,7 +203,7 @@ func (s *Store) Counts(ctx context.Context) (map[string]domain.WorkspaceCounts, 
 		WHERE c.deleted_at IS NULL
 		GROUP BY c.workspace_id`, func(c *domain.WorkspaceCounts) *int { return &c.Runs }},
 	} {
-		counts, err := queryAll(ctx, s.db, scan, counted.query)
+		counts, err := queryAll(ctx, s.conn(ctx), scan, counted.query)
 		if err != nil {
 			return nil, fmt.Errorf("counting what a workspace holds: %w", err)
 		}
@@ -212,7 +229,7 @@ func (s *Store) ActiveWorkspace(ctx context.Context) (string, error) {
 			return "", err
 		}
 		var exists int
-		err = s.db.QueryRowContext(ctx, `SELECT 1 FROM workspaces WHERE id = ? AND `+visible,
+		err = s.conn(ctx).QueryRowContext(ctx, `SELECT 1 FROM workspaces WHERE id = ? AND `+visible,
 			append([]any{pointed}, args...)...).Scan(&exists)
 		if err == nil {
 			return pointed, nil
@@ -234,14 +251,14 @@ func (s *Store) ReopenLast(ctx context.Context) (bool, error) {
 }
 
 func (s *Store) SetActiveWorkspace(ctx context.Context, id string) error {
-	return s.SaveSetting(ctx, domain.SettingActiveWorkspace, id)
+	return s.point(ctx, domain.SettingActiveWorkspace, id)
 }
 
 // activeEnvironment is the environment the workspace is working in. It lives on the workspace's row
 // rather than with the app's preferences: two workspaces are two working environments.
 func (s *Store) activeEnvironment(ctx context.Context, workspaceID string) (string, error) {
 	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT active_environment_id FROM workspaces WHERE id = ?`,
+	err := s.conn(ctx).QueryRowContext(ctx, `SELECT active_environment_id FROM workspaces WHERE id = ?`,
 		workspaceID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", fmt.Errorf("workspace %s: %w", workspaceID, domain.ErrNotFound)
@@ -256,7 +273,7 @@ func (s *Store) activeEnvironment(ctx context.Context, workspaceID string) (stri
 // it is linked and its cursor has never moved.
 func (s *Store) AwaitsFirstPull(ctx context.Context, workspaceID string) (bool, error) {
 	var awaiting bool
-	err := s.db.QueryRowContext(ctx, `
+	err := s.conn(ctx).QueryRowContext(ctx, `
 	SELECT coalesce(w.remote_workspace_id, '') <> '' AND coalesce(s.last_sync_seq, 0) = 0
 	FROM workspaces w
 	LEFT JOIN workspace_sync s ON s.workspace_id = w.id
@@ -271,15 +288,12 @@ func (s *Store) AwaitsFirstPull(ctx context.Context, workspaceID string) (bool, 
 }
 
 func (s *Store) SetActiveEnvironment(ctx context.Context, workspaceID, envID string) error {
-	_, err := s.db.ExecContext(ctx, `
-	UPDATE workspaces
-	SET active_environment_id = ?, updated_at = ?
-	WHERE id = ?`, envID, now(), workspaceID)
-	if err != nil {
-		return fmt.Errorf("saving the environment of %s: %w", workspaceID, err)
-	}
-	if s.notify != nil {
-		s.notify(domain.Changed{Kind: string(domain.EntityEnvironment), Workspace: workspaceID})
-	}
-	return nil
+	return s.inTx(ctx, "saving the environment of "+workspaceID, func(tx *writeTx) error {
+		tx.touched(domain.EntityEnvironment, workspaceID)
+		_, err := tx.ExecContext(ctx, `
+		UPDATE workspaces
+		SET active_environment_id = ?, updated_at = ?
+		WHERE id = ?`, envID, now(), workspaceID)
+		return err
+	})
 }

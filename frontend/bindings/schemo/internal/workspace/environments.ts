@@ -21,6 +21,13 @@ export function Activate(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * AddVariable puts a variable into a scope at a place of its list; a negative one is the end.
+ */
+export function AddVariable(scope: domain$0.EnvScope, variable: domain$0.Variable, at: number): $CancellablePromise<void> {
+    return $Call.ByID(803581843, scope, variable, at);
+}
+
+/**
  * Capture writes a response value into a variable of the active environment or the globals, adding
  * it when it is new. A secret stays secret when overwritten.
  */
@@ -68,11 +75,18 @@ export function Merge($from: string, into: string): $CancellablePromise<void> {
 }
 
 /**
- * MoveVariable moves a collection's value between its own variables and environment blocks.
- * A matching target name is replaced. Secret values stay in Go throughout the operation.
+ * MoveVariable moves a collection's value between its own variables and environment blocks, and says
+ * whether a value of that name was replaced. Secret values stay in Go throughout the operation.
  */
 export function MoveVariable(collectionID: string, variableID: string, $from: string, into: string): $CancellablePromise<boolean> {
     return $Call.ByID(931792473, collectionID, variableID, $from, into);
+}
+
+/**
+ * RemoveVariable takes one variable out of a scope.
+ */
+export function RemoveVariable(scope: domain$0.EnvScope, id: string): $CancellablePromise<void> {
+    return $Call.ByID(2610140972, scope, id);
 }
 
 /**

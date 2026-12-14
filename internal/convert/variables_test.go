@@ -104,8 +104,8 @@ func TestApplyWritesGlobals(t *testing.T) {
 	if globals := h.state().Globals; len(globals) != 1 || globals[0].Name != "region" || globals[0].Value != "eu" {
 		t.Errorf("globals = %+v, want region from the file", globals)
 	}
-	if summary.Globals != 1 || summary.EnvState == nil || len(summary.EnvState.Globals) != 1 {
-		t.Errorf("summary = %+v, want the globals counted and the list", summary)
+	if summary.Globals != 1 {
+		t.Errorf("summary = %+v, want the globals counted", summary)
 	}
 }
 

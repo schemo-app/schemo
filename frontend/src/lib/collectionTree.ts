@@ -4,6 +4,17 @@ export type Child =
     | { kind: 'request'; node: CollectionNode }
     | { kind: 'collection'; collection: Collection }
 
+/** Every collection of a tree with the ones above it, top-down; each comes before what it holds. */
+export function* walkTree(
+    tree: Collection[] | null | undefined,
+    ancestors: Collection[] = []
+): Generator<{ collection: Collection; ancestors: Collection[] }> {
+  for (const collection of tree ?? []) {
+    yield { collection, ancestors }
+    yield* walkTree(collection.children, [...ancestors, collection])
+  }
+}
+
 /** Items and child collections merged by `position`. */
 export function childrenOf(collection: Collection): Child[] {
   const requests = collection.items ?? []
@@ -40,22 +51,13 @@ export function holderOf(trail: Trail | null): Collection | null {
 }
 
 export function findNode(tree: Collection[], id: string | null): CollectionNode | null {
-  if (!id) return null
-  for (const collection of tree) {
-    const inLevel = (collection.items ?? []).find((node) => node.id === id)
-    if (inLevel) return inLevel
-    const below = findNode(collection.children ?? [], id)
-    if (below) return below
-  }
-  return null
+  return trailOf(tree, id)?.node ?? null
 }
 
 export function findCollection(tree: Collection[], id: string | null): Collection | null {
   if (!id) return null
-  for (const collection of tree) {
+  for (const { collection } of walkTree(tree)) {
     if (collection.id === id) return collection
-    const below = findCollection(collection.children ?? [], id)
-    if (below) return below
   }
   return null
 }
@@ -63,40 +65,27 @@ export function findCollection(tree: Collection[], id: string | null): Collectio
 /** Finds the path (`Trail`) to a collection or request node by ID. */
 export function trailOf(tree: Collection[], id: string | null): Trail | null {
   if (!id) return null
-
-  const walk = (collections: Collection[], ancestors: Collection[]): Trail | null => {
-    for (const collection of collections) {
-      if (collection.id === id) return { ancestors, collection, node: null }
-
-      const node = (collection.items ?? []).find((row) => row.id === id)
-      if (node) return { ancestors: [...ancestors, collection], collection: null, node }
-
-      const found = walk(collection.children ?? [], [...ancestors, collection])
-      if (found) return found
-    }
-    return null
+  for (const { collection, ancestors } of walkTree(tree)) {
+    if (collection.id === id) return { ancestors, collection, node: null }
+    const node = (collection.items ?? []).find((row) => row.id === id)
+    if (node) return { ancestors: [...ancestors, collection], collection: null, node }
   }
-  return walk(tree, [])
+  return null
 }
 
-/** Every saved request inside a collection, folders included. */
+/** Every saved request inside these collections, folders included. */
 export function requestIds(collections: Collection[]): Set<string> {
   const ids = new Set<string>()
-  const walk = (list: Collection[]) => {
-    for (const collection of list) {
-      for (const item of collection.items ?? []) ids.add(item.id)
-      walk(collection.children ?? [])
-    }
+  for (const { collection } of walkTree(collections)) {
+    for (const node of collection.items ?? []) ids.add(node.id)
   }
-  walk(collections)
   return ids
 }
 
 export function requestCount(collection: Collection): number {
-  return childrenOf(collection).reduce(
-      (total, child) => total + (child.kind === 'request' ? 1 : requestCount(child.collection)),
-      0
-  )
+  let total = 0
+  for (const level of walkTree([collection])) total += level.collection.items?.length ?? 0
+  return total
 }
 
 /** Filters by name, keeping the ancestors of every match. */

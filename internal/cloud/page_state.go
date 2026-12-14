@@ -261,7 +261,10 @@ func (s *Publications) pageIDsInside(
 		return nil, err
 	}
 	held := map[string]bool{}
-	eachItem(tree, func(id string) { held[PageID(pageID, id)] = true })
+	// Folders count as well as their requests, so a changed description is a change too.
+	for at := range domain.Walk(tree) {
+		held[PageID(pageID, at.ID())] = true
+	}
 	return held, nil
 }
 

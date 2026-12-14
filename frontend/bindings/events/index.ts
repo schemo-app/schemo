@@ -34,11 +34,6 @@ export const Changed = "changed";
 export const FilesDropped = "files-dropped";
 
 /**
- * Name of the custom event "history:cleared".
- */
-export const HistoryCleared = "history:cleared";
-
-/**
  * Name of the custom event "import-link".
  */
 export const ImportLink = "import-link";
@@ -52,11 +47,6 @@ export const McpChanged = "mcp:changed";
  * Name of the custom event "mcp:confirm".
  */
 export const McpConfirm = "mcp:confirm";
-
-/**
- * Name of the custom event "mcp:data-changed".
- */
-export const McpDataChanged = "mcp:data-changed";
 
 /**
  * Name of the custom event "menu-command".
@@ -117,9 +107,4 @@ export const UpdateChanged = "update-changed";
  * Name of the custom event "update-check".
  */
 export const UpdateCheck = "update-check";
-
-/**
- * Name of the custom event "workspace:changed".
- */
-export const WorkspaceChanged = "workspace:changed";
 

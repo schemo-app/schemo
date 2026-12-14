@@ -209,14 +209,18 @@ func exportedAuth(from domain.Auth) *auth {
 	if !ok {
 		return nil
 	}
-	out := &auth{Type: written.Name, Extra: map[string][]field{}}
-	fields := []field{}
+	out := &auth{Type: written.Name, Extra: map[string][]attribute{}}
+	fields := []attribute{}
 	for _, key := range domain.FieldKeys(from.Type) {
 		name, ok := written.Fields[key]
 		if !ok {
 			continue
 		}
-		fields = append(fields, field{Key: name, Value: from.Answer(key)})
+		one := attribute{Key: name, Value: from.OrDefault(key)}
+		if word, ok := written.Words[key][from.OrDefault(key)]; ok {
+			one.Value = word
+		}
+		fields = append(fields, one)
 	}
 	out.Extra[written.Name] = fields
 	return out

@@ -36,7 +36,7 @@ func cookieFrom(e entity) (domain.JarCookie, error) {
 }
 
 func (s *Store) Jar(ctx context.Context, workspaceID string) ([]domain.JarDomain, error) {
-	rows, err := listEntities(ctx, s.db, workspaceID, kinds(domain.EntityCookie, domain.EntityJarDomain), "")
+	rows, err := listEntities(ctx, s.conn(ctx), workspaceID, kinds(domain.EntityCookie, domain.EntityJarDomain), "")
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +76,7 @@ func (s *Store) Jar(ctx context.Context, workspaceID string) ([]domain.JarDomain
 }
 
 func (s *Store) JarCookie(ctx context.Context, workspaceID, host, path, name string) (domain.JarCookie, error) {
-	rows, err := listEntities(ctx, s.db, workspaceID, kinds(domain.EntityCookie), `key = ?`,
+	rows, err := listEntities(ctx, s.conn(ctx), workspaceID, kinds(domain.EntityCookie), `key = ?`,
 		naturalKey(host, path, name))
 	if err != nil {
 		return domain.JarCookie{}, err
@@ -100,7 +100,10 @@ func (s *Store) SaveJarCookie(ctx context.Context, workspaceID string, cookie do
 func (s *Store) DeleteJarCookie(ctx context.Context, workspaceID, id string) error {
 	return s.inTx(ctx, "deleting cookie "+id, func(tx *writeTx) error {
 		row, err := getEntity(ctx, tx, domain.EntityCookie, id)
-		if err != nil || row.Workspace != workspaceID {
+		if err != nil {
+			return ignoreNotFound(err)
+		}
+		if row.Workspace != workspaceID {
 			return nil
 		}
 		return deleteEntities(ctx, tx, workspaceID, []entity{row})
@@ -132,7 +135,7 @@ func (s *Store) DeleteJarDomain(ctx context.Context, workspaceID, host string) e
 }
 
 func (s *Store) JarDomain(ctx context.Context, workspaceID, host string) (bool, error) {
-	rows, err := listEntities(ctx, s.db, workspaceID, kinds(domain.EntityJarDomain), `name = ?`, host)
+	rows, err := listEntities(ctx, s.conn(ctx), workspaceID, kinds(domain.EntityJarDomain), `name = ?`, host)
 	if err != nil || len(rows) == 0 {
 		return false, err
 	}

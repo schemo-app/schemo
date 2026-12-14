@@ -189,18 +189,14 @@ func (s *Inspector) Suggest(ctx context.Context, id, path string) ([]domain.Sugg
 	}
 
 	var found []scored
-	var walk func(collections []domain.Collection)
-	walk = func(collections []domain.Collection) {
-		for _, collection := range collections {
-			for _, node := range collection.Items {
-				if s, ok := fit(node, names, value); ok {
-					found = append(found, s)
-				}
-			}
-			walk(collection.Children)
+	for at := range domain.Walk(tree...) {
+		if at.Node == nil {
+			continue
+		}
+		if s, ok := fit(*at.Node, names, value); ok {
+			found = append(found, s)
 		}
 	}
-	walk(tree)
 
 	// Best fit first; among equals reads before writes, then tree order.
 	slices.SortStableFunc(found, func(a, b scored) int {

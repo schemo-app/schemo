@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"schemo/internal/db/dbtest"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
+	"schemo/internal/workspace"
 )
 
 // rig is a draft service over a temporary store, with the boundaries faked: the variables, the
@@ -23,6 +23,7 @@ type rig struct {
 	files *fakeFiles
 	auth  *fakeAuth
 	jar   *fakeJar
+	vars  *fakeVars
 }
 
 func newRig(t *testing.T) *rig {
@@ -34,14 +35,16 @@ func newRig(t *testing.T) *rig {
 		}},
 		auth: &fakeAuth{},
 		jar:  &fakeJar{},
+		vars: &fakeVars{globals: []domain.Variable{
+			{Name: "host", Value: "api.example.com", Kind: domain.VariableText, Enabled: true},
+			{Name: "token", Value: "abc123", Kind: domain.VariableSecret, Enabled: true},
+			{Name: "nothing", Kind: domain.VariableText, Enabled: true},
+		}},
 	}
 	r.Drafts = NewDrafts(DraftDeps{
 		Store: dbtest.New(t),
 		Scope: domain.WorkspaceScope(domain.WorkspacePersonalID),
-		Vars: fakeVars{
-			values: map[string]string{"host": "api.example.com", "token": "abc123", "nothing": ""},
-			secret: map[string]bool{"token": true},
-		},
+		Vars:  r.vars,
 		Jar:   r.jar,
 		Files: r.files,
 		Auth:  r.auth,
@@ -77,140 +80,16 @@ func (r *rig) prepared(t *testing.T, d domain.Draft) SendInput {
 	return prepared
 }
 
-// fakeMask is the literal a faked secret leaves as, written here the way the other fakes in this
-// package write it: the draft never learns what the mask is made of.
-const fakeMask = "••••"
-
-// fakeVars is the environment feature as the draft sees it: a value per name it knows, a secret
-// that leaves as its mask, and a blunt `{{name}}` scan — the grammar is the environment's own.
+// fakeVars is the variables without their store: the globals the rig answers from, read each time the
+// draft asks for them.
 type fakeVars struct {
-	values map[string]string
-	secret map[string]bool
+	globals []domain.Variable
+	reads   int
 }
 
-// known is what both calls answer from: the fake's values plus the levels above, nearest winning.
-// The list arrives outermost first, and both calls read the same map, so they cannot disagree.
-func (f fakeVars) known(above domain.VarLevels) map[string]string {
-	values := map[string]string{}
-	maps.Copy(values, f.values)
-	for _, v := range above.Variables {
-		if v.Enabled && v.Name != "" {
-			values[v.Name] = v.Value
-		}
-	}
-	return values
-}
-
-func (f fakeVars) Missing(
-	_ context.Context,
-	above domain.VarLevels,
-	texts []string,
-) ([]string, error) {
-	values := f.known(above)
-	out, seen := []string{}, map[string]bool{}
-	for _, text := range texts {
-		for _, name := range f.mentioned(text) {
-			if _, isKnown := values[name]; isKnown || seen[name] {
-				continue
-			}
-			seen[name] = true
-			out = append(out, name)
-		}
-	}
-	return out, nil
-}
-
-func (f fakeVars) SubstituteTexts(
-	_ context.Context,
-	above domain.VarLevels,
-	texts []string,
-	mask bool,
-) ([]string, error) {
-	values := f.known(above)
-	out := make([]string, len(texts))
-	for i, text := range texts {
-		for name, value := range values {
-			if mask && f.secret[name] {
-				value = fakeMask
-			}
-			text = strings.ReplaceAll(text, "{{"+name+"}}", value)
-		}
-		out[i] = text
-	}
-	return out, nil
-}
-
-func (f fakeVars) Resolver(ctx context.Context, _ string, above domain.VarLevels) (func(string) (string, string), error) {
-	return func(text string) (string, string) {
-		values := []string{text}
-		live, _ := f.SubstituteTexts(ctx, above, values, false)
-		masked, _ := f.SubstituteTexts(ctx, above, values, true)
-		return live[0], masked[0]
-	}, nil
-}
-
-// ReferenceTexts is the export's rendering: a secret resolves to the shell variable it goes out
-// under rather than to its value, and a value the text spells out is masked, as the resolver does.
-func (f fakeVars) ReferenceTexts(
-	_ context.Context,
-	above domain.VarLevels,
-	texts []string,
-) ([]string, error) {
-	values := f.known(above)
-	out := make([]string, len(texts))
-	for i, text := range texts {
-		for name, value := range values {
-			if f.secret[name] {
-				value = "$SCHEMO_" + strings.ToUpper(name)
-			}
-			text = strings.ReplaceAll(text, "{{"+name+"}}", value)
-		}
-		for name, value := range f.values {
-			if f.secret[name] && value != "" {
-				text = strings.ReplaceAll(text, value, fakeMask)
-			}
-		}
-		out[i] = text
-	}
-	return out, nil
-}
-
-// MaskTexts is the other side of a request that has already been filled in: the fake hides its
-// secret values and resolves nothing.
-func (f fakeVars) MaskTextsIn(
-	_ context.Context,
-	_ string,
-	_ domain.VarLevels,
-	texts []string,
-) ([]string, error) {
-	out := make([]string, len(texts))
-	for i, text := range texts {
-		for name, value := range f.values {
-			if f.secret[name] {
-				text = strings.ReplaceAll(text, value, fakeMask)
-			}
-		}
-		out[i] = text
-	}
-	return out, nil
-}
-
-// mentioned is the names a text writes between braces, in the order they appear.
-func (f fakeVars) mentioned(text string) []string {
-	out := []string{}
-	for i := 0; i+1 < len(text); i++ {
-		if text[i] != '{' || text[i+1] != '{' {
-			continue
-		}
-		rest := text[i+2:]
-		end := strings.Index(rest, "}}")
-		if end == -1 {
-			break
-		}
-		out = append(out, strings.TrimSpace(rest[:end]))
-		i += end + 3
-	}
-	return out
+func (f *fakeVars) Values(_ context.Context, _ string, above domain.VarLevels) (workspace.Values, error) {
+	f.reads++
+	return workspace.NewValues(domain.EnvState{Globals: f.globals}, above), nil
 }
 
 // fakeFiles is the file system as the draft sees it. read is the count of reads, so a test can say
@@ -359,13 +238,13 @@ func TestPreparedFillsAndMasks(t *testing.T) {
 	if prepared.MaskedURL != "https://api.example.com/a?x=1" {
 		t.Errorf("masked url = %q", prepared.MaskedURL)
 	}
-	if prepared.MaskedBody != "body "+fakeMask {
+	if prepared.MaskedBody != "body "+domain.SecretMask {
 		t.Errorf("masked body = %q, want the secret replaced", prepared.MaskedBody)
 	}
-	if prepared.MaskedHeaders[0].Value != "Bearer "+fakeMask {
+	if prepared.MaskedHeaders[0].Value != "Bearer "+domain.SecretMask {
 		t.Errorf("masked authorization = %q", prepared.MaskedHeaders[0].Value)
 	}
-	if prepared.MaskedHeaders[2].Value != "s="+fakeMask {
+	if prepared.MaskedHeaders[2].Value != "s="+domain.SecretMask {
 		t.Errorf("masked cookie header = %q", prepared.MaskedHeaders[2].Value)
 	}
 	// The jar is asked about the address the request goes to, not the one with a variable in it.
@@ -497,12 +376,7 @@ func (l *line) setAuth(t *testing.T, auth domain.Auth) {
 
 // copyAs is a copy of the draft in hand, with what the levels above answer handed in.
 func (l *line) copyAs(inherits *domain.Auth, above domain.VarLevels, format command.Format) (Copy, error) {
-	ctx := context.Background()
-	cookie, err := l.jarCookies(ctx, l.d, above)
-	if err != nil {
-		return Copy{}, err
-	}
-	return l.renderCommand(ctx, l.d, inherits, above, format, cookie, true)
+	return l.copyDraft(context.Background(), l.d, workspace.Above{Auth: inherits, Levels: above}, format, true)
 }
 
 type quiet struct{}
@@ -642,4 +516,37 @@ func TestTheJarStaysOutWhileTheSettingsSendNoCookies(t *testing.T) {
 	if r.jar.got.url != "" {
 		t.Errorf("the jar was asked about %q, want it left alone", r.jar.got.url)
 	}
+}
+
+// What a preview shows comes from one reading of the variables, so its parts cannot disagree when
+// the environment changes meanwhile.
+func TestAPreviewReadsTheVariablesOnce(t *testing.T) {
+	r := newRig(t)
+	d := r.request(Seed{Method: "POST", URL: "https://{{host}}/{{nope}}", Body: "{{token}}",
+		Auth: &domain.Auth{Type: domain.AuthOAuth2, Fields: map[string]string{"tokenUrl": "https://{{host}}/token"}}})
+	if preview := r.preview(t, d); !slices.Equal(preview.Missing, []string{"nope"}) {
+		t.Errorf("missing = %v, want the one name nothing answers", preview.Missing)
+	}
+	if r.vars.reads != 1 {
+		t.Errorf("the variables were read %d times, want once", r.vars.reads)
+	}
+}
+
+// Without the levels above, a request would go out with no authorization: it is refused instead.
+func TestARequestWhoseTreeCannotBeReadIsNotSent(t *testing.T) {
+	r := newRig(t)
+	store := dbtest.New(t)
+	r.collections = workspace.NewCollections(store, store, platform.NewIDGen())
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	saved := domain.Draft{ID: "node-1", Method: "GET", URL: "https://example.test"}
+
+	if _, err := r.Send(t.Context(), saved); err == nil {
+		t.Error("the request was sent without what its collection answers")
+	}
+	if _, err := r.CopyAs(t.Context(), saved, command.FormatCurl); err == nil {
+		t.Error("the request was copied without what its collection answers")
+	}
+	r.preview(t, saved)
 }

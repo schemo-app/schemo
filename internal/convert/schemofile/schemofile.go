@@ -48,14 +48,17 @@ type request struct {
 	Scripts     *domain.Scripts          `json:"scripts,omitempty"`
 	Description string                   `json:"description,omitempty"`
 	Responses   []domain.ResponseExample `json:"responses,omitempty"`
+	BodyFields  []domain.SchemaField     `json:"bodyFields,omitempty"`
+	Deprecated  bool                     `json:"deprecated,omitzero"`
 	Position    int64                    `json:"position"`
 }
 
 type row struct {
-	Name        string `json:"name"`
-	Value       string `json:"value,omitempty"`
-	Enabled     bool   `json:"enabled"`
-	Description string `json:"description,omitempty"`
+	Name        string         `json:"name"`
+	Value       string         `json:"value,omitempty"`
+	Enabled     bool           `json:"enabled"`
+	Description string         `json:"description,omitempty"`
+	Schema      *domain.Schema `json:"schema,omitempty"`
 }
 
 type formRow struct {
@@ -152,6 +155,8 @@ func writtenRequest(node domain.CollectionNode) request {
 		Scripts:     node.Scripts,
 		Description: node.Description,
 		Responses:   node.Responses,
+		BodyFields:  node.BodyFields,
+		Deprecated:  node.Deprecated,
 		Position:    node.Position,
 		Params:      writtenRows(node.Params),
 		Headers:     writtenRows(node.Headers),
@@ -171,6 +176,7 @@ func writtenRows(rows []domain.Row) []row {
 	for _, one := range rows {
 		out = append(out, row{
 			Name: one.Name, Value: one.Value, Enabled: one.Enabled, Description: one.Description,
+			Schema: one.Schema,
 		})
 	}
 	return out
@@ -181,6 +187,7 @@ func readRows(rows []row) []domain.Row {
 	for _, one := range rows {
 		out = append(out, domain.Row{
 			Name: one.Name, Value: one.Value, Enabled: one.Enabled, Description: one.Description,
+			Schema: one.Schema,
 		})
 	}
 	return out
@@ -262,6 +269,8 @@ func readLevel(from level) domain.Collection {
 			Scripts:     one.Scripts,
 			Description: one.Description,
 			Responses:   one.Responses,
+			BodyFields:  one.BodyFields,
+			Deprecated:  one.Deprecated,
 			Params:      readRows(one.Params),
 			Headers:     readRows(one.Headers),
 			PathParams:  readRows(one.PathParams),

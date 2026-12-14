@@ -4,6 +4,8 @@ package postman
 import (
 	"encoding/json"
 	"strings"
+
+	"schemo/internal/domain"
 )
 
 // Schema is what a file written here says it is. Postman reads it, and so does anyone else looking
@@ -183,8 +185,14 @@ type fileField struct {
 
 // auth is Postman's scheme name with fields under a key of the same name.
 type auth struct {
-	Type  string             `json:"type"`
-	Extra map[string][]field `json:"-"`
+	Type  string                 `json:"type"`
+	Extra map[string][]attribute `json:"-"`
+}
+
+// attribute is one field of a scheme. Its value is text, a switch or an object, as the scheme has it.
+type attribute struct {
+	Key   string `json:"key"`
+	Value any    `json:"value"`
 }
 
 func (a auth) MarshalJSON() ([]byte, error) {
@@ -201,7 +209,7 @@ func (a *auth) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	a.Extra = map[string][]field{}
+	a.Extra = map[string][]attribute{}
 	for name, value := range raw {
 		if name == "type" {
 			if err := json.Unmarshal(value, &a.Type); err != nil {
@@ -209,13 +217,30 @@ func (a *auth) UnmarshalJSON(data []byte) error {
 			}
 			continue
 		}
-		// A scheme this app does not know may carry something that is not a list of fields — Postman
-		// has half a dozen of those. Refusing the whole file over one is worse than ignoring it.
-		var fields []field
-		if err := json.Unmarshal(value, &fields); err != nil {
-			continue
+		// A v2.1 file lists the fields and a v2.0 file keeps them as an object. Anything else belongs to
+		// a scheme this app does not know: refusing the whole file over one is worse than ignoring it.
+		var fields []attribute
+		if json.Unmarshal(value, &fields) != nil {
+			var object map[string]any
+			if json.Unmarshal(value, &object) != nil {
+				continue
+			}
+			fields = nil
+			for key, held := range object {
+				fields = append(fields, attribute{Key: key, Value: held})
+			}
 		}
 		a.Extra[name] = fields
 	}
 	return nil
+}
+
+// answer is a field of the scheme, and false where the file says nothing of it.
+func (a auth) answer(key string) (string, bool) {
+	for _, one := range a.Extra[a.Type] {
+		if one.Key == key && one.Value != nil {
+			return domain.ValueText(one.Value), true
+		}
+	}
+	return "", false
 }

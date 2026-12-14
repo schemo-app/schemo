@@ -21,6 +21,7 @@ type Window interface {
 	Emit(name string, data ...any)
 	FocusMain()
 	OpenTab(tab int)
+	TakeTab() int
 }
 
 // Capture is what the app does with the frames the extension sends: captures become history, popup

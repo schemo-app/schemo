@@ -25,18 +25,17 @@ type placedFolder struct {
 
 func flatten(collection domain.Collection) side {
 	var out side
-	var walk func(level domain.Collection, path []string)
-	walk = func(level domain.Collection, path []string) {
-		out.folders = append(out.folders, placedFolder{collection: level, path: path})
-		for _, entry := range level.Level() {
-			if entry.Node != nil {
-				out.requests = append(out.requests, placed{node: *entry.Node, folder: path})
-				continue
-			}
-			walk(*entry.Collection, append(slices.Clone(path), entry.Collection.Name))
+	for at := range domain.Walk(collection) {
+		var path []string
+		for _, folder := range at.Levels()[1:] {
+			path = append(path, folder.Name)
 		}
+		if at.Node != nil {
+			out.requests = append(out.requests, placed{node: *at.Node, folder: path})
+			continue
+		}
+		out.folders = append(out.folders, placedFolder{collection: *at.Collection, path: path})
 	}
-	walk(collection, nil)
 	return out
 }
 

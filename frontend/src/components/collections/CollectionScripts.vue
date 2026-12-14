@@ -17,7 +17,7 @@ const emit = defineEmits<{ saved: [scripts: Scripts | null] }>()
 const { pre, post, off, hold } = useScriptHalves()
 
 // Longer than the request's own boxes wait before they write.
-const { dirty, touch, flush: commit } = useDeferredWrite(save, 600)
+const { dirty, touch, flush: commit, cancel } = useDeferredWrite(save, 600)
 
 // The boxes show what the level holds: a level the page has just moved to starts empty, and nothing
 // that is being typed is overwritten by an answer about the level it was written for.
@@ -33,13 +33,13 @@ watch(
 watch(
   () => levelId,
   () => {
-    dirty.value = false
+    cancel()
     hold()
   }
 )
 
-async function save() {
-  if (!levelId) return
+async function save(): Promise<boolean> {
+  if (!levelId) return true
   // A level with nothing in either half goes back to inheriting, which is not the same as a level
   // that has said "nothing runs here".
   const written = pre.value.trim() || post.value.trim()
@@ -51,7 +51,9 @@ async function save() {
       }
     : null
   const saved = await callOrToast(ScriptsService.SaveScripts(levelId, written), 'collections.saveFailed')
-  if (saved !== undefined) emit('saved', saved)
+  if (saved === undefined) return false
+  emit('saved', saved)
+  return true
 }
 </script>
 

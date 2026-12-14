@@ -3,7 +3,6 @@ import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { TabKind } from '../../../bindings/schemo/internal/domain'
 import { useTabsStore } from '../../stores/tabs'
 import { useCollectionsStore } from '../../stores/collections'
-import { nodeOf } from '../../stores/content'
 import { methodInkClass } from '../../lib/format'
 import { findCollection } from '../../lib/collectionTree'
 import { useCommands } from '../../composables/useCommands'
@@ -98,12 +97,12 @@ function commitRename() {
 }
 
 const allViews = computed(() =>
-  described.value.map(({ tab, instance, draft, view }, position) => {
-    const node = nodeOf(tab.id)
+  described.value.map(({ tab, request, draft, view }, position) => {
+    const node = request?.node.value ?? null
     const active = tab.id === tabs.activeId
     const carrying = !!carried.value
     const over = hovered.value === tab.id && !carrying
-    const dirty = instance?.kind === TabKind.TabKindRequest && instance.dirty.value
+    const dirty = request?.dirty.value ?? false
     const fixed = isCompactTab(tab)
     const slot = fixed ? undefined : row.slotOf(tab.id)
     const tiny = !!slot?.tiny

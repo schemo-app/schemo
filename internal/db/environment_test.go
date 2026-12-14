@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"schemo/internal/domain"
@@ -22,21 +23,21 @@ func TestEnvStateRoundTrip(t *testing.T) {
 		t.Fatalf("SaveEnvironment: %v", err)
 	}
 
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
 		ID: "v1", Name: "base_url", Value: "https://api.example.com", Kind: domain.VariableText,
 		Enabled: true, Position: 1,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
 		ID: "v2", Name: "token", Value: "s3cret", Kind: domain.VariableSecret, Enabled: true, Position: 2,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{}, domain.Variable{
 		ID: "g1", Name: "page_size", Value: "10", Kind: domain.VariableText, Enabled: true, Position: 1,
 	}); err != nil {
-		t.Fatalf("SaveVariable (globals): %v", err)
+		t.Fatalf("saveVariable (globals): %v", err)
 	}
 	if err := store.SetActiveEnvironment(ctx, ws, "env-1"); err != nil {
 		t.Fatalf("SetActiveEnvironment: %v", err)
@@ -78,13 +79,13 @@ func TestVariablesMigrateBetweenScopes(t *testing.T) {
 	for _, scope := range []domain.EnvScope{{Environment: "env-1"}, {}} {
 		v := domain.Variable{ID: "v-" + scope.Environment, Name: "token", Value: "x",
 			Kind: domain.VariableText, Enabled: true}
-		if err := store.SaveVariable(ctx, ws, scope, v); err != nil {
-			t.Fatalf("SaveVariable in %q: %v", scope.Environment, err)
+		if err := saveVariable(ctx, store, ws, scope, v); err != nil {
+			t.Fatalf("saveVariable in %q: %v", scope.Environment, err)
 		}
 	}
 
 	// And a second one under the same scope is a conflict rather than a database error.
-	err := store.SaveVariable(ctx, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
+	err := saveVariable(ctx, store, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
 		ID: "other", Name: "token", Kind: domain.VariableText, Enabled: true,
 	})
 	if !errors.Is(err, domain.ErrConflict) {
@@ -92,7 +93,7 @@ func TestVariablesMigrateBetweenScopes(t *testing.T) {
 	}
 
 	// The same variable, renamed, keeps its row: an update is not a conflict with itself.
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
 		ID: "v-env-1", Name: "api_token", Kind: domain.VariableSecret, Value: "s", Enabled: true,
 	}); err != nil {
 		t.Errorf("renaming a variable failed: %v", err)
@@ -110,15 +111,15 @@ func TestDeleteEnvironmentTakesItsVariables(t *testing.T) {
 		domain.Environment{ID: "env-1", Name: "Local"}); err != nil {
 		t.Fatalf("SaveEnvironment: %v", err)
 	}
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
 		ID: "v1", Name: "base_url", Kind: domain.VariableText, Enabled: true,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{}, domain.Variable{
 		ID: "g1", Name: "page_size", Kind: domain.VariableText, Enabled: true,
 	}); err != nil {
-		t.Fatalf("SaveVariable (globals): %v", err)
+		t.Fatalf("saveVariable (globals): %v", err)
 	}
 
 	if err := store.DeleteEnvironment(ctx, ws, "env-1"); err != nil {
@@ -144,10 +145,10 @@ func TestVariableValueAndMissing(t *testing.T) {
 	store := newMigratedStore(t)
 	ctx := context.Background()
 
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{}, domain.Variable{
 		ID: "v1", Name: "token", Value: "s3cret", Kind: domain.VariableSecret, Enabled: true,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
 
 	value, err := store.VariableValue(ctx, ws, "v1")
@@ -210,13 +211,15 @@ func TestADeletedEnvironmentAndItsVariables(t *testing.T) {
 			Enabled: true},
 		{ID: "v2", Name: "token", Value: "s3cret", Kind: domain.VariableSecret, Enabled: true},
 	} {
-		if err := store.SaveVariable(ctx, ws, domain.EnvScope{Environment: "env-1"}, v); err != nil {
-			t.Fatalf("SaveVariable %s: %v", v.Name, err)
+		if err := saveVariable(ctx, store, ws, domain.EnvScope{Environment: "env-1"}, v); err != nil {
+			t.Fatalf("saveVariable %s: %v", v.Name, err)
 		}
 	}
 
-	if err := store.DeleteVariable(ctx, ws, "v2"); err != nil {
-		t.Fatalf("DeleteVariable: %v", err)
+	if err := changeVariables(ctx, store, ws, domain.EnvScope{Environment: "env-1"}, func(vars []domain.Variable) []domain.Variable {
+		return slices.DeleteFunc(vars, func(v domain.Variable) bool { return v.ID == "v2" })
+	}); err != nil {
+		t.Fatalf("deleting a variable: %v", err)
 	}
 	held, err := store.EnvState(ctx, ws)
 	if err != nil {
@@ -231,7 +234,7 @@ func TestADeletedEnvironmentAndItsVariables(t *testing.T) {
 	}
 	// The name came back with the deletion, which is what the partial index is for: the same name in
 	// the same scope saves cleanly under a new id.
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
 		ID: "v3", Name: "token", Value: "another", Kind: domain.VariableSecret, Enabled: true,
 	}); err != nil {
 		t.Errorf("reusing the name of a deleted variable: %v", err)
@@ -273,35 +276,24 @@ func TestADeletedEnvironmentAndItsVariables(t *testing.T) {
 	}
 }
 
-func TestSaveScopesRollsBackMetadataAndVariablesTogether(t *testing.T) {
-	store := newMigratedStore(t)
-	ctx := t.Context()
-	collection := domain.Collection{ID: "catalog", Name: "Catalog", Variables: []domain.Variable{
-		{ID: "own", Name: "baseUrl", Value: "original", Kind: domain.VariableText, Enabled: true},
-	}}
-	if err := store.SaveCollection(ctx, ws, collection); err != nil {
-		t.Fatal(err)
-	}
-	collection.Variables = nil
-	env := domain.Environment{ID: "local", Name: "Local"}
-	duplicate := []domain.Variable{
-		{ID: "one", Name: "baseUrl", Value: "first", Kind: domain.VariableText, Enabled: true},
-		{ID: "two", Name: "baseUrl", Value: "second", Kind: domain.VariableText, Enabled: true},
-	}
-	err := store.SaveScopes(ctx, ws, ScopeChanges{
-		Environment: &env,
-		Collection:  &collection,
-		Scopes:      []ScopeWrite{{Scope: domain.EnvScope{Environment: env.ID, Collection: collection.ID}, Vars: duplicate}},
+// saveVariable writes one variable of a scope and leaves the others.
+func saveVariable(ctx context.Context, store *Store, workspace string, scope domain.EnvScope, v domain.Variable) error {
+	return changeVariables(ctx, store, workspace, scope, func(vars []domain.Variable) []domain.Variable {
+		if at := slices.IndexFunc(vars, func(held domain.Variable) bool { return held.ID == v.ID }); at >= 0 {
+			vars[at] = v
+			return vars
+		}
+		return append(vars, v)
 	})
-	if !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("SaveScopes(duplicate names) = %v; want conflict", err)
-	}
-	tree, err := store.Collections(ctx, ws)
-	if err != nil || len(tree) != 1 || len(tree[0].Variables) != 1 || tree[0].Variables[0].Value != "original" {
-		t.Errorf("Collections after refused batch = %+v, %v; want original variable", tree, err)
-	}
-	state, err := store.EnvState(ctx, ws)
-	if err != nil || len(state.Environments) != 0 {
-		t.Errorf("EnvState after refused batch = %+v, %v; want no environment", state, err)
-	}
+}
+
+func changeVariables(ctx context.Context, store *Store, workspace string, scope domain.EnvScope,
+	change func(vars []domain.Variable) []domain.Variable) error {
+	return store.Atomic(ctx, "changing variables", func(ctx context.Context) error {
+		vars, err := store.Variables(ctx, workspace, scope)
+		if err != nil {
+			return err
+		}
+		return store.SaveScope(ctx, workspace, scope, change(vars))
+	})
 }

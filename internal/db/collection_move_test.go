@@ -95,8 +95,8 @@ func TestMoveNodeLandsWhereTheIndexPoints(t *testing.T) {
 	}
 	// The level is f-1 (0), r-2 (1), r-3 (2); r-2 is dropped at 3, and the index counts the
 	// moving row.
-	if err := store.MoveNode(ctx, ws, "r-2", "col-1", 3); err != nil {
-		t.Fatalf("MoveNode: %v", err)
+	if err := store.Move(ctx, ws, domain.EntityRequest, "r-2", "col-1", 3); err != nil {
+		t.Fatalf("Move: %v", err)
 	}
 
 	tree, err := store.Collections(ctx, ws)

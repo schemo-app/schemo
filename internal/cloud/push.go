@@ -18,15 +18,26 @@ func (s *Sync) push(
 	workspace domain.SyncWorkspace,
 	limits domain.Limits,
 ) error {
-	// One server-sized batch per round, so a timeout retries only that batch.
-	changes, err := s.store.Owed(ctx, workspace, limits.MaxPushBytes)
-	if err != nil {
-		return err
+	// Each batch is settled before the next one is read, so a timeout retries only that batch. What is
+	// left past the bound waits for the next round.
+	for range maxPages {
+		changes, err := s.store.Owed(ctx, workspace, limits.MaxPushBytes)
+		if err != nil || len(changes) == 0 {
+			return err
+		}
+		if err := s.pushBatch(ctx, caller, workspace, changes); err != nil {
+			return err
+		}
 	}
-	if len(changes) == 0 {
-		return nil
-	}
+	return nil
+}
 
+func (s *Sync) pushBatch(
+	ctx context.Context,
+	caller domain.Caller,
+	workspace domain.SyncWorkspace,
+	changes []domain.PendingChange,
+) error {
 	entities, records := splitBatch(changes)
 	if len(entities) > 0 {
 		if err := s.sendBatches(ctx, caller, workspace, entities); err != nil {
@@ -186,7 +197,8 @@ func (s *Sync) uploadRecords(
 	return s.retractRecords(ctx, caller, workspace, gone)
 }
 
-// sendRecords uploads records and runs in one call, each kind answered on its own.
+// sendRecords uploads records and runs in one call, each kind answered on its own. Like sendBatches,
+// it halves a call refused for its size: sent whole again, it would hold the history back for good.
 func (s *Sync) sendRecords(
 	ctx context.Context,
 	caller domain.Caller,
@@ -207,13 +219,16 @@ func (s *Sync) sendRecords(
 			return err
 		}
 		return s.applyRecordVerdicts(ctx, runs, runAnswers)
-	case domain.RefusedForSize(err) && len(keeping) == 1:
-		// A single document over the batch limit will never fit, so it is parked instead of
-		// blocking the rest of the history every round.
+	case !domain.RefusedForSize(err):
+		return err
+	case len(keeping) == 1:
 		return s.store.Parked(ctx, keeping[0], domain.ReasonTooLarge)
-	default:
+	}
+	middle := len(keeping) / 2
+	if err := s.sendRecords(ctx, caller, workspace, keeping[:middle]); err != nil {
 		return err
 	}
+	return s.sendRecords(ctx, caller, workspace, keeping[middle:])
 }
 
 // retractRecords deletes records on the server. A retraction the server took is the answer for

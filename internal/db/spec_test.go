@@ -30,10 +30,10 @@ func TestASpecSnapshotSyncsAndItsPathStaysOnThisDevice(t *testing.T) {
 	}
 
 	source := domain.SpecSource{Kind: domain.SpecFile, Location: "/tmp/a.yaml"}
-	if err := store.SaveTree(ctx, "personal", domain.TreeUpdate{
-		Link:     domain.SpecLink{CollectionID: "col-1", Source: source},
-		Snapshot: json.RawMessage(`{"requests":[]}`),
-	}); err != nil {
+	if err := store.SaveSpecSnapshot(ctx, "col-1", json.RawMessage(`{"requests":[]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveSpecLink(ctx, "personal", domain.SpecLink{CollectionID: "col-1", Source: source}); err != nil {
 		t.Fatal(err)
 	}
 	if collections, links := queued(domain.EntityCollection), queued(kindSpec); collections != 1 || links != 0 {
@@ -68,10 +68,9 @@ func TestSavingACollectionKeepsItsSpecSnapshot(t *testing.T) {
 		}
 	}
 	const said = `{"requests":[{"key":"GET /orders"}]}`
-	keep := func(id string, update domain.TreeUpdate, snapshot string) {
+	keep := func(id, snapshot string) {
 		t.Helper()
-		update.Link, update.Snapshot = domain.SpecLink{CollectionID: id}, json.RawMessage(snapshot)
-		if err := store.SaveTree(ctx, "personal", update); err != nil {
+		if err := store.SaveSpecSnapshot(ctx, id, json.RawMessage(snapshot)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -81,10 +80,7 @@ func TestSavingACollectionKeepsItsSpecSnapshot(t *testing.T) {
 			t.Errorf("after %s the snapshot of %s = %q, %v", after, id, got, err)
 		}
 	}
-	keep("col-2", domain.TreeUpdate{}, said)
-	if _, ok, err := store.SpecLink(ctx, "personal", "col-2"); err != nil || ok {
-		t.Errorf("SpecLink with nowhere to read = %v, %v, want none", ok, err)
-	}
+	keep("col-2", said)
 
 	folder.Name = "Purchases"
 	if err := store.SaveCollection(ctx, "personal", folder); err != nil {
@@ -92,11 +88,10 @@ func TestSavingACollectionKeepsItsSpecSnapshot(t *testing.T) {
 	}
 	kept("a rename", "col-2")
 	folder.Variables = []domain.Variable{{ID: "v1", Name: "region", Value: "eu"}}
-	if err := store.SaveScopes(ctx, "personal", ScopeChanges{Collection: &folder}); err != nil {
+	if err := store.SaveCollection(ctx, "personal", folder); err != nil {
 		t.Fatal(err)
 	}
 	kept("saving its variables", "col-2")
-	// Updating the collection around it patches the folder.
-	keep("col-1", domain.TreeUpdate{Patches: []domain.LevelPatch{{ID: "col-2", Name: "Orders"}}}, `{"requests":[]}`)
+	keep("col-1", `{"requests":[]}`)
 	kept("an update of its parent", "col-2")
 }

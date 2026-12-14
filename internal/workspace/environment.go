@@ -2,8 +2,8 @@ package workspace
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -58,190 +58,287 @@ func (s *Environments) State(ctx context.Context) (domain.EnvState, error) {
 	return hideSecretValues(state), nil
 }
 
-// Update changes only the supplied environment metadata.
-func (s *Environments) Update(ctx context.Context, id string, patch EnvironmentPatch) error {
-	workspace, state, err := s.load(ctx)
-	if err != nil {
-		return err
-	}
-	env, ok := state.Find(id)
-	if !ok {
-		return environmentNotFound(id)
-	}
-	if patch.Name != nil {
-		env.Name, err = domain.CleanName(*patch.Name, maxEnvironmentName)
+// edit is one change of a workspace's environments: what fn reads, checks and writes is one operation, so
+// a script or another window writing meanwhile is neither lost nor half seen.
+func (s *Environments) edit(
+	ctx context.Context,
+	fn func(ctx context.Context, workspace string, state domain.EnvState) error,
+) error {
+	return s.store.Atomic(ctx, "changing the environments", func(ctx context.Context) error {
+		workspace, state, err := s.load(ctx)
 		if err != nil {
 			return err
 		}
-		if nameTaken(state.Environments, id, env.Name) {
-			return domain.NameTaken()
+		return fn(ctx, workspace, state)
+	})
+}
+
+// editScope changes the variable list of one scope a person may write into.
+func (s *Environments) editScope(
+	ctx context.Context,
+	scope domain.EnvScope,
+	change func(vars []domain.Variable) ([]domain.Variable, error),
+) error {
+	return s.edit(ctx, func(ctx context.Context, workspace string, state domain.EnvState) error {
+		if err := writable(state, scope); err != nil {
+			return err
 		}
+		return s.rewrite(ctx, workspace, scope, change)
+	})
+}
+
+// rewrite reads a scope's variables, changes them and writes them back numbered in their order. The
+// scope of a collection without an environment is the collection's own list, which its row holds.
+func (s *Environments) rewrite(
+	ctx context.Context,
+	workspace string,
+	scope domain.EnvScope,
+	change func(vars []domain.Variable) ([]domain.Variable, error),
+) error {
+	var vars []domain.Variable
+	var collection domain.Collection
+	var err error
+	if scope.OfCollection() {
+		collection, err = s.store.Collection(ctx, workspace, scope.Collection)
+		vars = collection.Variables
+	} else {
+		vars, err = s.store.Variables(ctx, workspace, scope)
 	}
-	if patch.Color != nil {
-		env.Color = *patch.Color
+	if err != nil {
+		return err
 	}
-	if patch.Readonly != nil {
-		env.Readonly = *patch.Readonly
+	if vars, err = change(vars); err != nil {
+		return err
 	}
-	return s.store.SaveEnvironment(ctx, workspace, env)
+	vars = numberedVariables(vars)
+	if !scope.OfCollection() {
+		return s.store.SaveScope(ctx, workspace, scope, vars)
+	}
+	// Collections are shared, secrets belong to environments.
+	if slices.ContainsFunc(vars, func(v domain.Variable) bool { return v.Kind == domain.VariableSecret }) {
+		return domain.Refuse(domain.CodeVariableSecret, domain.ErrNotAllowed, nil)
+	}
+	collection.Variables = vars
+	return s.store.SaveCollection(ctx, workspace, collection)
+}
+
+// Update changes only the supplied environment metadata.
+func (s *Environments) Update(ctx context.Context, id string, patch EnvironmentPatch) error {
+	return s.edit(ctx, func(ctx context.Context, workspace string, state domain.EnvState) (err error) {
+		env, ok := state.Find(id)
+		if !ok {
+			return environmentNotFound(id)
+		}
+		if patch.Name != nil {
+			if env.Name, err = domain.CleanName(*patch.Name, maxEnvironmentName); err != nil {
+				return err
+			}
+			if nameTaken(state.Environments, id, env.Name) {
+				return domain.NameTaken()
+			}
+		}
+		if patch.Color != nil {
+			env.Color = *patch.Color
+		}
+		if patch.Readonly != nil {
+			env.Readonly = *patch.Readonly
+		}
+		return s.store.SaveEnvironment(ctx, workspace, env)
+	})
 }
 
 // SaveVariables replaces one scope's variables, preserving withheld secret values.
 func (s *Environments) SaveVariables(ctx context.Context, scope domain.EnvScope, vars []domain.Variable) error {
-	workspace, state, err := s.writable(ctx, scope)
-	if err != nil {
-		return err
-	}
-	saved, err := savedVariables(state.Variables(scope), vars)
-	if err != nil {
-		return err
-	}
-	return s.saveScope(ctx, workspace, scope, saved)
+	return s.editScope(ctx, scope, func(held []domain.Variable) ([]domain.Variable, error) {
+		return savedVariables(scope, held, vars)
+	})
+}
+
+// AddVariable puts a variable into a scope at a place of its list; a negative one is the end.
+func (s *Environments) AddVariable(ctx context.Context, scope domain.EnvScope, variable domain.Variable, at int) error {
+	return s.editScope(ctx, scope, func(vars []domain.Variable) ([]domain.Variable, error) {
+		if variable.ID == "" || indexOfID(vars, variable.ID) >= 0 {
+			return nil, fmt.Errorf("variable id %q: %w", variable.ID, domain.ErrNotAllowed)
+		}
+		if err := checkName(scope, vars, &variable); err != nil {
+			return nil, err
+		}
+		variable.Kind = kindFor(variable.Kind == domain.VariableSecret)
+		if at < 0 || at > len(vars) {
+			at = len(vars)
+		}
+		return slices.Insert(vars, at, variable), nil
+	})
 }
 
 // UpdateVariable edits one variable, preserving every other value in its scope.
 func (s *Environments) UpdateVariable(ctx context.Context, scope domain.EnvScope, id string, patch VariablePatch) error {
-	workspace, state, err := s.writable(ctx, scope)
-	if err != nil {
-		return err
-	}
-	vars := state.Variables(scope)
-	at := slices.IndexFunc(vars, func(variable domain.Variable) bool { return variable.ID == id })
-	if at < 0 {
-		return fmt.Errorf("variable %s: %w", id, domain.ErrNotFound)
-	}
-	variable := vars[at]
-	if patch.Name != nil {
-		variable.Name = strings.TrimSpace(*patch.Name)
-		if variable.Name != "" && !domain.IsVariableName(variable.Name) {
-			return fmt.Errorf("variable name %q: %w", variable.Name, domain.ErrNotAllowed)
+	return s.editScope(ctx, scope, func(vars []domain.Variable) ([]domain.Variable, error) {
+		at := indexOfID(vars, id)
+		if at < 0 {
+			return nil, variableNotFound(id)
 		}
+		variable := &vars[at]
+		if patch.Name != nil {
+			variable.Name = *patch.Name
+			if err := checkName(scope, vars, variable); err != nil {
+				return nil, err
+			}
+		}
+		if patch.Value != nil {
+			variable.Value = *patch.Value
+		}
+		if patch.Kind != nil {
+			variable.Kind = kindFor(*patch.Kind == domain.VariableSecret)
+		}
+		if patch.Enabled != nil {
+			variable.Enabled = *patch.Enabled
+		}
+		return vars, nil
+	})
+}
+
+// RemoveVariable takes one variable out of a scope.
+func (s *Environments) RemoveVariable(ctx context.Context, scope domain.EnvScope, id string) error {
+	return s.editScope(ctx, scope, func(vars []domain.Variable) ([]domain.Variable, error) {
+		at := indexOfID(vars, id)
+		if at < 0 {
+			return nil, variableNotFound(id)
+		}
+		return slices.Delete(vars, at, at+1), nil
+	})
+}
+
+// checkName trims the name of a variable and refuses one that cannot be used or that another variable
+// of the list has. A variable without a name is a draft. A collection's own list may repeat a name: the
+// second one is written there before it is moved to an environment.
+func checkName(scope domain.EnvScope, vars []domain.Variable, variable *domain.Variable) error {
+	variable.Name = strings.TrimSpace(variable.Name)
+	if variable.Name == "" {
+		return nil
 	}
-	if patch.Value != nil {
-		variable.Value = *patch.Value
+	if !domain.IsVariableName(variable.Name) {
+		return fmt.Errorf("variable name %q: %w", variable.Name, domain.ErrNotAllowed)
 	}
-	if patch.Kind != nil {
-		variable.Kind = kindFor(*patch.Kind == domain.VariableSecret)
-	}
-	if patch.Enabled != nil {
-		variable.Enabled = *patch.Enabled
-	}
-	err = s.store.SaveVariable(ctx, workspace, scope, variable)
-	if errors.Is(err, domain.ErrConflict) {
+	if !scope.OfCollection() && slices.ContainsFunc(vars, func(v domain.Variable) bool {
+		return v.ID != variable.ID && v.Name == variable.Name
+	}) {
 		return domain.NameTaken()
 	}
-	return err
+	return nil
+}
+
+func indexOfID(vars []domain.Variable, id string) int {
+	return slices.IndexFunc(vars, func(v domain.Variable) bool { return v.ID == id })
+}
+
+func variableNotFound(id string) error {
+	return fmt.Errorf("variable %s: %w", id, domain.ErrNotFound)
 }
 
 // Reorder puts the environments in the order given; ids it does not name keep their place after
 // them. The switcher in the titlebar lists them the same way.
 func (s *Environments) Reorder(ctx context.Context, ids []string) error {
-	workspace, state, err := s.load(ctx)
-	if err != nil {
-		return err
-	}
-	at := map[string]int{}
-	for i, id := range ids {
-		at[id] = i
-	}
-	ordered := slices.Clone(state.Environments)
-	slices.SortStableFunc(ordered, func(a, b domain.Environment) int {
-		ia, oka := at[a.ID]
-		ib, okb := at[b.ID]
-		switch {
-		case oka && okb:
-			return ia - ib
-		case oka:
-			return -1
-		case okb:
-			return 1
+	return s.edit(ctx, func(ctx context.Context, workspace string, state domain.EnvState) error {
+		place := func(env domain.Environment) int {
+			if at := slices.Index(ids, env.ID); at >= 0 {
+				return at
+			}
+			return len(ids)
 		}
-		return 0
-	})
-	changed := []domain.Environment{}
-	for i, env := range ordered {
-		if env.Position != i+1 {
+		slices.SortStableFunc(state.Environments, func(a, b domain.Environment) int { return place(a) - place(b) })
+		for i, env := range state.Environments {
+			if env.Position == i+1 {
+				continue
+			}
 			env.Position = i + 1
-			changed = append(changed, env)
+			if err := s.store.SaveEnvironment(ctx, workspace, env); err != nil {
+				return err
+			}
 		}
-	}
-	if len(changed) == 0 {
 		return nil
-	}
-	return s.store.SaveEnvironments(ctx, workspace, changed)
+	})
 }
 
 // Duplicate copies an environment under a name of the window's wording, writable whatever the
 // original is, blocks included. Secret values are copied too: the copy is on the same device.
 func (s *Environments) Duplicate(ctx context.Context, id, name string) (string, error) {
-	workspace, state, err := s.load(ctx)
-	if err != nil {
-		return "", err
-	}
-	from, ok := state.Find(id)
-	if !ok {
-		return "", environmentNotFound(id)
-	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", domain.Refuse(domain.CodeNameEmpty, domain.ErrNotAllowed, nil)
 	}
-	env := domain.Environment{ID: s.ids(), Name: freeName(name, state.Environments), Color: from.Color,
-		Position: nextEnvironmentPosition(state.Environments)}
-	writes := []db.ScopeWrite{{Scope: domain.EnvScope{Environment: env.ID}, Vars: s.copyVariables(from.Vars)}}
-	for collection, block := range from.Collections {
-		if len(block) > 0 {
-			writes = append(writes, db.ScopeWrite{
-				Scope: domain.EnvScope{Environment: env.ID, Collection: collection},
-				Vars:  s.copyVariables(block)})
+	copied := ""
+	err := s.edit(ctx, func(ctx context.Context, workspace string, state domain.EnvState) error {
+		from, ok := state.Find(id)
+		if !ok {
+			return environmentNotFound(id)
 		}
+		env, err := s.add(ctx, workspace, state, freeName(name, state.Environments), from.Color)
+		if err != nil {
+			return err
+		}
+		copied = env.ID
+		for _, scope := range scopesOf(from) {
+			vars := copyVariables(s.ids, state.Variables(scope))
+			scope.Environment = env.ID
+			if err := s.store.SaveScope(ctx, workspace, scope, vars); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return copied, err
+}
+
+// add makes an empty environment after the others.
+func (s *Environments) add(
+	ctx context.Context,
+	workspace string,
+	state domain.EnvState,
+	name, color string,
+) (domain.Environment, error) {
+	env := domain.Environment{ID: s.ids(), Name: name, Color: color,
+		Position: nextEnvironmentPosition(state.Environments)}
+	return env, s.store.SaveEnvironment(ctx, workspace, env)
+}
+
+// scopesOf are the lists an environment holds: its own and a block per collection.
+func scopesOf(env domain.Environment) []domain.EnvScope {
+	scopes := []domain.EnvScope{{Environment: env.ID}}
+	for _, collection := range slices.Sorted(maps.Keys(env.Collections)) {
+		scopes = append(scopes, domain.EnvScope{Environment: env.ID, Collection: collection})
 	}
-	return env.ID, s.store.SaveScopes(ctx, workspace, db.ScopeChanges{Environment: &env, Scopes: writes})
+	return scopes
 }
 
 // Merge moves what one environment holds into another and deletes it: the shared values into the
 // shared ones, a block into the block of the same collection. A name both hold keeps the target's
 // value. The selection follows the values when the source was the active one.
 func (s *Environments) Merge(ctx context.Context, from, into string) error {
-	workspace, state, err := s.load(ctx)
-	if err != nil {
-		return err
-	}
-	source, ok := state.Find(from)
-	if !ok {
-		return environmentNotFound(from)
-	}
-	target, ok := state.Find(into)
-	if !ok || from == into {
-		return environmentNotFound(into)
-	}
-	if source.Readonly || target.Readonly {
-		return domain.Refuse(domain.CodeEnvironmentReadOnly, domain.ErrNotAllowed, nil)
-	}
-	writes := []db.ScopeWrite{{Scope: domain.EnvScope{Environment: into},
-		Vars: s.addMissing(target.Vars, source.Vars, nil)}}
-	for collection, block := range source.Collections {
-		writes = append(writes, db.ScopeWrite{
-			Scope: domain.EnvScope{Environment: into, Collection: collection},
-			Vars:  s.addMissing(target.Block(collection), block, nil)})
-	}
-	if err := s.store.SaveScopes(ctx, workspace, db.ScopeChanges{Scopes: writes, DeleteEnv: from}); err != nil {
-		return err
-	}
-	if state.ActiveID == from {
+	return s.edit(ctx, func(ctx context.Context, workspace string, state domain.EnvState) error {
+		if from == into {
+			return environmentNotFound(into)
+		}
+		source, _ := state.Find(from)
+		for _, id := range []string{from, into} {
+			if err := writable(state, domain.EnvScope{Environment: id}); err != nil {
+				return err
+			}
+		}
+		for _, scope := range scopesOf(source) {
+			moved := state.Variables(scope)
+			scope.Environment = into
+			if err := s.rewrite(ctx, workspace, scope, func(vars []domain.Variable) ([]domain.Variable, error) {
+				return s.addMissing(vars, moved, nil), nil
+			}); err != nil {
+				return err
+			}
+		}
+		if err := s.store.DeleteEnvironment(ctx, workspace, from); err != nil || state.ActiveID != from {
+			return err
+		}
 		return s.store.SetActiveEnvironment(ctx, workspace, into)
-	}
-	return nil
-}
-
-// copyVariables is a list under new ids, values and all.
-func (s *Environments) copyVariables(from []domain.Variable) []domain.Variable {
-	out := make([]domain.Variable, len(from))
-	for i, v := range from {
-		v.ID, v.HasValue, v.Position = s.ids(), false, i+1
-		out[i] = v
-	}
-	return out
+	})
 }
 
 // findByName is the environment worn under a name, case and surrounding spaces aside.
@@ -260,76 +357,73 @@ func sameName(a, b string) bool {
 
 // Create appends an empty environment without changing the active selection.
 func (s *Environments) Create(ctx context.Context, name, color string) (string, error) {
-	workspace, state, err := s.load(ctx)
+	name, err := domain.CleanName(name, maxEnvironmentName)
 	if err != nil {
 		return "", err
 	}
-	name, err = domain.CleanName(name, maxEnvironmentName)
+	var env domain.Environment
+	err = s.edit(ctx, func(ctx context.Context, workspace string, state domain.EnvState) error {
+		if nameTaken(state.Environments, "", name) {
+			return domain.NameTaken()
+		}
+		env, err = s.add(ctx, workspace, state, name, color)
+		return err
+	})
 	if err != nil {
 		return "", err
 	}
-	if nameTaken(state.Environments, "", name) {
-		return "", domain.NameTaken()
-	}
-	env := domain.Environment{ID: s.ids(), Name: name, Color: color,
-		Position: nextEnvironmentPosition(state.Environments)}
-	return env.ID, s.store.SaveEnvironment(ctx, workspace, env)
+	return env.ID, nil
 }
 
 // Delete removes an environment and its variables. If it was the active one, the selection falls
 // back to none rather than to a sibling the person did not choose.
 func (s *Environments) Delete(ctx context.Context, id string) error {
-	workspace, state, err := s.load(ctx)
-	if err != nil {
-		return err
-	}
-	if _, ok := state.Find(id); !ok {
-		return environmentNotFound(id)
-	}
-	if err := s.store.DeleteEnvironment(ctx, workspace, id); err != nil {
-		return err
-	}
-	if state.ActiveID == id {
+	return s.edit(ctx, func(ctx context.Context, workspace string, state domain.EnvState) error {
+		if _, ok := state.Find(id); !ok {
+			return environmentNotFound(id)
+		}
+		if err := s.store.DeleteEnvironment(ctx, workspace, id); err != nil || state.ActiveID != id {
+			return err
+		}
 		return s.store.SetActiveEnvironment(ctx, workspace, "")
-	}
-	return nil
+	})
 }
 
 // Activate selects the environment requests resolve against; empty selects none.
 func (s *Environments) Activate(ctx context.Context, id string) error {
-	workspace, state, err := s.load(ctx)
-	if err != nil {
-		return err
-	}
-	if _, ok := state.Find(id); id != "" && !ok {
-		return environmentNotFound(id)
-	}
-	return s.store.SetActiveEnvironment(ctx, workspace, id)
+	return s.edit(ctx, func(ctx context.Context, workspace string, state domain.EnvState) error {
+		if _, ok := state.Find(id); id != "" && !ok {
+			return environmentNotFound(id)
+		}
+		return s.store.SetActiveEnvironment(ctx, workspace, id)
+	})
 }
 
 // EnsureDefaults gives an empty workspace its starting environment, except unpulled or read-only ones.
 func (s *Environments) EnsureDefaults(ctx context.Context) error {
-	workspace, state, err := s.load(ctx)
-	if err != nil {
-		return err
-	}
-	if len(state.Environments) > 0 || len(state.Globals) > 0 {
-		return nil
-	}
-	if awaiting, err := s.store.AwaitsFirstPull(ctx, workspace); err != nil || awaiting {
-		return err
-	}
-	env := domain.Environment{ID: s.ids(), Name: "Local · dev", Position: 1}
-	baseURL := domain.Variable{ID: s.ids(), Name: domain.BaseURLVariable, Value: "http://localhost:8000",
-		Kind: domain.VariableText, Enabled: true, Position: 1}
-	err = s.store.SaveScope(ctx, workspace, &env, domain.EnvScope{Environment: env.ID}, []domain.Variable{baseURL})
+	err := s.edit(ctx, func(ctx context.Context, workspace string, state domain.EnvState) error {
+		if len(state.Environments) > 0 || len(state.Globals) > 0 {
+			return nil
+		}
+		if awaiting, err := s.store.AwaitsFirstPull(ctx, workspace); err != nil || awaiting {
+			return err
+		}
+		env, err := s.add(ctx, workspace, state, "Local · dev", "")
+		if err != nil {
+			return err
+		}
+		baseURL := domain.Variable{ID: s.ids(), Name: domain.BaseURLVariable, Value: "http://localhost:8000",
+			Kind: domain.VariableText, Enabled: true, Position: 1}
+		if err := s.store.SaveScope(ctx, workspace, domain.EnvScope{Environment: env.ID},
+			[]domain.Variable{baseURL}); err != nil {
+			return err
+		}
+		return s.store.SetActiveEnvironment(ctx, workspace, env.ID)
+	})
 	if domain.CodeOf(err) == domain.CodeWorkspaceReadOnly {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	return s.store.SetActiveEnvironment(ctx, workspace, env.ID)
+	return err
 }
 
 // Reveal is the deliberate "show me" behind the eye button, and the only way a secret's value
@@ -389,45 +483,45 @@ func (s *Environments) SetVariable(ctx context.Context, scope domain.VarScope, n
 // SetInScope writes a variable for an agent, respecting closed environments, and returns its id.
 //
 //wails:ignore
-func (s *Environments) SetInScope(ctx context.Context, scope domain.EnvScope, name, value string, secret bool) (string, error) {
-	name = strings.TrimSpace(name)
-	if !domain.IsVariableName(name) {
-		return "", fmt.Errorf("variable name %q: %w", name, domain.ErrNotAllowed)
-	}
-	workspace, state, err := s.writable(ctx, scope)
-	if err != nil {
-		return "", err
-	}
-	return s.setByName(ctx, workspace, state, scope, name, value, secret)
+func (s *Environments) SetInScope(ctx context.Context, scope domain.EnvScope, name, value string, secret bool) (id string, err error) {
+	err = s.editScope(ctx, scope, func(vars []domain.Variable) ([]domain.Variable, error) {
+		vars, id, err = s.setByName(vars, name, value, secret)
+		return vars, err
+	})
+	return id, err
 }
 
 func (s *Environments) write(ctx context.Context, scope domain.VarScope, name, value string, secret bool) error {
-	name = strings.TrimSpace(name)
-	if !domain.IsVariableName(name) {
-		return fmt.Errorf("variable name %q: %w", name, domain.ErrNotAllowed)
-	}
-	workspace, state, err := s.load(ctx)
-	if err != nil {
-		return err
-	}
-	where := domain.EnvScope{}
-	switch scope {
-	case domain.ScopeEnvironment:
-		if _, ok := state.Find(state.ActiveID); !ok {
-			return domain.Refuse(domain.CodeNoEnvironment, domain.ErrNotAllowed, nil)
+	return s.edit(ctx, func(ctx context.Context, workspace string, state domain.EnvState) error {
+		where := domain.EnvScope{}
+		switch scope {
+		case domain.ScopeEnvironment:
+			if _, ok := state.Find(state.ActiveID); !ok {
+				return domain.Refuse(domain.CodeNoEnvironment, domain.ErrNotAllowed, nil)
+			}
+			where.Environment = state.ActiveID
+		case domain.ScopeGlobals:
+		default:
+			return fmt.Errorf("scope %q: %w", scope, domain.ErrNotAllowed)
 		}
-		where.Environment = state.ActiveID
-	case domain.ScopeGlobals:
-	default:
-		return fmt.Errorf("scope %q: %w", scope, domain.ErrNotAllowed)
-	}
-	_, err = s.setByName(ctx, workspace, state, where, name, value, secret)
-	return err
+		return s.rewrite(ctx, workspace, where, func(vars []domain.Variable) ([]domain.Variable, error) {
+			vars, _, err := s.setByName(vars, name, value, secret)
+			return vars, err
+		})
+	})
 }
 
-func (s *Environments) setByName(ctx context.Context, workspace string, state domain.EnvState,
-	scope domain.EnvScope, name, value string, secret bool) (string, error) {
-	vars := slices.Clone(state.Variables(scope))
+// setByName gives the variable of a name a value, adding it when the list has none, and returns its id.
+// A secret stays one.
+func (s *Environments) setByName(
+	vars []domain.Variable,
+	name, value string,
+	secret bool,
+) ([]domain.Variable, string, error) {
+	name = strings.TrimSpace(name)
+	if !domain.IsVariableName(name) {
+		return nil, "", fmt.Errorf("variable name %q: %w", name, domain.ErrNotAllowed)
+	}
 	at := indexOf(vars, name)
 	if at < 0 {
 		vars = append(vars, domain.Variable{ID: s.ids(), Name: name, Kind: domain.VariableText, Enabled: true})
@@ -437,15 +531,7 @@ func (s *Environments) setByName(ctx context.Context, workspace string, state do
 	if secret {
 		vars[at].Kind = domain.VariableSecret
 	}
-	return vars[at].ID, s.saveScope(ctx, workspace, scope, vars)
-}
-
-// saveScope numbers variables in display order before persisting them.
-func (s *Environments) saveScope(ctx context.Context, workspace string, scope domain.EnvScope, vars []domain.Variable) error {
-	for index := range vars {
-		vars[index].Position = index + 1
-	}
-	return s.store.SaveScope(ctx, workspace, nil, scope, vars)
+	return vars, vars[at].ID, nil
 }
 
 // load is the workspace a call works in and what it holds. The workspace is resolved once and travels, so
@@ -459,51 +545,42 @@ func (s *Environments) load(ctx context.Context) (string, domain.EnvState, error
 	return workspace, state, err
 }
 
-// writable is load for a write into a scope a person may have closed. The globals never close.
-func (s *Environments) writable(ctx context.Context, scope domain.EnvScope) (string, domain.EnvState, error) {
-	if scope.Environment == "" && scope.Collection != "" {
-		return "", domain.EnvState{}, fmt.Errorf("variable scope %+v: %w", scope, domain.ErrNotAllowed)
-	}
-	workspace, state, err := s.load(ctx)
-	if err != nil || scope.Environment == "" {
-		return workspace, state, err
+// writable refuses a scope whose environment is missing or closed by a person. The globals and a
+// collection's own variables never close.
+func writable(state domain.EnvState, scope domain.EnvScope) error {
+	if scope.Environment == "" {
+		return nil
 	}
 	env, ok := state.Find(scope.Environment)
 	if !ok {
-		return "", domain.EnvState{}, environmentNotFound(scope.Environment)
+		return environmentNotFound(scope.Environment)
 	}
 	if env.Readonly {
-		return "", domain.EnvState{}, domain.Refuse(domain.CodeEnvironmentReadOnly, domain.ErrNotAllowed, nil)
+		return domain.Refuse(domain.CodeEnvironmentReadOnly, domain.ErrNotAllowed, nil)
 	}
-	return workspace, state, nil
+	return nil
 }
 
 // savedVariables validates the sent list: usable trimmed names unique in the set, unique ids, text
-// or secret kinds, ordered positions, and withheld secrets kept from storage.
-func savedVariables(held, sent []domain.Variable) ([]domain.Variable, error) {
+// or secret kinds, and withheld secrets kept from storage.
+func savedVariables(scope domain.EnvScope, held, sent []domain.Variable) ([]domain.Variable, error) {
 	stored := map[string]domain.Variable{}
 	for _, v := range held {
 		stored[v.ID] = v
 	}
 	out := make([]domain.Variable, 0, len(sent))
-	ids, names := map[string]bool{}, map[string]bool{}
-	for i, v := range sent {
-		v.Name = strings.TrimSpace(v.Name)
-		if v.ID == "" || ids[v.ID] {
+	for _, v := range sent {
+		if v.ID == "" || indexOfID(out, v.ID) >= 0 {
 			return nil, fmt.Errorf("variable id %q: %w", v.ID, domain.ErrNotAllowed)
 		}
-		if v.Name != "" && !domain.IsVariableName(v.Name) {
-			return nil, fmt.Errorf("variable name %q: %w", v.Name, domain.ErrNotAllowed)
+		if err := checkName(scope, out, &v); err != nil {
+			return nil, err
 		}
-		if v.Name != "" && names[v.Name] {
-			return nil, domain.NameTaken()
-		}
-		ids[v.ID], names[v.Name] = true, true
 		v.Kind = kindFor(v.Kind == domain.VariableSecret)
 		if v.Value == "" && v.HasValue {
 			v.Value = stored[v.ID].Value
 		}
-		v.HasValue, v.Position = false, i+1
+		v.HasValue = false
 		out = append(out, v)
 	}
 	return out, nil

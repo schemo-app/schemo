@@ -689,6 +689,23 @@ test('saving a draft as a collection request replaces the editor that owned the 
   assert.notEqual(rendered(root, 'RequestBuilder'), original)
 })
 
+test('only a tab that holds a request is asked about its draft', async () => {
+  ports.services.Draft.OpenNode = async id => ({ node: { id, responses: [] }, draft: { id, url: 'kept', body: '' } })
+  await content.warmContent({ id: 'page', kind: TabKind.TabKindHistory })
+  await content.warmContent({ id: 'editor', kind: TabKind.TabKindRequest, ref: 'kept-node' })
+
+  assert.equal(content.requestOf('page'), null)
+  assert.equal(content.requestOf('never opened'), null)
+  assert.equal(content.requestOf('editor').node.value.node.id, 'kept-node')
+  assert.equal(content.draftById('kept-node').url, 'kept')
+  assert.equal(content.draftById('absent'), null)
+  assert.deepEqual(content.editorsOf(new Set(['kept-node', 'absent'])), [content.requestOf('editor')])
+  assert.equal(await content.askUnsaved('page'), true)
+
+  content.dropContent('page')
+  content.dropContent('editor')
+})
+
 test('closing a tab discards late reads and disposes its Vue watchers', async () => {
   const reading = deferred()
   ports.services.Draft.OpenNode = () => reading.promise

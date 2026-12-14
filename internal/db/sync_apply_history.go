@@ -35,6 +35,9 @@ func (s *Store) ApplyHistoryPage(
 			}
 		}
 
+		if len(changes) > 0 {
+			tx.touched(entityRecord, workspaceID)
+		}
 		query, args := insertRow("workspace_sync", []column{
 			{"workspace_id", workspaceID},
 			{"last_history_seq", cursor},
@@ -245,6 +248,7 @@ func (s *Store) ApplyHistorySnapshot(
 			return err
 		}
 
+		tx.touched(entityRecord, workspaceID)
 		return upsert(ctx, tx, "workspace_sync", []column{
 			{"workspace_id", workspaceID},
 			{"last_history_seq", head},

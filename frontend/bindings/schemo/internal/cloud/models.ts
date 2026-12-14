@@ -168,8 +168,6 @@ export interface SyncStatus {
     "failure"?: domain$0.Failure | null;
     "conflict"?: Conflict | null;
     "roundAt"?: number;
-    "contentAt"?: number;
-    "historyAt"?: number;
 
     /**
      * RetryAt is when the engine will try the round that failed again, zero when the last round was

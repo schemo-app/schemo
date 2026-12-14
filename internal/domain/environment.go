@@ -70,12 +70,15 @@ func (s EnvState) Find(id string) (Environment, bool) {
 	return Environment{}, false
 }
 
-// EnvScope names where a variable lives: one environment, one collection's block in it, or the
-// globals that always apply.
+// EnvScope names where a variable lives: one environment, one collection's block in it, a collection's
+// own variables when no environment is named, or the globals that always apply.
 type EnvScope struct {
 	Environment string `json:"environment,omitempty"`
 	Collection  string `json:"collection,omitempty"`
 }
+
+// OfCollection says whether the scope is a collection's own variables, which its row holds.
+func (s EnvScope) OfCollection() bool { return s.Environment == "" && s.Collection != "" }
 
 // Variables returns the values in one scope; the zero scope is the workspace globals.
 func (s EnvState) Variables(scope EnvScope) []Variable {
@@ -110,23 +113,13 @@ type EnvImport struct {
 	Created []string `json:"created"`
 	Added   int      `json:"added"`
 	Kept    int      `json:"kept"`
-	State   EnvState `json:"state"`
 }
 
-// Imported is the tree after an import, and the collection each of the file's collections now
-// answers to in the environments: itself at the top level, the collection it went into otherwise.
+// Imported is the collection each of the file's collections now answers to in the environments (itself
+// at the top level, the collection it went into otherwise) and the ones created.
 type Imported struct {
-	Tree    []Collection
 	Targets []string
 	Created []string
-}
-
-// Resolution is what a `{{token}}` resolves to, with where it came from so the tooltip can say it.
-type Resolution struct {
-	Value    string       `json:"value,omitempty"`
-	Source   string       `json:"source"`
-	Kind     VariableKind `json:"kind"`
-	HasValue bool         `json:"hasValue"`
 }
 
 // Scripts run around a request. Nil means not set here; levels do not override each other.

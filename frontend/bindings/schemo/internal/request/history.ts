@@ -40,7 +40,7 @@ export function Clear(ids: string[] | null): $CancellablePromise<void> {
 }
 
 /**
- * ClearAll removes all history for the active workspace and notifies observers.
+ * ClearAll removes all history for the active workspace and says how many records that was.
  */
 export function ClearAll(): $CancellablePromise<number> {
     return $Call.ByID(3890246054);

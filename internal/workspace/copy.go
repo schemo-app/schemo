@@ -10,138 +10,102 @@ import (
 	"schemo/internal/platform"
 )
 
-// Duplicate copies a collection or a node into the same place, under a name that says what it is.
+// Duplicate copies a collection or a node to the end of its level, under a name that says what it is.
 // Ids are minted anew: the copy is a second thing, not the same thing twice.
-func (s *Collections) Duplicate(
-	ctx context.Context,
-	id string,
-	suffix string,
-) error {
-	workspace, err := s.scope.ActiveWorkspace(ctx)
-	if err != nil {
-		return err
-	}
-	if collection, ok, err := s.collection(ctx, workspace, id); err != nil {
-		return err
-	} else if ok {
-		return s.duplicateCollection(ctx, workspace, collection, suffix)
-	}
-
-	tree, err := s.store.Collections(ctx, workspace)
-	if err != nil {
-		return err
-	}
-	node, ok := findNode(tree, id)
-	if !ok {
-		return fmt.Errorf("node %s: %w", id, domain.ErrNotFound)
-	}
-	position, err := s.store.NextPosition(ctx, workspace, node.CollectionID)
-	if err != nil {
-		return err
-	}
-
-	copied, err := s.copyNode(ctx, node, node.CollectionID, node.Name+suffix, position)
-	if err != nil {
-		return err
-	}
-	return s.store.SaveNode(ctx, copied)
+func (s *Collections) Duplicate(ctx context.Context, id string, suffix string) error {
+	return s.edit(ctx, "duplicating "+id, func(ctx context.Context, workspace string) error {
+		tree, err := s.store.Collections(ctx, workspace)
+		if err != nil {
+			return err
+		}
+		at, ok := domain.Find(tree, id)
+		if !ok {
+			return fmt.Errorf("node %s: %w", id, domain.ErrNotFound)
+		}
+		if at.Node != nil {
+			position, err := s.store.NextPosition(ctx, workspace, at.Node.CollectionID)
+			if err != nil {
+				return err
+			}
+			return s.copyNode(ctx, id, at.Node.CollectionID, clip(at.Node.Name+suffix), position)
+		}
+		position, err := s.store.NextPosition(ctx, workspace, at.Collection.ParentID)
+		if err != nil {
+			return err
+		}
+		top := *at.Collection
+		top.Name, top.Position = clip(top.Name+suffix), position
+		copied, err := s.copyCollection(ctx, workspace, top, top.ParentID)
+		if err != nil || top.ParentID != "" {
+			return err
+		}
+		return s.copyBlocks(ctx, workspace, id, copied)
+	})
 }
 
-// The tree is read with its request fields left out, so every request is read again on the way in
-// — a copy that lost its headers would be worse than no copy at all.
-func (s *Collections) duplicateCollection(
-	ctx context.Context,
-	workspace string,
-	collection domain.Collection,
-	suffix string,
-) error {
-	position, err := s.store.NextPosition(ctx, workspace, collection.ParentID)
-	if err != nil {
-		return err
-	}
-
-	copied, err := s.copyCollection(ctx, collection, collection.ParentID, position,
-		clip(collection.Name+suffix))
-	if err != nil {
-		return err
-	}
-	if err := s.saveTree(ctx, workspace, copied); err != nil {
-		return err
-	}
-	if collection.ParentID != "" {
-		return nil
-	}
-	return s.store.CopyBlocks(ctx, workspace, collection.ID, copied[0].collection.ID, s.ids)
-}
-
-// copyCollection builds the copy in memory first so a failure leaves nothing half-written, reading
-// content from the store rather than the given row.
+// copyCollection writes a collection again under a parent, with everything in it, and returns its new id.
 func (s *Collections) copyCollection(
 	ctx context.Context,
+	workspace string,
 	row domain.Collection,
 	parentID string,
-	position int64,
-	name string,
-) ([]pendingLevel, error) {
-	copied := domain.Collection{
-		ID:          s.ids(),
-		Name:        name,
-		Description: row.Description,
-		ParentID:    parentID,
-		Position:    position,
-		Auth:        row.Auth,
-		// The variables are the copy's own, for the reason the rows are: a variable is addressed by its
-		// id, and one id naming a variable in two collections is one variable in two places.
-		Variables: copyVariables(s.ids, row.Variables),
-		Items:     []domain.CollectionNode{},
-		Children:  []domain.Collection{},
+) (string, error) {
+	copied := row
+	copied.ID, copied.ParentID, copied.CreatedAt, copied.UpdatedAt = s.ids(), parentID, 0, 0
+	// The variables are the copy's own, for the reason the rows are: a variable is addressed by its
+	// id, and one id naming a variable in two collections is one variable in two places.
+	copied.Variables = copyVariables(s.ids, row.Variables)
+	if err := s.store.SaveCollection(ctx, workspace, copied); err != nil {
+		return "", err
 	}
-
 	for _, node := range row.Items {
-		child, err := s.copyNode(ctx, node, copied.ID, node.Name, node.Position)
-		if err != nil {
-			return nil, err
+		if err := s.copyNode(ctx, node.ID, copied.ID, node.Name, node.Position); err != nil {
+			return "", err
 		}
-		copied.Items = append(copied.Items, child)
 	}
-
-	// The copy is a second level, so what the original ran around its requests goes with it — read at
-	// the end, because SaveScripts writes to the row the copy does not have yet.
-	out := []pendingLevel{{collection: copied, from: row.ID}}
 	for _, child := range row.Children {
-		nested, err := s.copyCollection(ctx, child, copied.ID, child.Position, child.Name)
-		if err != nil {
-			return nil, err
+		if _, err := s.copyCollection(ctx, workspace, child, copied.ID); err != nil {
+			return "", err
 		}
-		out = append(out, nested...)
 	}
-	return out, nil
+	return copied.ID, nil
 }
 
-func (s *Collections) copyNode(
-	ctx context.Context,
-	row domain.CollectionNode,
-	collectionID string,
-	name string,
-	position int64,
-) (domain.CollectionNode, error) {
-	node, err := s.store.Node(ctx, row.ID)
+// copyBlocks gives a copied collection what every environment holds for the original.
+func (s *Collections) copyBlocks(ctx context.Context, workspace, from, to string) error {
+	state, err := s.store.EnvState(ctx, workspace)
 	if err != nil {
-		return domain.CollectionNode{}, err
+		return err
 	}
-	copied := node
-	copied.ID = s.ids()
-	copied.CollectionID = collectionID
-	copied.Name = name
-	copied.Position = position
+	for _, env := range state.Environments {
+		block := env.Block(from)
+		if len(block) == 0 {
+			continue
+		}
+		scope := domain.EnvScope{Environment: env.ID, Collection: to}
+		if err := s.store.SaveScope(ctx, workspace, scope, copyVariables(s.ids, block)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// copyNode writes a request again in a collection. It is read whole: the tree leaves its fields out,
+// and a copy that lost its headers would be worse than no copy at all.
+func (s *Collections) copyNode(ctx context.Context, id, collectionID, name string, position int64) error {
+	node, err := s.store.Node(ctx, id)
+	if err != nil {
+		return err
+	}
+	node.ID, node.CollectionID, node.Name, node.Position = s.ids(), collectionID, name, position
+	node.CreatedAt, node.UpdatedAt = 0, 0
 	// The rows are the copy's own: a row is addressed by its id, and one id naming a row in two
-	// requests is one row in two places. The copy is a second thing, rows and all.
-	copied.Params = copyRows(s.ids, node.Params)
-	copied.Headers = copyRows(s.ids, node.Headers)
-	copied.PathParams = copyRows(s.ids, node.PathParams)
-	// The skip list names jar cookies, so it is copied as is, not re-minted.
-	copied.Form = copyFormRows(s.ids, node.Form)
-	return copied, nil
+	// requests is one row in two places.
+	node.Params = copyRows(s.ids, node.Params)
+	node.Headers = copyRows(s.ids, node.Headers)
+	node.PathParams = copyRows(s.ids, node.PathParams)
+	node.Form = copyFormRows(s.ids, node.Form)
+	return s.store.SaveNode(ctx, node)
 }
 
 // minted gives each copied row a new id, copying the rows out rather than touching the caller's slice.
@@ -189,55 +153,4 @@ func copyFormRows(ids platform.IDGen, rows []domain.FormRow) []domain.FormRow {
 
 func copyVariables(ids platform.IDGen, variables []domain.Variable) []domain.Variable {
 	return minted(ids, variables, func(v *domain.Variable) *string { return &v.ID })
-}
-
-// pendingLevel is a level to write, with its scripts beside it, since SaveScripts needs the row to exist.
-type pendingLevel struct {
-	collection domain.Collection
-	from       string
-	scripts    *domain.Scripts
-}
-
-// saveTree writes built levels parents first: a row's parent has to exist before it does. The list
-// comes pre-order, so the order it is given in is the order it writes in.
-func (s *Collections) saveTree(
-	ctx context.Context,
-	workspace string,
-	pending []pendingLevel,
-) error {
-	for _, level := range pending {
-		if err := s.store.SaveCollection(ctx, workspace, level.collection); err != nil {
-			return err
-		}
-		if err := s.saveScripts(ctx, workspace, level); err != nil {
-			return err
-		}
-		for _, node := range level.collection.Items {
-			if err := s.store.SaveNode(ctx, node); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (s *Collections) saveScripts(
-	ctx context.Context,
-	workspace string,
-	level pendingLevel,
-) error {
-	if level.scripts != nil {
-		return s.store.SaveScripts(ctx, workspace, level.collection.ID, level.scripts)
-	}
-	if level.from == "" {
-		return nil
-	}
-	scripts, err := s.store.Scripts(ctx, workspace, level.from)
-	if err != nil {
-		return err
-	}
-	if scripts == nil {
-		return nil
-	}
-	return s.store.SaveScripts(ctx, workspace, level.collection.ID, scripts)
 }

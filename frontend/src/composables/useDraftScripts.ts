@@ -42,8 +42,8 @@ export function useDraftScripts(level: () => string | null) {
 
   async function saveScripts(pre: string, post: string, off: { pre: boolean; post: boolean }) {
     const id = level()
-    if (!id) return
-    await writeScripts(id, async () => pre.trim() || post.trim()
+    if (!id) return true
+    return await writeScripts(id, async () => pre.trim() || post.trim()
       ? { pre, post, preOff: off.pre && !!pre.trim(), postOff: off.post && !!post.trim() }
       : null
     )

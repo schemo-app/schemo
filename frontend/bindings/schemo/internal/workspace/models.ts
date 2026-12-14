@@ -6,20 +6,12 @@
 import * as domain$0 from "../domain/models.js";
 
 /**
- * Changed is what a window receives when the workspace on screen moves.
- */
-export interface Changed {
-    "workspace": domain$0.Workspace;
-}
-
-/**
  * CollectionPatch is the fields of a collection or request to change; nil leaves one as it is.
  */
 export interface CollectionPatch {
     "name"?: string | null;
     "description"?: string | null;
     "auth"?: domain$0.Auth | null;
-    "variables"?: domain$0.Variable[] | null;
 }
 
 /**

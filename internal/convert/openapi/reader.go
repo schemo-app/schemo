@@ -221,7 +221,8 @@ func (r *reader) request(
 	address := r.server + path
 	query := []string{}
 
-	for _, param := range append(append([]parameter{}, shared...), op.Parameters...) {
+	op.Parameters = withShared(shared, op.Parameters)
+	for _, param := range op.Parameters {
 		r.parameter(&node, param, &address, &query)
 	}
 
@@ -233,6 +234,17 @@ func (r *reader) request(
 	node.URL = address
 	node.Auth = r.operationAuth(op)
 	return node
+}
+
+// withShared is what an operation takes: its path's parameters and its own, which replace the shared
+// ones of the same name and place.
+func withShared(shared, own []parameter) []parameter {
+	out := slices.DeleteFunc(slices.Clone(shared), func(one parameter) bool {
+		return slices.ContainsFunc(own, func(mine parameter) bool {
+			return mine.Name == one.Name && mine.In == one.In
+		})
+	})
+	return append(out, own...)
 }
 
 // responsesOf is one example for each status the operation declares, or one for each named example

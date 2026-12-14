@@ -29,7 +29,7 @@ func (s *Store) draft(ctx context.Context, q querier, workspaceID string, id dom
 }
 
 func (s *Store) Draft(ctx context.Context, workspaceID string, id domain.DraftID) (domain.Draft, error) {
-	held, err := s.draft(ctx, s.db, workspaceID, id)
+	held, err := s.draft(ctx, s.conn(ctx), workspaceID, id)
 	return held.Draft, err
 }
 
@@ -56,6 +56,6 @@ func (s *Store) SaveDraft(ctx context.Context, workspaceID string, draft domain.
 }
 
 func (s *Store) DeleteDraft(ctx context.Context, workspaceID string, id domain.DraftID) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM entities WHERE id = ?`, draftKey(workspaceID, id))
+	_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM entities WHERE id = ?`, draftKey(workspaceID, id))
 	return err
 }

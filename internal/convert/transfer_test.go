@@ -113,7 +113,7 @@ func newHarness(t *testing.T) *harness {
 		remote:       &fakeRemote{},
 		commands:     &fakeCommands{},
 	}
-	h.transfer = NewTransfer(h.collections, h.environments, workspace.NewWorkspaces(store, ids, nil, nil, nil, nil),
+	h.transfer = NewTransfer(h.collections, h.environments, workspace.NewWorkspaces(store, ids, nil, nil, nil),
 		platform.NewFileReader(), h.remote, h.commands, ids, nil, nil)
 	return h
 }
@@ -301,9 +301,6 @@ func TestApplyWritesWhatThePreviewRead(t *testing.T) {
 		t.Errorf("imported children = %+v, want the folder with the request inside it",
 			written.Children)
 	}
-	if len(summary.Tree) != 1 || summary.Tree[0].ID != tree[0].ID {
-		t.Errorf("summary tree = %+v, want the tree as it now is", summary.Tree)
-	}
 	if summary.Collections != 1 || summary.Requests != 3 || summary.Name != "Ledger" {
 		t.Errorf("summary = %+v, want the counts of what was written", summary)
 	}
@@ -397,8 +394,8 @@ func TestApplyImportsEnvironmentsWithoutActivating(t *testing.T) {
 	if state.ActiveID != previous {
 		t.Errorf("active = %q, want the environment that was active before", state.ActiveID)
 	}
-	if summary.Environments != 1 || summary.EnvState == nil || summary.EnvState.ActiveID != previous {
-		t.Errorf("summary = %+v, want the imported environment and the list as it was", summary)
+	if summary.Environments != 1 {
+		t.Errorf("summary = %+v, want the imported environment counted", summary)
 	}
 }
 
@@ -511,8 +508,8 @@ func TestImportFromWorkspaceCopiesTheCollectionsWhole(t *testing.T) {
 	if summary.Collections != 1 || summary.Requests != 2 || summary.Name != "Payments" {
 		t.Errorf("summary = %+v, want the counts of what was copied", summary)
 	}
-	if len(summary.Tree) != 1 || summary.Tree[0].ID != parent || len(summary.Tree[0].Children) != 1 {
-		t.Errorf("summary tree = %+v, want the tree as it now is", summary.Tree)
+	if tree := h.tree(); len(tree) != 1 || tree[0].ID != parent || len(tree[0].Children) != 1 {
+		t.Errorf("tree = %+v, want the copy inside its parent", tree)
 	}
 
 	_, err = h.transfer.ImportFromWorkspace(ctx, "other", nil, "")

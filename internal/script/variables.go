@@ -10,32 +10,38 @@ import (
 // maxRuns is how many run scopes are kept; a finished run's scope is never read again.
 const maxRuns = 32
 
+// scriptVariables are the scopes one pass reads and writes, in the workspace of its request.
 type scriptVariables struct {
-	ctx   context.Context
-	owner *Scripts
-	run   string
+	ctx    context.Context
+	owner  *Scripts
+	stored Variables
+	run    string
+}
+
+func (s *Scripts) variables(ctx context.Context, workspace, run string) scriptVariables {
+	return scriptVariables{ctx: ctx, owner: s, stored: s.vars(workspace), run: run}
 }
 
 // Lookup searches the run scope, the environment, then the globals, as a request resolves; a named
 // scope reads only that one.
 func (v scriptVariables) Lookup(scope domain.VarScope, name string) (string, bool, error) {
 	if scope != domain.ScopeRun {
-		return v.owner.vars.Variable(v.ctx, scope, name)
+		return v.stored.Variable(v.ctx, scope, name)
 	}
 	if value, ok := v.owner.runVariable(v.run, name); ok {
 		return value, true, nil
 	}
-	value, ok, err := v.owner.vars.Variable(v.ctx, domain.ScopeEnvironment, name)
+	value, ok, err := v.stored.Variable(v.ctx, domain.ScopeEnvironment, name)
 	if err != nil || ok {
 		return value, ok, err
 	}
-	return v.owner.vars.Variable(v.ctx, domain.ScopeGlobals, name)
+	return v.stored.Variable(v.ctx, domain.ScopeGlobals, name)
 }
 
 // Set writes to the scope given. Run-scope values last for the run only; the other scopes are stored.
 func (v scriptVariables) Set(scope domain.VarScope, name string, value string) error {
 	if scope != domain.ScopeRun {
-		err := v.owner.vars.SetVariable(v.ctx, scope, name, value)
+		err := v.stored.SetVariable(v.ctx, scope, name, value)
 		return v.owner.keptForTheRun(v.run, name, value, err)
 	}
 	v.owner.setRunVariable(v.run, name, value)

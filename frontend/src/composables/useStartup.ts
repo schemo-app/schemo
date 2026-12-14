@@ -5,9 +5,6 @@ import type { StartupStatus } from '../../bindings/schemo/internal/desktop'
 import { t, te } from '../i18n'
 import { callOrToast } from '../lib/calls'
 import { hideSplash } from '../lib/splash'
-import { useCollectionsStore } from '../stores/collections'
-import { useEnvironmentsStore } from '../stores/environments'
-import { useRecordsStore } from '../stores/records'
 import { useAccount } from './useAccount'
 import { usePlan } from './usePlan'
 import { useSessionPersistence } from './useSessionPersistence'
@@ -15,12 +12,9 @@ import { useSessionPersistence } from './useSessionPersistence'
 /** The window's start: whether the backend came up, what failed when it did not, and loading the
  *  session once it did. The splash stays until the first answer is in, either way. */
 export function useStartup() {
-  const records = useRecordsStore()
-  const collections = useCollectionsStore()
-  const environments = useEnvironmentsStore()
   const { loadPlan, refreshPlan } = usePlan()
   const { checkServer } = useAccount()
-  const loadSession = useSessionPersistence(records, environments)
+  const loadSession = useSessionPersistence()
 
   const status = ref<StartupStatus | null>(null)
   const retrying = ref(false)
@@ -40,7 +34,6 @@ export function useStartup() {
     await Promise.all([
       callOrToast(loadSession(), 'startup.readFailed'),
       loadPlan(),
-      collections.load(),
     ])
   }
 

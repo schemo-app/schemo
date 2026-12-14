@@ -292,8 +292,9 @@ func TestASavedRequestSendsWithASecretAndExportsWithoutIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.Requests != 1 || len(summary.Tree) != 2 {
-		t.Fatalf("import summary = %+v", summary)
+	tree, err := device.Collections.Tree(ctx)
+	if err != nil || summary.Requests != 1 || len(tree) != 2 {
+		t.Fatalf("import summary = %+v, tree = %+v, %v", summary, tree, err)
 	}
 }
 
@@ -379,8 +380,8 @@ func TestACollectionRunSendsEveryRequestAndRecordsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	variables := []domain.Variable{{ID: "v", Name: "version", Value: "2", Enabled: true}}
-	if err := device.Collections.Update(ctx, first.CollectionID,
-		workspace.CollectionPatch{Variables: &variables}); err != nil {
+	if err := device.Environments.SaveVariables(ctx,
+		domain.EnvScope{Collection: first.CollectionID}, variables); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := device.Collections.CreateNode(ctx, workspace.RequestDraft{

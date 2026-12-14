@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -90,5 +91,101 @@ func TestQueuedChangesNotifyOnlyAfterSuccessfulCommit(t *testing.T) {
 				t.Fatalf("callback error lost its identity: %v", err)
 			}
 		})
+	}
+}
+
+func TestAtomicSavesEverythingOrNothing(t *testing.T) {
+	store := newMigratedStore(t)
+	ctx := t.Context()
+	woken, announced := 0, 0
+	inside := true
+	store.wake = func(string) { woken++ }
+	store.notify = func(domain.Changed) {
+		if inside {
+			t.Error("a change was announced before it was saved")
+		}
+		announced++
+	}
+	write := func(ctx context.Context) error {
+		if err := store.SaveCollection(ctx, ws, domain.Collection{ID: "col-1", Name: "Shop"}); err != nil {
+			return err
+		}
+		if _, err := store.Collection(ctx, ws, "col-1"); err != nil {
+			return err
+		}
+		return store.Atomic(ctx, "inner", func(ctx context.Context) error {
+			return store.SaveEnvironment(ctx, ws, domain.Environment{ID: "env-1", Name: "Local"})
+		})
+	}
+
+	failed := errors.New("failed")
+	err := store.Atomic(ctx, "outer", func(ctx context.Context) error {
+		if err := write(ctx); err != nil {
+			return err
+		}
+		return failed
+	})
+	if !errors.Is(err, failed) {
+		t.Fatalf("Atomic = %v, want the failure of its last step", err)
+	}
+	if _, err := store.Collection(ctx, ws, "col-1"); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("the collection of a failed operation = %v, want not found", err)
+	}
+	if state, err := store.EnvState(ctx, ws); err != nil || len(state.Environments) != 0 {
+		t.Errorf("EnvState after a failed operation = %+v, %v", state, err)
+	}
+	if woken != 0 || announced != 0 {
+		t.Errorf("a failed operation woke the sync %d times and announced %d changes", woken, announced)
+	}
+
+	if err := store.Atomic(ctx, "outer", func(ctx context.Context) error {
+		defer func() { inside = false }()
+		return write(ctx)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Collection(ctx, ws, "col-1"); err != nil {
+		t.Errorf("the saved collection: %v", err)
+	}
+	if woken != 1 || announced != 2 {
+		t.Errorf("one operation woke the sync %d times and announced %d changes, want 1 and 2", woken, announced)
+	}
+}
+
+// Every window draws the list of workspaces, the open one and the history from what is announced here.
+func TestWorkspaceAndHistoryChangesAreAnnounced(t *testing.T) {
+	store := newMigratedStore(t)
+	ctx := t.Context()
+	if err := store.SaveRecord(ctx, ws, sampleRecord("rec-1", domain.SourceManual)); err != nil {
+		t.Fatal(err)
+	}
+	var notices []domain.Changed
+	store.SetNotify(func(change domain.Changed) { notices = append(notices, change) })
+	workspaces := domain.Changed{Kind: string(domain.EntityWorkspace)}
+	for _, step := range []struct {
+		name string
+		do   func() error
+		want []domain.Changed
+	}{
+		{"made", func() error {
+			return store.SaveWorkspace(ctx, domain.Workspace{ID: team, Name: "Team", Kind: domain.WorkspaceTeam})
+		}, []domain.Changed{workspaces}},
+		{"opened", func() error { return store.SetActiveWorkspace(ctx, team) }, []domain.Changed{workspaces}},
+		{"opened again", func() error { return store.SetActiveWorkspace(ctx, team) }, nil},
+		{"deleted", func() error { return store.DeleteWorkspace(ctx, team) }, []domain.Changed{workspaces}},
+		{"environment picked", func() error { return store.SetActiveEnvironment(ctx, ws, "") },
+			[]domain.Changed{{Kind: string(domain.EntityEnvironment), Workspace: ws}}},
+		{"history cleared", func() error {
+			_, err := store.DeleteAllRecords(ctx, ws)
+			return err
+		}, []domain.Changed{{Kind: string(domain.EntityRecord), Workspace: ws}}},
+	} {
+		notices = nil
+		if err := step.do(); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if !slices.Equal(notices, step.want) {
+			t.Errorf("%s: announced %+v, want %+v", step.name, notices, step.want)
+		}
 	}
 }

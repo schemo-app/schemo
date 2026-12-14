@@ -6,10 +6,8 @@ package workspace
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 
-	"schemo/internal/db"
 	"schemo/internal/domain"
 )
 
@@ -29,12 +27,12 @@ func (s *Collections) WholeLevel(ctx context.Context, workspace, id string) (dom
 	if err != nil {
 		return domain.Collection{}, "", err
 	}
-	level, ok := findCollection(tree, id)
+	at, ok := findCollection(tree, id)
 	if !ok {
 		return domain.Collection{}, "", collectionNotFound(id)
 	}
-	full, err := s.fullCollection(ctx, workspace, level)
-	return full, rootOf(tree, id), err
+	full, err := s.fullCollection(ctx, *at.Collection)
+	return full, at.Root(), err
 }
 
 // SpecLink is where this device reads a collection's description; false when it keeps no such place.
@@ -58,34 +56,56 @@ func (s *Collections) SpecSnapshot(ctx context.Context, id string) (json.RawMess
 	return s.store.SpecSnapshot(ctx, id)
 }
 
-// WriteUpdate writes an update from a description and answers with the tree to draw.
+// WriteUpdate writes an update from a description whole: new folders
+// parents first, changed levels, requests, deletions, what the description said and where this device
+// reads it.
 //
 //wails:ignore
 func (s *Collections) WriteUpdate(
 	ctx context.Context,
 	workspace string,
 	update domain.TreeUpdate,
-) ([]domain.Collection, error) {
-	for index := range update.Levels {
-		update.Levels[index].Name = clip(strings.TrimSpace(update.Levels[index].Name))
-	}
-	for index := range update.Patches {
-		patch := &update.Patches[index]
-		patch.Name = clip(strings.TrimSpace(patch.Name))
-		patch.Variables = numberedVariables(withVariablesIDs(s.ids, patch.Variables))
-	}
-	for index := range update.Requests {
-		node := &update.Requests[index]
-		node.Name = clip(strings.TrimSpace(node.Name))
-		node.Params = withIDs(s.ids, node.Params)
-		node.Headers = withIDs(s.ids, node.Headers)
-		node.PathParams = withIDs(s.ids, node.PathParams)
-		node.Form = withFormIDs(s.ids, node.Form)
-	}
-	if err := s.store.SaveTree(ctx, workspace, update); err != nil {
-		return nil, err
-	}
-	return s.store.Collections(ctx, workspace)
+) error {
+	return s.Atomic(ctx, "updating collection "+update.Link.CollectionID, func(ctx context.Context) error {
+		for _, level := range update.Levels {
+			level.Name = clip(strings.TrimSpace(level.Name))
+			if err := s.store.SaveCollection(ctx, workspace, level); err != nil {
+				return err
+			}
+		}
+		for _, patch := range update.Patches {
+			level, err := s.store.Collection(ctx, workspace, patch.ID)
+			if err != nil {
+				return err
+			}
+			level.Name, level.Description = clip(strings.TrimSpace(patch.Name)), patch.Description
+			level.Auth, level.Variables = patch.Auth, numberedVariables(withVariablesIDs(s.ids, patch.Variables))
+			if err := s.store.SaveCollection(ctx, workspace, level); err != nil {
+				return err
+			}
+		}
+		for _, node := range update.Requests {
+			node.Name = clip(strings.TrimSpace(node.Name))
+			if err := s.store.SaveNode(ctx, s.withRowIDs(node)); err != nil {
+				return err
+			}
+		}
+		for _, id := range update.Deleted {
+			if err := s.store.DeleteNode(ctx, id); err != nil {
+				return err
+			}
+		}
+		// An update that says nothing of the description must not erase what was kept.
+		if update.Snapshot != nil {
+			if err := s.store.SaveSpecSnapshot(ctx, update.Link.CollectionID, update.Snapshot); err != nil {
+				return err
+			}
+		}
+		if update.Link.Source.Location != "" {
+			return s.store.SaveSpecLink(ctx, workspace, update.Link)
+		}
+		return nil
+	})
 }
 
 func numberedVariables(variables []domain.Variable) []domain.Variable {
@@ -113,44 +133,34 @@ func (s *Environments) WriteBlocks(
 	workspace, collection string,
 	drafts []domain.EnvironmentDraft,
 ) error {
-	scoped := s.InWorkspace(workspace)
-	for _, draft := range drafts {
-		_, state, err := scoped.load(ctx)
-		if err != nil {
-			return err
-		}
-		name := strings.TrimSpace(draft.Name)
-		if runes := []rune(name); len(runes) > maxEnvironmentName {
-			name = string(runes[:maxEnvironmentName])
-		}
-		environment, found := findByName(state.Environments, name)
-		if found && environment.Readonly {
-			continue
-		}
-		var made *domain.Environment
-		if !found {
-			environment = domain.Environment{ID: s.ids(), Name: name, Color: draft.Color,
-				Position: nextEnvironmentPosition(state.Environments)}
-			made = &environment
-		}
-		var values []domain.Variable
-		for _, block := range draft.Blocks {
-			values = append(values, block.Variables...)
-		}
-		values = slices.Clone(values)
-		for index := range values {
-			if values[index].ID == "" {
-				values[index].ID = s.ids()
+	return s.store.Atomic(ctx, "writing the environment values of "+collection, func(ctx context.Context) error {
+		for _, draft := range drafts {
+			_, state, err := s.InWorkspace(workspace).load(ctx)
+			if err != nil {
+				return err
+			}
+			name := environmentName(draft.Name)
+			environment, found := findByName(state.Environments, name)
+			if found && environment.Readonly {
+				continue
+			}
+			if !found {
+				if environment, err = s.add(ctx, workspace, state, name, draft.Color); err != nil {
+					return err
+				}
+			}
+			var values []domain.Variable
+			for _, block := range draft.Blocks {
+				values = append(values, withVariablesIDs(s.ids, block.Variables)...)
+			}
+			for index := range values {
 				values[index].Kind = kindFor(values[index].Kind == domain.VariableSecret)
 			}
+			scope := domain.EnvScope{Environment: environment.ID, Collection: collection}
+			if err := s.store.SaveScope(ctx, workspace, scope, numberedVariables(values)); err != nil {
+				return err
+			}
 		}
-		writes := []db.ScopeWrite{{
-			Scope: domain.EnvScope{Environment: environment.ID, Collection: collection},
-			Vars:  numberedVariables(values),
-		}}
-		if err := s.store.SaveScopes(ctx, workspace, db.ScopeChanges{Environment: made, Scopes: writes}); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }

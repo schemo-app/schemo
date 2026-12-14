@@ -233,22 +233,3 @@ func TestARepublishReplacesTheRow(t *testing.T) {
 		t.Errorf("url = %q, want the address it was republished at", listed[0].URL)
 	}
 }
-
-// Forgetting a page is not taking it down — the server is — so the row goes and nothing else does.
-func TestForgettingAPageDropsTheRow(t *testing.T) {
-	store := newMigratedStore(t)
-	ctx := context.Background()
-	if err := store.SavePublication(ctx, page("col-1", ws)); err != nil {
-		t.Fatalf("SavePublication: %v", err)
-	}
-
-	if err := store.ForgetPublication(ctx, "col-1"); err != nil {
-		t.Fatalf("ForgetPublication: %v", err)
-	}
-
-	if _, known, err := store.Publication(ctx, "col-1"); err != nil {
-		t.Fatalf("Publication: %v", err)
-	} else if known {
-		t.Error("the page is still known after being forgotten")
-	}
-}

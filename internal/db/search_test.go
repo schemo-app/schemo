@@ -124,15 +124,15 @@ func TestFindEnvironmentsKeepsSecretValuesToThemselves(t *testing.T) {
 		domain.Environment{ID: "env-1", Name: "Local", Position: 0}); err != nil {
 		t.Fatalf("SaveEnvironment: %v", err)
 	}
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
 		ID: "v-text", Name: "role", Value: "admin", Kind: domain.VariableText, Enabled: true,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
 		ID: "v-secret", Name: "token", Value: "s3cr3t", Kind: domain.VariableSecret, Enabled: true,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
 	if err := store.SetActiveEnvironment(ctx, ws, "env-1"); err != nil {
 		t.Fatalf("SetActiveEnvironment: %v", err)

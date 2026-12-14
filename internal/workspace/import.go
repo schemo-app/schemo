@@ -4,7 +4,9 @@ package workspace
 // what leaves is read whole first — an export of what the window holds would be an export of names.
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"strings"
 
 	"schemo/internal/domain"
@@ -19,58 +21,38 @@ func (s *Collections) ImportCollections(
 	collections []domain.Collection,
 	parentID string,
 ) (domain.Imported, error) {
-	workspace, err := s.scope.ActiveWorkspace(ctx)
-	if err != nil {
-		return domain.Imported{}, err
-	}
-	root := ""
-	if parentID != "" {
+	imported := domain.Imported{Targets: make([]string, len(collections)), Created: make([]string, len(collections))}
+	err := s.edit(ctx, "importing collections", func(ctx context.Context, workspace string) error {
 		tree, err := s.store.Collections(ctx, workspace)
 		if err != nil {
-			return domain.Imported{}, err
+			return err
 		}
-		if root = rootOf(tree, parentID); root == "" {
-			return domain.Imported{}, collectionNotFound(parentID)
+		root := ""
+		if parentID != "" {
+			parent, ok := findCollection(tree, parentID)
+			if !ok {
+				return collectionNotFound(parentID)
+			}
+			root = parent.Root()
 		}
-	}
-	position, err := s.store.NextPosition(ctx, workspace, parentID)
-	if err != nil {
-		return domain.Imported{}, err
-	}
-	targets := make([]string, len(collections))
-	created := make([]string, len(collections))
-
-	// Everything is built before any of it is written: an import that failed halfway would leave a
-	// tree with half a file in it.
-	pending := []pendingLevel{}
-	for index, collection := range collections {
-		name, err := importName(collection.Name)
+		position, err := s.store.NextPosition(ctx, workspace, parentID)
 		if err != nil {
-			return domain.Imported{}, err
+			return err
 		}
-		imported := domain.Collection{
-			ID:          s.ids(),
-			Name:        name,
-			Description: strings.TrimSpace(collection.Description),
-			ParentID:    parentID,
-			Position:    position + int64(index),
-			Auth:        collection.Auth,
-			Scripts:     collection.Scripts,
-			// A file carries what a level answers for `{{tokens}}` and writes no ids with them: the ids are
-			// minted here, the way every other id of an import is.
-			Variables: withVariablesIDs(s.ids, collection.Variables),
+		for index, collection := range collections {
+			if collection.Name, err = importName(collection.Name); err != nil {
+				return err
+			}
+			collection.Position = position + int64(index)
+			id, err := s.adopt(ctx, workspace, collection, parentID)
+			if err != nil {
+				return err
+			}
+			imported.Created[index], imported.Targets[index] = id, cmp.Or(root, id)
 		}
-		targets[index], created[index] = imported.ID, imported.ID
-		if root != "" {
-			targets[index] = root
-		}
-		pending = append(pending, s.adopt(imported, collection.Items, collection.Children)...)
-	}
-	if err := s.saveTree(ctx, workspace, pending); err != nil {
-		return domain.Imported{}, err
-	}
-	tree, err := s.store.Collections(ctx, workspace)
-	return domain.Imported{Tree: tree, Targets: targets, Created: created}, err
+		return nil
+	})
+	return imported, err
 }
 
 // importName clips an overlong name rather than refusing the whole file.
@@ -82,42 +64,44 @@ func importName(name string) (string, error) {
 	return clip(name), nil
 }
 
-// adopt gives an imported subtree ids and a place; scripts travel beside it until the rows exist.
+// adopt writes an imported collection under a parent, with everything in it, and returns its new id. A
+// file carries what a level answers for `{{tokens}}` and writes no ids with them: they are minted here,
+// the way every other id of an import is.
 func (s *Collections) adopt(
+	ctx context.Context,
+	workspace string,
 	collection domain.Collection,
-	items []domain.CollectionNode,
-	children []domain.Collection,
-) []pendingLevel {
+	parentID string,
+) (string, error) {
 	adopted := collection
-	adopted.Items = []domain.CollectionNode{}
-	adopted.Children = []domain.Collection{}
-	adopted.Scripts = nil
-
-	for _, node := range items {
-		node.ID = s.ids()
-		node.CollectionID = adopted.ID
-		node.Params = withIDs(s.ids, node.Params)
-		node.Headers = withIDs(s.ids, node.Headers)
-		node.PathParams = withIDs(s.ids, node.PathParams)
-		node.Form = withFormIDs(s.ids, node.Form)
-		adopted.Items = append(adopted.Items, node)
+	adopted.ID, adopted.ParentID, adopted.CreatedAt, adopted.UpdatedAt = s.ids(), parentID, 0, 0
+	adopted.Name = clip(strings.TrimSpace(collection.Name))
+	adopted.Description = strings.TrimSpace(collection.Description)
+	adopted.Variables = withVariablesIDs(s.ids, collection.Variables)
+	if err := s.store.SaveCollection(ctx, workspace, adopted); err != nil {
+		return "", err
 	}
-
-	out := []pendingLevel{{collection: adopted, scripts: collection.Scripts}}
-	for _, child := range children {
-		nested := domain.Collection{
-			ID:          s.ids(),
-			Name:        clip(strings.TrimSpace(child.Name)),
-			Description: child.Description,
-			ParentID:    adopted.ID,
-			Position:    child.Position,
-			Auth:        child.Auth,
-			Scripts:     child.Scripts,
-			Variables:   withVariablesIDs(s.ids, child.Variables),
+	for _, node := range collection.Items {
+		node.ID, node.CollectionID = s.ids(), adopted.ID
+		if err := s.store.SaveNode(ctx, s.withRowIDs(node)); err != nil {
+			return "", err
 		}
-		out = append(out, s.adopt(nested, child.Items, child.Children)...)
 	}
-	return out
+	for _, child := range collection.Children {
+		if _, err := s.adopt(ctx, workspace, child, adopted.ID); err != nil {
+			return "", err
+		}
+	}
+	return adopted.ID, nil
+}
+
+// withRowIDs gives ids to the rows of a request that came without them.
+func (s *Collections) withRowIDs(node domain.CollectionNode) domain.CollectionNode {
+	node.Params = withIDs(s.ids, node.Params)
+	node.Headers = withIDs(s.ids, node.Headers)
+	node.PathParams = withIDs(s.ids, node.PathParams)
+	node.Form = withFormIDs(s.ids, node.Form)
+	return node
 }
 
 // Full reads a collection, or one request, with every body, for an export. It also names the
@@ -145,53 +129,32 @@ func (s *Collections) full(ctx context.Context, workspace, id string) (domain.Co
 	if err != nil {
 		return domain.Collection{}, "", err
 	}
-	if collection, ok := findCollection(tree, id); ok {
-		full, err := s.fullCollection(ctx, workspace, collection)
-		return full, rootOf(tree, id), err
+	at, ok := domain.Find(tree, id)
+	if ok && at.Collection != nil {
+		full, err := s.fullCollection(ctx, *at.Collection)
+		return full, at.Root(), err
 	}
 	node, err := s.store.Node(ctx, id)
 	if err != nil {
 		return domain.Collection{}, "", err
 	}
-	return domain.Collection{Name: node.Name, Items: []domain.CollectionNode{node}}, rootOf(tree, node.CollectionID), nil
+	return domain.Collection{Name: node.Name, Items: []domain.CollectionNode{node}}, at.Root(), nil
 }
 
-func (s *Collections) fullCollection(
-	ctx context.Context,
-	workspace string,
-	collection domain.Collection,
-) (domain.Collection, error) {
-	items, err := s.fullNodes(ctx, collection.Items)
-	if err != nil {
+// fullCollection fills in the requests the tree reads without their bodies.
+func (s *Collections) fullCollection(ctx context.Context, collection domain.Collection) (domain.Collection, error) {
+	full := collection
+	var err error
+	if full.Items, err = s.fullNodes(ctx, collection.Items); err != nil {
 		return domain.Collection{}, err
 	}
-	children := []domain.Collection{}
-	for _, child := range collection.Children {
-		full, err := s.fullCollection(ctx, workspace, child)
-		if err != nil {
+	full.Children = make([]domain.Collection, len(collection.Children))
+	for index, child := range collection.Children {
+		if full.Children[index], err = s.fullCollection(ctx, child); err != nil {
 			return domain.Collection{}, err
 		}
-		children = append(children, full)
 	}
-
-	// Scripts hang off the row, not the tree read, so they are read separately for the export.
-	scripts, err := s.store.Scripts(ctx, workspace, collection.ID)
-	if err != nil {
-		return domain.Collection{}, err
-	}
-	return domain.Collection{
-		ID:          collection.ID,
-		Name:        collection.Name,
-		Description: collection.Description,
-		Position:    collection.Position,
-		Auth:        collection.Auth,
-		// What the level answers for `{{tokens}}` travels with it: a collection handed to somebody else
-		// has to mean the same thing on the other side, which is the whole reason they exist.
-		Variables: collection.Variables,
-		Scripts:   scripts,
-		Items:     items,
-		Children:  children,
-	}, nil
+	return full, nil
 }
 
 func (s *Collections) fullNodes(
@@ -226,27 +189,35 @@ func (s *Collections) Requests(
 	if err != nil {
 		return nil, err
 	}
-	requests, err := runnablesUnder(tree, collectionID, nodeID)
-	if err != nil {
-		return nil, err
+	from, ok := findCollection(tree, collectionID)
+	if !ok {
+		return nil, collectionNotFound(collectionID)
+	}
+	if nodeID != "" {
+		if from, ok = domain.Find(tree, nodeID); !ok || !from.Within(collectionID) {
+			return nil, fmt.Errorf("node %s: %w", nodeID, domain.ErrNotFound)
+		}
 	}
 
-	rows := make([]domain.CollectionNode, 0, len(requests))
-	for _, item := range requests {
-		rows = append(rows, item.node)
+	requests := []domain.Place{}
+	rows := []domain.CollectionNode{}
+	for at := range from.Walk() {
+		if at.Node != nil {
+			requests = append(requests, at)
+			rows = append(rows, *at.Node)
+		}
 	}
 	nodes, err := s.fullNodes(ctx, rows)
 	if err != nil {
 		return nil, err
 	}
 
-	root := rootOf(tree, collectionID)
 	out := make([]domain.ResolvedRequest, 0, len(nodes))
 	for index, node := range nodes {
 		out = append(out, domain.ResolvedRequest{
 			Node:   node,
-			Auth:   requests[index].auth,
-			Levels: domain.VarLevels{Collection: root, Variables: requests[index].variables},
+			Auth:   requests[index].Auth(),
+			Levels: domain.VarLevels{Collection: from.Root(), Variables: requests[index].Variables()},
 		})
 	}
 	return out, nil

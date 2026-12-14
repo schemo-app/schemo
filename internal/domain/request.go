@@ -158,6 +158,29 @@ func SplitQuery(address string) (base, query string) {
 	return rest, query
 }
 
+// WithQuery puts a query on an address that has none, before its fragment.
+func WithQuery(address, query string) string {
+	if query == "" {
+		return address
+	}
+	base, fragment, hasFragment := strings.Cut(address, "#")
+	if hasFragment {
+		return base + "?" + query + "#" + fragment
+	}
+	return base + "?" + query
+}
+
+// RowsQuery writes the enabled rows as a query, the way the editor does.
+func RowsQuery(rows []Row) string {
+	var parts []string
+	for _, row := range rows {
+		if name := strings.TrimSpace(row.Name); row.Enabled && name != "" {
+			parts = append(parts, EncodeQuery(name)+"="+EncodeQuery(row.Value))
+		}
+	}
+	return strings.Join(parts, "&")
+}
+
 // QueryPair is one `name=value` of a query string.
 type QueryPair struct {
 	Name  string

@@ -14,7 +14,7 @@ const { source } = defineProps<{ source: RequestSource }>()
 // The two off flags travel with the code, so the level above cannot hand down a script it has
 // switched off.
 const { pre, post, off, hold } = useScriptHalves()
-const { dirty, touch, flush: commit } = useDeferredWrite(() =>
+const { dirty, touch, flush: commit, cancel } = useDeferredWrite(() =>
   source.saveScripts(pre.value, post.value, off.value)
 )
 
@@ -37,7 +37,7 @@ watch(
 watch(
   () => source.draftId,
   (level) => {
-    dirty.value = false
+    cancel()
     // The level changed: what is in the boxes belongs to the one that was open before.
     hold()
     if (level) void source.loadScripts()

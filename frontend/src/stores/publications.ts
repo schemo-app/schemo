@@ -118,25 +118,29 @@ export const usePublicationsStore = defineStore('publications', () => {
   }
 
   watch(() => collections.tree, () => {
-    const ids = new Set([...Object.keys(marks.value), ...pages.value.map(page => page.collectionId)])
-    if (collection.value) ids.add(collection.value)
-    for (const id of ids) {
+    for (const id of Object.keys(marks.value)) {
       if (findCollection(collections.tree, id)) continue
-      ids.delete(id)
       marking.get(id)?.cancel()
       marking.delete(id)
       delete marks.value[id]
     }
-    void markAll([...ids])
-    if (!collection.value) return
-    if (ids.has(collection.value)) void readPreview()
-    else closeShare()
+    if (collection.value && !findCollection(collections.tree, collection.value)) closeShare()
+    void reread()
   })
 
   // Every page the list holds is marked at once, so the rail and the sidebar say what is behind
   // without a popover having been opened on each of them. Nothing here asks the server.
-  async function markAll(collectionIDs: string[]): Promise<void> {
-    await Promise.all(collectionIDs.map((id) => mark(id)))
+  async function markAll(): Promise<void> {
+    const ids = new Set([...Object.keys(marks.value), ...pages.value.map((page) => page.collectionId), collection.value])
+    await Promise.all([...ids].filter((id) => findCollection(collections.tree, id)).map(mark))
+  }
+
+  /** Reads everything the window draws about pages again, after the tree or a page changed. */
+  async function reread(): Promise<void> {
+    const signal = pageSnapshot.signal()
+    await load()
+    if (signal.aborted) return
+    await Promise.all([markAll(), readPreview()])
   }
 
   async function load(): Promise<void> {
@@ -249,7 +253,6 @@ export const usePublicationsStore = defineStore('publications', () => {
         'publications.publishFailed'
       )
       if (!result || signal.aborted) return false
-      const held = result.page
       if (!result.passwordSaved) toast.show(t('publications.passwordSaveFailed'), 'error')
       if (visibility.value !== 'password') {
         password.value = ''
@@ -257,12 +260,8 @@ export const usePublicationsStore = defineStore('publications', () => {
       } else if (submittedPassword && result.passwordSaved) {
         savedPassword.value = submittedPassword
       }
-      await readPreview()
-      if (signal.aborted) return false
-      await markAll([...new Set([...Object.keys(marks.value), collection.value, held.collectionId])])
-      if (signal.aborted) return false
-      await load()
-      return true
+      await reread()
+      return !signal.aborted
     } finally {
       if (!signal.aborted) busy.value = false
     }
@@ -300,12 +299,8 @@ export const usePublicationsStore = defineStore('publications', () => {
     if (!id) return false
     const done = await runOrToast(Publications.Unpublish(id).cancelOn(signal), 'publications.unpublishFailed')
     if (!done || signal.aborted) return false
-    if (collection.value) await readPreview()
-    if (signal.aborted) return false
-    await markAll([...new Set([...Object.keys(marks.value), id])])
-    if (signal.aborted) return false
-    await load()
-    return true
+    await reread()
+    return !signal.aborted
   }
 
   function reset() {
@@ -348,6 +343,7 @@ export const usePublicationsStore = defineStore('publications', () => {
     markOf,
     mark,
     markAll,
+    reread,
     load,
     refresh,
     openShare,

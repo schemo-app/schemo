@@ -58,7 +58,7 @@ type writtenRequest struct {
 	// PathParameters hold the values of the `:name` segments of the url, which Insomnia writes
 	// beside it and not in it.
 	PathParameters []writtenField `json:"pathParameters,omitempty"`
-	Auth           *auth          `json:"authentication,omitempty"`
+	Auth           auth           `json:"authentication,omitempty"`
 	Body           *writtenBody   `json:"body,omitempty"`
 }
 
@@ -116,7 +116,7 @@ func Export(
 	})
 
 	tree := &writer{}
-	tree.walk(&collection, workspaceID, domain.LevelAuth(collection.Auth, nil))
+	tree.walk(collection)
 	file.Resources = append(file.Resources, tree.rows...)
 	file.Resources = append(file.Resources, writtenEnvironment{
 		writtenRow: writtenRow{ID: baseID, Type: "environment", ParentID: new(workspaceID)},
@@ -141,28 +141,33 @@ type writer struct {
 	authLeftOut int
 }
 
-// walk writes one level depth-first, in the order the tree draws it: a folder's own row comes
-// before everything inside it, so no row ever arrives before the row it hangs off. An Insomnia
-// workspace holds no authorization, so each request is written with the one it goes out under.
-func (w *writer) walk(collection *domain.Collection, parent string, auth *domain.Auth) {
-	for _, entry := range collection.Level() {
-		if entry.Collection != nil {
-			w.folders++
-			id := fmt.Sprintf("fld_%d", w.folders)
-			w.rows = append(w.rows, writtenGroup{
-				writtenRow:  writtenRow{ID: id, Type: "request_group", ParentID: new(parent)},
-				Name:        entry.Collection.Name,
-				Description: entry.Collection.Description,
-				Environment: map[string]any{},
-			})
-			w.walk(entry.Collection, id, domain.LevelAuth(entry.Collection.Auth, auth))
+// walk writes a folder's own row before everything inside it, so no row ever arrives before the row it
+// hangs off. An Insomnia workspace holds no authorization, so each request is written with the one it
+// goes out under.
+func (w *writer) walk(collection domain.Collection) {
+	ids := map[*domain.Collection]string{}
+	for at := range domain.Walk(collection) {
+		if len(at.Above) == 0 {
+			ids[at.Collection] = workspaceID
 			continue
 		}
-		w.requests++
-		id := fmt.Sprintf("req_%d", w.requests)
-		row := exportedRequest(*entry.Node, id, parent)
-		row.Auth = w.auth(domain.RequestAuth(entry.Node.Auth, auth))
-		w.rows = append(w.rows, row)
+		parent := ids[at.Above[len(at.Above)-1]]
+		if at.Node != nil {
+			w.requests++
+			row := exportedRequest(*at.Node, fmt.Sprintf("req_%d", w.requests), parent)
+			row.Auth = w.auth(at.Auth())
+			w.rows = append(w.rows, row)
+			continue
+		}
+		w.folders++
+		id := fmt.Sprintf("fld_%d", w.folders)
+		ids[at.Collection] = id
+		w.rows = append(w.rows, writtenGroup{
+			writtenRow:  writtenRow{ID: id, Type: "request_group", ParentID: new(parent)},
+			Name:        at.Collection.Name,
+			Description: at.Collection.Description,
+			Environment: map[string]any{},
+		})
 	}
 }
 
@@ -213,75 +218,6 @@ func exportedParameters(rows []domain.Row, query []domain.QueryPair) []writtenFi
 		out = append(out, writtenField{Name: pair.Name, Value: referenced(pair.Value)})
 	}
 	return out
-}
-
-// auth writes the schemes both tools hold. One with no shape here is counted and written as `none`:
-// sending a credential the person never chose is worse than sending none.
-func (w *writer) auth(from *domain.Auth) *auth {
-	if from == nil {
-		return nil
-	}
-	switch from.Type {
-	case domain.AuthNone:
-		return &auth{Type: "none"}
-	case domain.AuthBearer:
-		out := &auth{Type: "bearer", Token: referenced(from.Answer("token"))}
-		// The default is the reader's own default, so writing it would say nothing.
-		if prefix := from.Answer("prefix"); prefix != "" && prefix != "Bearer" {
-			out.Prefix = prefix
-		}
-		return out
-	case domain.AuthBasic:
-		return &auth{
-			Type:     "basic",
-			Username: referenced(from.Answer("username")),
-			Password: referenced(from.Answer("password")),
-		}
-	case domain.AuthAPIKey:
-		addTo := "header"
-		if from.Answer("place") == domain.PlaceQuery {
-			addTo = addToQuery
-		}
-		return &auth{
-			Type:  "apikey",
-			Key:   referenced(from.Answer("key")),
-			Value: referenced(from.Answer("value")),
-			AddTo: addTo,
-		}
-	case domain.AuthOAuth2:
-		return &auth{
-			Type:             "oauth2",
-			GrantType:        from.OrDefault("grant"),
-			AuthorizationURL: referenced(from.Answer("authUrl")),
-			AccessTokenURL:   referenced(from.Answer("tokenUrl")),
-			ClientID:         referenced(from.Answer("clientId")),
-			ClientSecret:     referenced(from.Answer("clientSecret")),
-			Scope:            referenced(from.Answer("scope")),
-			Audience:         referenced(from.Answer("audience")),
-			Username:         referenced(from.Answer("owner")),
-			Password:         referenced(from.Answer("ownerPassword")),
-			TokenPrefix:      from.Answer("prefix"),
-			InBody:           from.Answer("clientAuth") == "body",
-		}
-	case domain.AuthDigest:
-		return &auth{
-			Type:     "digest",
-			Username: referenced(from.Answer("username")),
-			Password: referenced(from.Answer("password")),
-		}
-	case domain.AuthAWS:
-		return &auth{
-			Type:            "iam",
-			AccessKeyID:     referenced(from.Answer("accessKeyId")),
-			SecretAccessKey: referenced(from.Answer("secretAccessKey")),
-			SessionToken:    referenced(from.Answer("sessionToken")),
-			Region:          referenced(from.Answer("region")),
-			Service:         referenced(from.Answer("service")),
-		}
-	default:
-		w.authLeftOut++
-		return &auth{Type: "none"}
-	}
 }
 
 // exportedBody writes what a request sends. A binary body has no shape here — the file's own names

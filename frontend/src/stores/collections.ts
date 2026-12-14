@@ -1,9 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref } from 'vue'
-import { type CancellablePromise } from '@wailsio/runtime/cancellable'
 import { useWorkspaceSnapshot } from '../composables/useWorkspaceSnapshot'
 import { useChangedEvent } from '../composables/useWailsEvent'
-import { findCollection, holderOf, trailOf } from '../lib/collectionTree'
+import { findCollection, holderOf, trailOf, walkTree } from '../lib/collectionTree'
 import { t } from '../i18n'
 import {
   TabKind,
@@ -12,13 +11,13 @@ import {
   type CollectionRun,
   type CollectionRunResult,
   type DraftID,
-  type Variable,
 } from '../../bindings/schemo/internal/domain'
 import { Collections, type CollectionPatch } from '../../bindings/schemo/internal/workspace'
 import { Drafts, Runs, type RunProgress } from '../../bindings/schemo/internal/request'
 import { callOrToast, runOrToast } from '../lib/calls'
 import { markStep } from '../composables/useGettingStarted'
 import { useTabsStore } from './tabs'
+import { useWorkspacesStore } from './workspaces'
 import {
   askUnsaved as askCardUnsaved,
   draftById,
@@ -32,6 +31,7 @@ export type CollectionSection = 'overview' | 'docs' | 'auth' | 'vars' | 'scripts
 /** The tree and the runs; a request card lives in the tab it belongs to (stores/content). */
 export const useCollectionsStore = defineStore('collections', () => {
   const tabs = useTabsStore()
+  const workspaces = useWorkspacesStore()
 
   const snapshot = useWorkspaceSnapshot<Collection[]>([])
   const tree = snapshot.state
@@ -109,10 +109,7 @@ export const useCollectionsStore = defineStore('collections', () => {
   }
 
   // Another window, an agent, sync or an import changed the tree: it is read again.
-  useChangedEvent(['collection', 'request'], () => void load())
-
-  const applyTree = <T extends { tree: Collection[] | null }>(call: CancellablePromise<T>) =>
-    snapshot.take(call, (answer) => answer.tree ?? tree.value)
+  useChangedEvent(['collection', 'request'], () => void load(), () => workspaces.activeId)
 
   // What a workspace switch leaves behind: everything that names something of the workspace being left.
   function reset() {
@@ -153,13 +150,6 @@ export const useCollectionsStore = defineStore('collections', () => {
   const update = (id: string, patch: CollectionPatch) => change(Collections.Update(id, patch))
   const rename = (id: string, name: string) => update(id, { name })
   const setDescription = (id: string, description: string) => update(id, { description })
-  // Go refuses a secret: a collection is what gets exported and handed on.
-  async function saveVariables(id: string, variables: Variable[]) {
-    const signal = snapshot.signal()
-    await Collections.Update(id, { variables })
-    signal.throwIfAborted()
-    await snapshot.take(Collections.Tree(), tree => tree ?? [])
-  }
   // The level's own auth, which everything inside inherits; "None" is an empty auth.
   const saveAuth = (id: string, auth: Auth) => update(id, { auth })
   const duplicate = (id: string) =>
@@ -208,12 +198,7 @@ export const useCollectionsStore = defineStore('collections', () => {
     expanded.value[id] = open
     if (open) return
     const collection = findCollection(tree.value, id)
-    if (collection) collapseWithChildren(collection)
-  }
-
-  function collapseWithChildren(collection: Collection) {
-    expanded.value[collection.id] = false
-    for (const child of collection.children ?? []) collapseWithChildren(child)
+    for (const inside of walkTree(collection?.children)) expanded.value[inside.collection.id] = false
   }
 
   // Opens the collections above a node, so that the node can be seen in the tree.
@@ -343,14 +328,12 @@ export const useCollectionsStore = defineStore('collections', () => {
     levelName,
     runNodeId,
     load,
-    applyTree,
     reset,
     createCollection,
     createNode,
     move,
     rename,
     setDescription,
-    saveVariables,
     saveAuth,
     duplicate,
     remove,

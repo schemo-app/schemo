@@ -213,6 +213,11 @@ func (s *Extension) Status() ExtensionStatus {
 	return ExtensionStatus{}
 }
 
+// TakeTab returns and clears the browser tab whose history the window was asked for, zero for none.
+func (s *Extension) TakeTab() int {
+	return s.capture.window.TakeTab()
+}
+
 // dispatch reports whether the frame was one the extension sends; only those mark a peer as heard.
 func (s *Extension) dispatch(msg []byte) bool {
 	var envelope struct {

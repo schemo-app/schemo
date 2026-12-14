@@ -19,15 +19,20 @@ globalThis.recordServices = {}
 globalThis.workspaceServices = {}
 globalThis.publicationServices = {}
 globalThis.notices = []
+const listeners = globalThis.wailsListeners = new Map()
 
 const runtimePath = resolve('node_modules/@wailsio/runtime/dist').replaceAll('\\', '/')
 const runtime = `export { CancellablePromise, CancelError } from '${runtimePath}/cancellable.js';
 export * as Create from '${runtimePath}/create.js';
-export const Events = { On: () => () => {} };`
+export const Events = { On: (name, handler) => {
+  const held = globalThis.wailsListeners.get(name) ?? new Set();
+  globalThis.wailsListeners.set(name, held.add(handler));
+  return () => held.delete(handler);
+} };`
 const load = await vite({
   '@wailsio/runtime': runtime,
   '/@wailsio/runtime/dist/index.js': runtime,
-  '/bindings/schemo/internal/agent/index.ts': 'export const Extension = {}',
+  '/bindings/schemo/internal/agent/index.ts': 'export const Extension = { TakeTab: async () => globalThis.askedTab ?? 0 }',
   '/bindings/schemo/internal/cloud/index.ts': 'export const Publications = globalThis.publicationServices',
   '/bindings/schemo/internal/request/index.ts': `export const History = globalThis.recordServices
     export const Drafts = globalThis.draftServices
@@ -40,6 +45,7 @@ const load = await vite({
   '/src/stores/content.ts': `export const askUnsaved = id => globalThis.tabContent.askUnsaved(id);
     export const draftById = id => ({ id, method: 'GET', url: '', body: '' });
     export const contentOf = id => globalThis.tabContent.instances.get(id) ?? null;
+    export const requestOf = contentOf;
     export const keepOnly = ids => globalThis.tabContent.calls.push(['keep', ids]);
     export const warmContent = tab => {
       globalThis.tabContent.calls.push(['warm', tab.id]);
@@ -75,6 +81,8 @@ const { useRecordsStore } = await load('/src/stores/records.ts')
 const { useWorkspacesStore } = await load('/src/stores/workspaces.ts')
 const { usePublicationsStore } = await load('/src/stores/publications.ts')
 const { useSessionPersistence } = await load('/src/composables/useSessionPersistence.ts')
+const { useAppEvents } = await load('/src/composables/useAppEvents.ts')
+const { useDeferredWrite } = await load('/src/composables/useDeferredWrite.ts')
 const { useSheetNotice } = await load('/src/composables/useSheetNotice.ts')
 let store
 let pinia
@@ -84,6 +92,28 @@ afterEach(() => {
   setActivePinia(undefined)
   globalThis.settingsPort = { settings: { value: null } }
 })
+
+// What Go announces after a commit, read once the window's pause between reads is over.
+async function announce(kind, workspace = '') {
+  for (const heard of listeners.get('changed') ?? []) heard({ data: { kind, workspace } })
+  await new Promise(resolve => setTimeout(resolve, 50))
+}
+
+// Runs a composable the way a component does, unmounted with the test.
+function inComponent(context, setup) {
+  const renderer = createRenderer({
+    createComment: () => ({}), insert: () => {}, remove: () => {},
+    parentNode: () => null, nextSibling: () => null,
+  })
+  let made
+  const app = renderer.createApp({ setup() {
+    made = setup()
+    return () => null
+  } })
+  app.use(pinia).mount({})
+  context.after(() => app.unmount())
+  return made
+}
 
 test('session loading waits for an explicit ready signal and orders dependent reads', async (context) => {
   setupRecords()
@@ -99,6 +129,8 @@ test('session loading waits for an explicit ready signal and orders dependent re
     return CancellablePromise.resolve({ activeId: 'workspace', workspaces: [] })
   }
   globalThis.environmentServices.State = () => CancellablePromise.resolve(snapshot())
+  globalThis.collectionServices.Tree = () => CancellablePromise.resolve([])
+  globalThis.publicationServices.List = () => CancellablePromise.resolve([])
   globalThis.workspaceServices.Tabs = () => {
     calls.push('tabs')
     return CancellablePromise.resolve({ workspace: 'workspace', tabs: [], active: '' })
@@ -108,20 +140,98 @@ test('session loading waits for an explicit ready signal and orders dependent re
     calls.push('history')
     return CancellablePromise.resolve([])
   }
-  let load
-  const renderer = createRenderer({
-    createComment: () => ({}), insert: () => {}, remove: () => {},
-    parentNode: () => null, nextSibling: () => null,
-  })
-  const app = renderer.createApp({ setup() {
-    load = useSessionPersistence(store, useEnvironmentsStore())
-    return () => null
-  } })
-  app.use(pinia).mount({})
-  context.after(() => app.unmount())
+  const load = inComponent(context, () => useSessionPersistence())
   assert.deepEqual(calls, [])
+  // The browser asked for a tab's history while the app was starting: loading must not lose it.
+  globalThis.askedTab = 7
+  context.after(() => { globalThis.askedTab = 0 })
   await load()
   assert.deepEqual(calls, ['settings', 'workspace', 'tabs', 'history'])
+  assert.equal(store.sessionFilter, '7')
+})
+
+test('the window enters the open workspace whoever changed it', async (context) => {
+  setupRecords()
+  const collections = useCollectionsStore()
+  const tabs = useTabsStore()
+  collections.tree = [collection('left')]
+  collections.expanded = { left: true }
+  inComponent(context, () => useAppEvents(store, collections, false))
+  globalThis.workspaceServices.Snapshot = () =>
+    CancellablePromise.resolve({ activeId: 'next', workspaces: [] })
+  globalThis.workspaceServices.Tabs = () => CancellablePromise.resolve({
+    workspace: 'next', active: 'one', tabs: [{ id: 'one', kind: 'collections', ref: 'next-collection' }],
+  })
+  globalThis.workspaceServices.SaveTabs = () => CancellablePromise.resolve()
+  globalThis.environmentServices.State = () => CancellablePromise.resolve(snapshot())
+  globalThis.collectionServices.Tree = () => CancellablePromise.resolve([collection('next-collection')])
+  globalThis.recordServices.List = () =>
+    CancellablePromise.resolve([{ id: 'next-record', workspaceId: 'next', startedAt: 1 }])
+  globalThis.publicationServices.List = () => CancellablePromise.resolve([])
+
+  // A workspace deleted in the account moves the window without a click in it.
+  await announce('workspace')
+  assert.equal(useWorkspacesStore().activeId, 'next')
+  assert.deepEqual(collections.tree.map(one => one.id), ['next-collection'])
+  assert.deepEqual(collections.expanded, {})
+  assert.deepEqual(tabs.tabs.map(tab => tab.id), ['one'])
+  assert.deepEqual(store.records.map(one => one.id), ['next-record'])
+  assert.deepEqual(globalThis.notices, [])
+})
+
+test('changes in another workspace are not read again here', async () => {
+  setupRecords()
+  useCollectionsStore()
+  let trees = 0
+  let histories = 0
+  globalThis.collectionServices.Tree = () => { trees++; return CancellablePromise.resolve([]) }
+  globalThis.recordServices.List = () => { histories++; return CancellablePromise.resolve([]) }
+  await announce('collection', 'another')
+  await announce('record', 'another')
+  assert.deepEqual([trees, histories], [0, 0])
+  await announce('collection', 'workspace')
+  await announce('record', 'workspace')
+  assert.deepEqual([trees, histories], [1, 1])
+})
+
+test('a new workspace is opened for editing even when the list was read again meanwhile', async () => {
+  setupTabs()
+  const workspaces = useWorkspacesStore()
+  workspaces.state = { activeId: 'old', workspaces: [{ id: 'old' }] }
+  workspaces.openCreate()
+  const answer = deferred()
+  const both = { activeId: 'old', workspaces: [{ id: 'old' }, { id: 'made' }] }
+  globalThis.workspaceServices.Create = () => answer.promise
+  globalThis.workspaceServices.Snapshot = () => CancellablePromise.resolve(both)
+  const creating = workspaces.create({ name: 'Made' })
+  await announce('workspace')
+  answer.resolve({ ...both, invites: [] })
+  assert.equal((await creating).id, 'made')
+  assert.equal(workspaces.creating, false)
+  assert.equal(workspaces.editedId, 'made')
+})
+
+test('a deferred write that failed is written by the next flush, unless it was dropped', async (context) => {
+  setup()
+  const answers = [false, true]
+  let writes = 0
+  const field = inComponent(context, () => useDeferredWrite(async () => {
+    writes += 1
+    return answers.shift()
+  }))
+  field.touch(false)
+  await field.flush()
+  assert.equal(field.dirty.value, true)
+  await field.flush()
+  assert.equal(field.dirty.value, false)
+  assert.equal(writes, 2)
+
+  answers.push(false)
+  field.touch(false)
+  const writing = field.flush()
+  field.cancel()
+  await writing
+  assert.equal(field.dirty.value, false)
 })
 
 function setup() {
@@ -324,7 +434,6 @@ function setupRecords() {
   setupTabs()
   useWorkspacesStore().state = { activeId: 'workspace', workspaces: [], personalId: 'workspace', counts: {} }
   store = useRecordsStore()
-  store.workspaceId = 'workspace'
   return store
 }
 
@@ -920,11 +1029,10 @@ test('a failed save is written again by the next flush', async () => {
   draft.setBody('{"a":1}')
   globalThis.draftServices.Save = () => CancellablePromise.reject(new Error('database write failed'))
   assert.equal(await draft.flush(), false)
-  draft.setBody('{"a":2}')
   const saved = []
   globalThis.draftServices.Save = (d) => { saved.push(d.body); return CancellablePromise.resolve() }
   assert.equal(await draft.flush(), true)
-  assert.deepEqual(saved, ['{"a":2}'])
+  assert.deepEqual(saved, ['{"a":1}'])
 })
 
 test("a saved request's draft is never written down as a tab's", async () => {
@@ -1310,16 +1418,21 @@ test('undoing a removed secret restores its value', async () => {
   const variable = { id: 'secret', name: 'TOKEN', kind: VariableKind.VariableSecret, enabled: true, hasValue: true }
   globalThis.environmentServices.State = () => CancellablePromise.resolve(snapshot('current', [variable]))
   globalThis.environmentServices.Reveal = () => CancellablePromise.resolve('private value')
-  const saved = []
-  globalThis.environmentServices.SaveVariables = (scope, vars) => {
-    saved.push(vars)
+  const removed = []
+  const added = []
+  globalThis.environmentServices.RemoveVariable = (scope, id) => {
+    removed.push(id)
+    return CancellablePromise.resolve()
+  }
+  globalThis.environmentServices.AddVariable = (scope, variable, at) => {
+    added.push({ value: variable.value, at })
     return CancellablePromise.resolve()
   }
   await store.load()
   await store.removeVar(null, 'secret')
-  assert.deepEqual(saved.at(-1), [])
+  assert.deepEqual(removed, ['secret'])
   globalThis.toastAction.run()
-  assert.equal(saved.at(-1)[0].value, 'private value')
+  assert.deepEqual(added, [{ value: 'private value', at: 0 }])
 })
 
 test('a delayed reveal cannot restore a secret deleted while it was being read', async () => {
@@ -1370,7 +1483,7 @@ test('saved tree changes refresh published ancestors, cached folders and the ope
   setupPublications()
   const publications = store
   const collections = useCollectionsStore()
-  publications.pages = [{ collectionId: 'parent' }]
+  globalThis.publicationServices.List = () => CancellablePromise.resolve([{ collectionId: 'parent' }])
   publications.marks = { child: { behind: false } }
   const marked = []
   globalThis.publicationServices.Changes = (workspace, id) => {
@@ -1449,6 +1562,7 @@ test('removing a folder cancels its pending publication mark and drops the cache
 
 test('publishing clears stale child marks while preserving changes in another publication', async () => {
   setupPublications()
+  useCollectionsStore().tree = [{...collection('parent'), children: [collection('child')]}, collection('other')]
   const page = {collectionId: 'parent', status: 'active'}
   const other = {collectionId: 'other', status: 'active'}
   store.marks = {
@@ -1473,6 +1587,7 @@ test('publishing clears stale child marks while preserving changes in another pu
 
 test('unpublishing clears cached descendant marks and inactive pages do not warn in the sidebar', async () => {
   setupPublications()
+  useCollectionsStore().tree = [{...collection('parent'), children: [collection('child')]}]
   const page = {collectionId: 'parent', status: 'active'}
   store.marks = {parent: {page, behind: true}, child: {page, behind: true}}
   store.askUnpublish('parent')
@@ -1487,18 +1602,18 @@ test('unpublishing clears cached descendant marks and inactive pages do not warn
   }
 })
 
-test('a variable edit sends only changed fields and adding uses a scope write', async () => {
+test('a variable is edited and added by itself, never with the whole list', async () => {
   setup()
   const variable = { id: 'secret', name: 'TOKEN', kind: VariableKind.VariableSecret, enabled: true, hasValue: true }
   globalThis.environmentServices.State = () => CancellablePromise.resolve(snapshot('current', [variable]))
   const patches = []
-  const lists = []
+  const added = []
   globalThis.environmentServices.UpdateVariable = (scope, id, patch) => {
     patches.push({scope, id, patch})
     return CancellablePromise.resolve()
   }
-  globalThis.environmentServices.SaveVariables = (scope, vars) => {
-    lists.push(vars)
+  globalThis.environmentServices.AddVariable = (scope, variable, at) => {
+    added.push({scope, variable, at})
     return CancellablePromise.resolve()
   }
   await store.load()
@@ -1508,9 +1623,10 @@ test('a variable edit sends only changed fields and adding uses a scope write', 
     {scope: {}, id: 'secret', patch: {name: 'API_TOKEN'}},
     {scope: {}, id: 'secret', patch: {value: ''}},
   ])
-  assert.deepEqual(lists, [])
-  const added = await store.addVar(null, 'HOST', 'api.test')
-  assert.deepEqual(lists[0].map(variable => variable.name), ['TOKEN', 'HOST'])
-  assert.equal(lists[0][1].id, added)
-  assert.equal(lists[0][1].value, 'api.test')
+  assert.deepEqual(added, [])
+  const id = await store.addVar(null, 'HOST', 'api.test')
+  assert.equal(added.length, 1)
+  assert.deepEqual(added[0].scope, {})
+  assert.equal(added[0].at, -1)
+  assert.deepEqual([added[0].variable.id, added[0].variable.name, added[0].variable.value], [id, 'HOST', 'api.test'])
 })

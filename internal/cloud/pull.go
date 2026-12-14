@@ -52,8 +52,6 @@ func (s *Sync) pull(ctx context.Context, caller domain.Caller, workspace domain.
 				log.Printf("[sync] %d changes of %s were not applied", skipped, workspace.ID)
 			}
 			s.addProgress(0, len(answer.Changes)-skipped)
-			// Something another device did is here now, and the windows have something to redraw.
-			s.noteContentArrived()
 		}
 
 		cursor = answer.Cursor
@@ -111,7 +109,6 @@ func (s *Sync) pullHistory(
 		}
 		if applied > 0 {
 			s.addProgress(0, applied)
-			s.noteHistoryArrived()
 		}
 
 		cursor = moved
@@ -162,13 +159,7 @@ func (s *Sync) snapshotHistory(
 		}
 	}
 
-	if err := s.store.ApplyHistorySnapshot(ctx, workspace.ID, records, from, head); err != nil {
-		return err
-	}
-	if len(records) > 0 {
-		s.noteHistoryArrived()
-	}
-	return nil
+	return s.store.ApplyHistorySnapshot(ctx, workspace.ID, records, from, head)
 }
 
 // Older reads a page of history older than the given timestamp.

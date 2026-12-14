@@ -171,7 +171,7 @@ func (b bodyColumns) ref(declared int64, remote bool) *domain.BodyRef {
 }
 
 func (s *Store) listRecords(ctx context.Context, scope string, args ...any) ([]domain.Record, error) {
-	return queryAll(ctx, s.db, scanListedRecord, listedRecords+scope, args...)
+	return queryAll(ctx, s.conn(ctx), scanListedRecord, listedRecords+scope, args...)
 }
 
 func scanListedRecord(row rowScanner) (domain.Record, error) {
@@ -251,7 +251,7 @@ func (s *Store) SaveCached(ctx context.Context, workspaceID string, records []do
 // ReadBody retrieves the string content of a single record body by record ID and side.
 func (s *Store) ReadBody(ctx context.Context, id string, side domain.BodySide) (string, error) {
 	var content []byte
-	err := s.db.QueryRowContext(ctx,
+	err := s.conn(ctx).QueryRowContext(ctx,
 		`SELECT content FROM record_bodies WHERE record_id = ? AND side = ?`,
 		id, string(side)).Scan(&content)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -323,16 +323,21 @@ func (s *Store) DeleteRecords(ctx context.Context, workspaceID string, ids []str
 
 // DeleteAllRecords hard-deletes all records for a workspace without queueing outbox entries.
 func (s *Store) DeleteAllRecords(ctx context.Context, workspaceID string) (int, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM records WHERE workspace_id = ?`, workspaceID)
+	var count int64
+	err := s.inTx(ctx, "clearing the history of "+workspaceID, func(tx *writeTx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM records WHERE workspace_id = ?`, workspaceID)
+		if err != nil {
+			return err
+		}
+		tx.touched(entityRecord, workspaceID)
+		count, err = res.RowsAffected()
+		return err
+	})
 	if err != nil {
-		return 0, fmt.Errorf("clearing the history of %s: %w", workspaceID, err)
-	}
-	count, err := res.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("counting the cleared records of %s: %w", workspaceID, err)
+		return 0, err
 	}
 	if count > 0 {
-		if _, err := s.db.ExecContext(ctx, vacuum); err != nil {
+		if _, err := s.conn(ctx).ExecContext(ctx, vacuum); err != nil {
 			return int(count), fmt.Errorf("reclaiming workspace: %w", err)
 		}
 	}
@@ -342,7 +347,7 @@ func (s *Store) DeleteAllRecords(ctx context.Context, workspaceID string) (int, 
 // HistoryStats returns total active records count and aggregate body size in bytes for a workspace.
 func (s *Store) HistoryStats(ctx context.Context, workspaceID string) (domain.HistoryStats, error) {
 	var stats domain.HistoryStats
-	err := s.db.QueryRowContext(ctx, `
+	err := s.conn(ctx).QueryRowContext(ctx, `
 		SELECT (SELECT count(*) FROM records
 		         WHERE workspace_id = ? AND deleted_at IS NULL AND cached_at IS NULL),
 		       (SELECT coalesce(sum(b.size), 0) FROM record_bodies b
@@ -398,7 +403,7 @@ func (s *Store) Prune(
 		if !rule.apply {
 			continue
 		}
-		res, err := s.db.ExecContext(ctx, rule.query, workspaceID, rule.limit)
+		res, err := s.conn(ctx).ExecContext(ctx, rule.query, workspaceID, rule.limit)
 		if err != nil {
 			return total, fmt.Errorf("pruning the history of %s: %w", workspaceID, err)
 		}
@@ -409,7 +414,7 @@ func (s *Store) Prune(
 		total += int(count)
 	}
 	if total > 0 {
-		if _, err := s.db.ExecContext(ctx, vacuum); err != nil {
+		if _, err := s.conn(ctx).ExecContext(ctx, vacuum); err != nil {
 			return total, fmt.Errorf("reclaiming workspace: %w", err)
 		}
 	}

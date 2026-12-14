@@ -15,14 +15,17 @@ func (s *Collections) SaveExamples(
 	id string,
 	examples []domain.ResponseExample,
 ) (domain.CollectionNode, error) {
-	node, err := s.store.Node(ctx, id)
-	if err != nil {
-		return domain.CollectionNode{}, err
-	}
-
-	node.Responses = domain.OrEmpty(examples)
-	if err := s.store.SaveNode(ctx, node); err != nil {
-		return domain.CollectionNode{}, err
-	}
-	return s.store.Node(ctx, id)
+	var node domain.CollectionNode
+	err := s.Atomic(ctx, "saving the examples of "+id, func(ctx context.Context) (err error) {
+		if node, err = s.store.Node(ctx, id); err != nil {
+			return err
+		}
+		node.Responses = domain.OrEmpty(examples)
+		if err := s.store.SaveNode(ctx, node); err != nil {
+			return err
+		}
+		node, err = s.store.Node(ctx, id)
+		return err
+	})
+	return node, err
 }

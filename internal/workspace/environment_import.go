@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"schemo/internal/db"
 	"schemo/internal/domain"
 )
 
@@ -15,16 +14,11 @@ import (
 //
 //wails:ignore
 func (s *Environments) ImportVariables(ctx context.Context, scope domain.EnvScope, vars []domain.Variable) (domain.VarImport, error) {
-	workspace, state, err := s.writable(ctx, scope)
-	if err != nil {
-		return domain.VarImport{}, err
-	}
 	report := domain.VarImport{}
-	merged := s.addMissing(state.Variables(scope), vars, &report)
-	if report.Added == 0 {
-		return report, nil
-	}
-	return report, s.saveScope(ctx, workspace, scope, merged)
+	err := s.editScope(ctx, scope, func(held []domain.Variable) ([]domain.Variable, error) {
+		return s.addMissing(held, vars, &report), nil
+	})
+	return report, err
 }
 
 // ImportDrafts writes the environments a document described. An environment is found by its name
@@ -37,70 +31,69 @@ func (s *Environments) ImportVariables(ctx context.Context, scope domain.EnvScop
 func (s *Environments) ImportDrafts(ctx context.Context, drafts []domain.EnvironmentDraft,
 	collections []string, readonlySuffix string) (domain.EnvImport, error) {
 	report := domain.EnvImport{Created: []string{}}
-	for _, draft := range drafts {
-		if err := s.importDraft(ctx, draft, collections, readonlySuffix, &report); err != nil {
-			return domain.EnvImport{}, err
+	err := s.store.Atomic(ctx, "importing environments", func(ctx context.Context) error {
+		for _, draft := range drafts {
+			if err := s.importDraft(ctx, draft, collections, readonlySuffix, &report); err != nil {
+				return err
+			}
 		}
-	}
-	state, err := s.State(ctx)
-	report.State = state
+		return nil
+	})
 	return report, err
 }
 
 func (s *Environments) importDraft(ctx context.Context, draft domain.EnvironmentDraft,
 	collections []string, readonlySuffix string, report *domain.EnvImport) error {
-	name := strings.TrimSpace(draft.Name)
+	name := environmentName(draft.Name)
 	if name == "" {
 		return nil
 	}
+	return s.edit(ctx, func(ctx context.Context, workspace string, state domain.EnvState) (err error) {
+		env, found := findByName(state.Environments, name)
+		if found && env.Readonly {
+			name = strings.TrimSpace(name + " " + strings.TrimSpace(readonlySuffix))
+			env, found = findByName(state.Environments, name)
+			if found && env.Readonly {
+				name, found = freeName(name, state.Environments), false
+			}
+		}
+		if !found {
+			if env, err = s.add(ctx, workspace, state, name, draft.Color); err != nil {
+				return err
+			}
+			report.Created = append(report.Created, name)
+		}
+		vars := domain.VarImport{}
+		add := func(collection string, values []domain.Variable) error {
+			return s.rewrite(ctx, workspace, domain.EnvScope{Environment: env.ID, Collection: collection},
+				func(held []domain.Variable) ([]domain.Variable, error) {
+					return s.addMissing(held, values, &vars), nil
+				})
+		}
+		if err := add("", draft.Variables); err != nil {
+			return err
+		}
+		for _, block := range draft.Blocks {
+			if block.Collection < 0 || block.Collection >= len(collections) || collections[block.Collection] == "" {
+				continue
+			}
+			if err := add(collections[block.Collection], block.Variables); err != nil {
+				return err
+			}
+		}
+		report.Added += vars.Added
+		report.Kept += vars.Kept
+		return nil
+	})
+}
+
+// environmentName is a name a file gave an environment, cut to the longest one there may be.
+func environmentName(name string) string {
+	name = strings.TrimSpace(name)
 	if runes := []rune(name); len(runes) > maxEnvironmentName {
 		name = string(runes[:maxEnvironmentName])
 	}
-	workspace, state, err := s.load(ctx)
-	if err != nil {
-		return err
-	}
-	env, found := findByName(state.Environments, name)
-	if found && env.Readonly {
-		name = strings.TrimSpace(name + " " + strings.TrimSpace(readonlySuffix))
-		env, found = findByName(state.Environments, name)
-		if found && env.Readonly {
-			name, found = freeName(name, state.Environments), false
-		}
-	}
-	vars := domain.VarImport{}
-	writes := []db.ScopeWrite{}
-	var made *domain.Environment
-	if !found {
-		env = domain.Environment{ID: s.ids(), Name: name, Color: draft.Color,
-			Position: nextEnvironmentPosition(state.Environments)}
-		made = &env
-		report.Created = append(report.Created, name)
-	}
-	if shared := s.addMissing(env.Vars, draft.Variables, &vars); made != nil || len(shared) != len(env.Vars) {
-		writes = append(writes, db.ScopeWrite{Scope: domain.EnvScope{Environment: env.ID}, Vars: shared})
-	}
-	blocks := map[string][]domain.Variable{}
-	for _, block := range draft.Blocks {
-		if block.Collection < 0 || block.Collection >= len(collections) || collections[block.Collection] == "" {
-			continue
-		}
-		collection := collections[block.Collection]
-		held := env.Block(collection)
-		if pending, ok := blocks[collection]; ok {
-			held = pending
-		}
-		if merged := s.addMissing(held, block.Variables, &vars); len(merged) != len(held) {
-			blocks[collection] = merged
-		}
-	}
-	for collection, merged := range blocks {
-		writes = append(writes, db.ScopeWrite{
-			Scope: domain.EnvScope{Environment: env.ID, Collection: collection}, Vars: merged})
-	}
-	report.Added += vars.Added
-	report.Kept += vars.Kept
-	return s.store.SaveScopes(ctx, workspace, db.ScopeChanges{Environment: made, Scopes: writes})
+	return name
 }
 
 // addMissing appends the incoming names the list does not hold, with ids minted here, and counts
@@ -135,9 +128,6 @@ func (s *Environments) addMissing(held, incoming []domain.Variable, report *doma
 		if report != nil {
 			report.Added++
 		}
-	}
-	for i := range out {
-		out[i].Position = i + 1
 	}
 	return out
 }

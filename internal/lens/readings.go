@@ -6,10 +6,12 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -355,13 +357,11 @@ func readURL(s string) *domain.Reading {
 		r.Rows = append(r.Rows, row("path", p, "code"))
 	}
 	query := u.Query()
-	shown := 0
-	for key, values := range query {
-		if shown == 12 {
+	for index, key := range slices.Sorted(maps.Keys(query)) {
+		if index == 12 {
 			break
 		}
-		r.Rows = append(r.Rows, row("param:"+key, strings.Join(values, ","), "code"))
-		shown++
+		r.Rows = append(r.Rows, row("param:"+key, strings.Join(query[key], ","), "code"))
 	}
 	if u.Fragment != "" {
 		r.Rows = append(r.Rows, row("fragment", u.Fragment, "code"))

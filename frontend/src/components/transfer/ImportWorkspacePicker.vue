@@ -19,16 +19,19 @@ const { workspace, workspaceOptions, picked, pickWorkspace, toggle } = flow
 
   <TransferField :label="t('transfer.collections')">
     <div class="-mx-2.5 flex flex-col">
-      <div
+      <button
         v-for="one in workspace?.collections ?? []"
         :key="one.id"
+        type="button"
         class="coll"
+        role="checkbox"
+        :aria-checked="!!picked[one.id]"
         @click="toggle(one.id)"
       >
         <TransferCheck :on="!!picked[one.id]" />
         <span class="cname">{{ one.name }}</span>
         <span class="ccount">{{ t('counts.requests', one.requests) }}</span>
-      </div>
+      </button>
     </div>
   </TransferField>
 
@@ -38,7 +41,7 @@ const { workspace, workspaceOptions, picked, pickWorkspace, toggle } = flow
 @reference "../../style.css";
 
 .coll {
-  @apply flex items-center;
+  @apply flex items-center w-full border-0 bg-transparent text-start;
   height: 2.25rem;
   gap: 0.625rem;
   padding: 0 0.625rem;

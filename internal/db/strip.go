@@ -15,7 +15,7 @@ func stripID(workspaceID string) string { return "strip/" + workspaceID }
 // Strip reads the strip of a workspace. One that was never saved is empty.
 func (s *Store) Strip(ctx context.Context, workspaceID string) (domain.Strip, error) {
 	out := domain.Strip{Workspace: workspaceID, Tabs: []domain.Tab{}}
-	row, err := getEntity(ctx, s.db, kindStrip, stripID(workspaceID))
+	row, err := getEntity(ctx, s.conn(ctx), kindStrip, stripID(workspaceID))
 	if errors.Is(err, domain.ErrNotFound) {
 		return out, nil
 	}
@@ -45,7 +45,7 @@ func (s *Store) SaveStrip(ctx context.Context, strip domain.Strip) error {
 
 // DraftIDs is every draft a workspace keeps.
 func (s *Store) DraftIDs(ctx context.Context, workspaceID string) ([]domain.DraftID, error) {
-	rows, err := listEntities(ctx, s.db, workspaceID, kinds(kindDraft), "")
+	rows, err := listEntities(ctx, s.conn(ctx), workspaceID, kinds(kindDraft), "")
 	if err != nil {
 		return nil, err
 	}

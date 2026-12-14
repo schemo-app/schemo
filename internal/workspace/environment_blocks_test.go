@@ -16,11 +16,20 @@ func saveBlock(t *testing.T, s *Environments, env, collection string, vars ...do
 
 func resolved(t *testing.T, s *Environments, levels domain.VarLevels, text string) string {
 	t.Helper()
-	out, err := s.SubstituteTexts(t.Context(), levels, []string{text}, false)
+	return valuesOf(t, s, levels).Fill(text)
+}
+
+func valuesOf(t *testing.T, s *Environments, levels domain.VarLevels) Values {
+	t.Helper()
+	active, err := s.scope.ActiveWorkspace(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return out[0]
+	values, err := s.Values(t.Context(), active, levels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return values
 }
 
 // The last source to hold a name wins: globals, collection, environment, its block.
@@ -113,7 +122,7 @@ func TestImportCombinesBlocksMappedToTheSameCollection(t *testing.T) {
 	if report.Added != 2 || report.Kept != 1 {
 		t.Errorf("ImportDrafts(merged collection) = %+v; want 2 added, 1 kept", report)
 	}
-	block := report.State.Environments[0].Block("catalog")
+	block := mustState(t, s).Environments[0].Block("catalog")
 	if len(block) != 2 || block[0].Name != "host" || block[0].Value != "first" || block[1].Name != "token" {
 		t.Errorf("Imported block = %+v; want first host and second token", block)
 	}

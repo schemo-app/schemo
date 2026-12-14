@@ -7,7 +7,8 @@ import (
 	"schemo/internal/domain"
 )
 
-// RecordRound updates workspace_sync record after completing a sync round.
+// RecordRound updates workspace_sync record after completing a sync round. A workspace paused while the
+// round was going stays paused.
 func (s *Store) RecordRound(
 	ctx context.Context,
 	workspaceID string,
@@ -23,9 +24,12 @@ func (s *Store) RecordRound(
 		{"error", string(failed)},
 		{"attempts", attempts},
 	})
-	_, err := s.db.ExecContext(ctx, query+`
+	_, err := s.conn(ctx).ExecContext(ctx, query+`
 	ON CONFLICT(workspace_id) DO UPDATE SET
-		state = excluded.state,
+		state = CASE
+			WHEN workspace_sync.state = 'paused' THEN workspace_sync.state
+			ELSE excluded.state
+		END,
 		last_synced_at = CASE
 			WHEN excluded.last_synced_at = 0 THEN workspace_sync.last_synced_at
 			ELSE excluded.last_synced_at
@@ -40,7 +44,7 @@ func (s *Store) RecordRound(
 
 // SetState updates workspace sync state column in workspace_sync.
 func (s *Store) SetState(ctx context.Context, workspaceID string, state domain.SyncState) error {
-	err := upsert(ctx, s.db, "workspace_sync", []column{
+	err := upsert(ctx, s.conn(ctx), "workspace_sync", []column{
 		{"workspace_id", workspaceID},
 		{"state", string(state)},
 	}, "workspace_id")

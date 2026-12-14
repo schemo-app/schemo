@@ -48,3 +48,10 @@ export function SetTabCapture(tabID: number, browser: string, paused: boolean): 
 export function Status(): $CancellablePromise<$models.ExtensionStatus> {
     return $Call.ByID(3620337047);
 }
+
+/**
+ * TakeTab returns and clears the browser tab whose history the window was asked for, zero for none.
+ */
+export function TakeTab(): $CancellablePromise<number> {
+    return $Call.ByID(1458626637);
+}

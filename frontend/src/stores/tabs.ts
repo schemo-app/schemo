@@ -18,6 +18,7 @@ import {
   keepOnly,
   markBornEmpty,
   paneSource,
+  requestOf,
   warmContent,
   type AnyInstance,
 } from './content'
@@ -204,10 +205,8 @@ export const useTabsStore = defineStore('tabs', () => {
       if (!(await askUnsaved(id)) || at !== generation) return
     }
     for (const id of ids) {
-      const content = contentOf(id)
-      if (content && 'draft' in content) {
-        if (!(await content.draft.flush()) || at !== generation) return
-      }
+      const request = requestOf(id)
+      if (request && (!(await request.draft.flush()) || at !== generation)) return
     }
     apply(change())
   }
@@ -247,8 +246,8 @@ export const useTabsStore = defineStore('tabs', () => {
     const at = generation
     const source = tabs.value.find((tab) => tab.id === id)
     if (!source?.draftId || strip.isPage(source.kind)) return
-    const content = contentOf(id)
-    if (content && 'draft' in content && !(await content.draft.flush())) return
+    const request = requestOf(id)
+    if (request && !(await request.draft.flush())) return
     const draftId = strip.mintDraftId()
     if (!(await runOrToast(Drafts.Copy(source.draftId, draftId), 'errors.tabsFailed')) || at !== generation) return
     apply(strip.duplicate(state.value, id, draftId))

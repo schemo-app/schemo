@@ -38,6 +38,9 @@ func (s *Sync) watch(ctx context.Context, workspaces []domain.SyncWorkspace) {
 		return
 	}
 
+	if s.life != nil {
+		ctx = s.life
+	}
 	streamCtx, cancel := context.WithCancel(ctx)
 	held := &stream{cancel: cancel, workspaces: wanted}
 	s.stream = held
@@ -63,10 +66,11 @@ func (s *Sync) keepLive(ctx context.Context, held *stream) {
 		opened := s.now()
 		err = s.followWorkspaces(ctx, caller, workspaces)
 		lived := s.now().Sub(opened)
-		s.finishRound(err)
+		// A stream given up here (a pause, another set of workspaces, quitting) says nothing of the server.
 		if ctx.Err() != nil {
 			return
 		}
+		s.finishRound(err)
 		if domain.CodeOf(err) == domain.CodeNotSignedIn {
 			return
 		}

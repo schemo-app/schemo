@@ -22,7 +22,7 @@ const (
 type Scripts struct {
 	engine Runner
 	store  *db.Store
-	vars   Variables
+	vars   func(workspace string) Variables
 	scope  domain.Scope
 	ids    platform.IDGen
 
@@ -32,10 +32,12 @@ type Scripts struct {
 	runs map[string]map[string]string
 }
 
+// NewScripts takes the variables by workspace: a request runs its scripts in its own, which the
+// window may have left since.
 func NewScripts(
 	engine Runner,
 	store *db.Store,
-	vars Variables,
+	vars func(workspace string) Variables,
 	scope domain.Scope,
 	ids platform.IDGen,
 ) *Scripts {
@@ -68,20 +70,26 @@ func (s *Scripts) SaveScripts(
 	if err != nil {
 		return nil, err
 	}
-	// The editor writes code only: a write that omits captures keeps the level's.
-	if scripts == nil || scripts.Captures == nil {
-		if held, err := s.store.Scripts(ctx, workspace, id); err == nil && held != nil &&
-			len(held.Captures) > 0 {
+	var saved *domain.Scripts
+	err = s.store.Atomic(ctx, "saving the scripts of "+id, func(ctx context.Context) error {
+		held, err := s.store.Scripts(ctx, workspace, id)
+		if err != nil {
+			return err
+		}
+		// The editor writes code only: a write that omits captures keeps the level's.
+		if held != nil && len(held.Captures) > 0 && (scripts == nil || scripts.Captures == nil) {
 			if scripts == nil {
 				scripts = &domain.Scripts{}
 			}
 			scripts.Captures = held.Captures
 		}
-	}
-	if err := s.store.SaveScripts(ctx, workspace, id, scripts); err != nil {
-		return nil, err
-	}
-	return s.store.Scripts(ctx, workspace, id)
+		if err := s.store.SaveScripts(ctx, workspace, id, scripts); err != nil {
+			return err
+		}
+		saved, err = s.store.Scripts(ctx, workspace, id)
+		return err
+	})
+	return saved, err
 }
 
 // Before runs the pre-request scripts outermost first, each seeing the previous one's changes, and
@@ -98,13 +106,14 @@ func (s *Scripts) Before(
 		return false, err
 	}
 
+	vars := s.variables(ctx, workspace, pass.Run)
 	skip := false
 	for _, level := range chain {
 		source := scriptSource(level, domain.ScriptPre)
 		if source == "" {
 			continue
 		}
-		report := s.script(ctx, *pass, level, domain.ScriptPre, source)
+		report := s.script(vars, *pass, level, domain.ScriptPre, source)
 		pass.Ran = append(pass.Ran, report)
 		// Only a pre-request script can call a request off; one that does it after the answer came
 		// back is too late to matter, and saying so would be a lie about what happened.
@@ -128,9 +137,10 @@ func (s *Scripts) After(ctx context.Context, workspace string, pass domain.Scrip
 	if err != nil {
 		return
 	}
+	vars := s.variables(ctx, workspace, pass.Run)
 	for _, level := range chain {
 		// Captures are in place before the level's own code, which may read them.
-		if report, ok := s.applyCaptures(ctx, pass, level); ok {
+		if report, ok := s.applyCaptures(vars, pass, level); ok {
 			if err := s.store.SaveScriptRun(ctx, workspace, report); err != nil {
 				return
 			}
@@ -140,7 +150,7 @@ func (s *Scripts) After(ctx context.Context, workspace string, pass domain.Scrip
 			continue
 		}
 		if err := s.store.SaveScriptRun(ctx, workspace,
-			s.script(ctx, pass, level, domain.ScriptPost, source)); err != nil {
+			s.script(vars, pass, level, domain.ScriptPost, source)); err != nil {
 			return
 		}
 	}
@@ -161,7 +171,7 @@ func scriptSource(level Level, scope domain.ScriptScope) string {
 // script executes one level's script. Everything that says who ran — which record, which node, when
 // — is stamped here: the sandbox knows none of it, and the tab draws all of it.
 func (s *Scripts) script(
-	ctx context.Context,
+	vars scriptVariables,
 	at domain.ScriptPass,
 	level Level,
 	scope domain.ScriptScope,
@@ -172,7 +182,7 @@ func (s *Scripts) script(
 		Source:    source,
 		Request:   at.Request,
 		Response:  at.Response,
-		Variables: scriptVariables{ctx: ctx, owner: s, run: at.Run},
+		Variables: vars,
 	})
 	report.ID = s.ids()
 	report.RecordID = at.RecordID

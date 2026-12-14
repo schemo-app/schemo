@@ -11,6 +11,7 @@ import { callOrToast } from '../lib/calls'
 import { useWorkspaceSnapshot } from '../composables/useWorkspaceSnapshot'
 import { useChangedEvent } from '../composables/useWailsEvent'
 import { useToast } from '../composables/useToast'
+import { useWorkspacesStore } from './workspaces'
 import { t } from '../i18n'
 
 /** An environment with Go's nil lists made empty. */
@@ -37,6 +38,7 @@ function freeName(taken: string[], make: (n: number) => string, from = 1): strin
 
 export const useEnvironmentsStore = defineStore('environments', () => {
   const toast = useToast()
+  const workspaces = useWorkspacesStore()
   let secretLifetime = new AbortController()
   const snapshot = useWorkspaceSnapshot<EnvState | null>(null)
   const envState = snapshot.state
@@ -81,10 +83,11 @@ export const useEnvironmentsStore = defineStore('environments', () => {
 
   useChangedEvent(['environment', 'variable'], () => {
     if (envState.value !== null) void reload().catch(() => {})
-  })
+  }, () => workspaces.activeId)
 
-  function saveScope(envId: string | null, vars: Variable[], collection = '') {
-    return write(Environments.SaveVariables(scopeOf(envId, collection), vars))
+  /** Replaces a whole list, for the text mode; one variable is added, changed or removed by itself. */
+  function saveScope(envId: string | null, vars: Variable[]) {
+    return write(Environments.SaveVariables(scopeOf(envId), vars))
   }
 
   function updateEnv(id: string, patch: EnvironmentPatch) {
@@ -93,11 +96,6 @@ export const useEnvironmentsStore = defineStore('environments', () => {
 
   function moveVariable(collection: string, variable: string, from: string, into: string) {
     return write(Environments.MoveVariable(collection, variable, from, into))
-  }
-
-  async function applyState(state: EnvState) {
-    await snapshot.replace(state)
-    forgetRevealed()
   }
 
   function reset() {
@@ -110,7 +108,7 @@ export const useEnvironmentsStore = defineStore('environments', () => {
   onScopeDispose(reset)
 
   async function ensureDefaults() {
-    if (environments.value.length > 0 || globals.value.length > 0) return
+    if (!envState.value || environments.value.length > 0 || globals.value.length > 0) return
     await write(Environments.EnsureDefaults())
   }
 
@@ -179,10 +177,19 @@ export const useEnvironmentsStore = defineStore('environments', () => {
     }
   }
 
+  /** Adds a variable at a place of its list, the end by default. */
+  function insertVar(envId: string | null, variable: Variable, collection = '', at = -1) {
+    return write(Environments.AddVariable(scopeOf(envId, collection), variable, at))
+  }
+
   async function addVar(envId: string | null, name: string, value = ''): Promise<string> {
     const added = { ...blankVar(name), value }
-    await saveScope(envId, [...varsOf(envId), added])
+    await insertVar(envId, added)
     return added.id
+  }
+
+  function dropVar(envId: string | null, id: string, collection = '') {
+    return write(Environments.RemoveVariable(scopeOf(envId, collection), id))
   }
 
   /** Writes a response value into a variable, adding it if new. */
@@ -208,15 +215,11 @@ export const useEnvironmentsStore = defineStore('environments', () => {
     let gone = before[at]
     // The window holds no secret's value, so undo needs it read before the delete.
     if (undoable && gone.kind === VariableKind.VariableSecret) gone = { ...gone, value: await valueForEdit(varId) }
-    await saveScope(envId, before.filter((variable) => variable.id !== varId))
-    delete revealed.value[varId]
+    await dropVar(envId, varId)
     if (!undoable) return
     toast.show(t('environments.removed', { name: gone.name || t('environments.unnamed') }), 'info', {
       label: t('environments.undo'),
-      run: () => {
-        const now = varsOf(envId)
-        void saveScope(envId, [...now.slice(0, at), gone, ...now.slice(at)]).catch(() => {})
-      },
+      run: () => void insertVar(envId, gone, '', at).catch(() => {}),
     })
   }
 
@@ -326,7 +329,6 @@ export const useEnvironmentsStore = defineStore('environments', () => {
   }
 
   return {
-    applyState,
     envState,
     sheetOpen,
     sheetFocus,
@@ -351,6 +353,8 @@ export const useEnvironmentsStore = defineStore('environments', () => {
     saveScope,
     moveVariable,
     blankVar,
+    insertVar,
+    dropVar,
     addVar,
     capture,
     updateVar,

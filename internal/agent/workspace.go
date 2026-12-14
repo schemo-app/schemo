@@ -78,7 +78,7 @@ type RequestFields struct {
 	URL         *string         `json:"url,omitempty"`
 	Description *string         `json:"description,omitempty"`
 	Headers     *[]Header       `json:"headers,omitempty" jsonschema:"replace enabled headers; omit to preserve all existing headers"`
-	Params      *[]Header       `json:"params,omitempty" jsonschema:"replace query parameters"`
+	Params      *[]Header       `json:"params,omitempty" jsonschema:"replace enabled query parameters, in the URL as well; omit to take them from url"`
 	Body        json.RawMessage `json:"body,omitempty" jsonschema:"JSON value for bodyKind json, or a string containing body text or a {{variable}} template; omit or null to preserve; empty string clears"`
 	BodyKind    *string         `json:"bodyKind,omitempty" jsonschema:"raw, json, xml, form or binary; local file paths cannot be assigned through MCP"`
 	Form        *[]Header       `json:"form,omitempty" jsonschema:"replace enabled text form fields in form mode; file parts and disabled fields are preserved; omit or null to preserve; empty array clears enabled text fields"`
@@ -110,15 +110,15 @@ type EnvironmentPatch struct {
 
 type VariableIDInput struct {
 	WorkspaceInput
-	Environment string `json:"environment,omitempty" jsonschema:"environment id; omit for workspace globals"`
-	Collection  string `json:"collection,omitempty" jsonschema:"collection id: the variable is in the environment's block for that collection"`
+	Environment string `json:"environment,omitempty" jsonschema:"environment id; omit for workspace globals or a collection's own variables"`
+	Collection  string `json:"collection,omitempty" jsonschema:"collection id: the variable is in the environment's block for that collection, or the collection's own without an environment"`
 	ID          string `json:"id"`
 }
 
 type VariableInput struct {
 	WorkspaceInput
-	Environment string `json:"environment,omitempty" jsonschema:"environment id; omit for workspace globals"`
-	Collection  string `json:"collection,omitempty" jsonschema:"collection id: write the environment's value for that collection only"`
+	Environment string `json:"environment,omitempty" jsonschema:"environment id; omit for workspace globals or a collection's own variables"`
+	Collection  string `json:"collection,omitempty" jsonschema:"collection id: write the environment's value for that collection only, or the collection's own without an environment"`
 	Name        string `json:"name"`
 	Value       string `json:"value"`
 	Secret      bool   `json:"secret,omitzero" jsonschema:"store as a secret; its value is never returned to MCP"`
@@ -146,7 +146,7 @@ func addWorkspaceTool[I interface{ workspace() string }, O any](
 		if err := json.Unmarshal(req.Params.Arguments, &in); err != nil {
 			return nil, zero, err
 		}
-		policy := s.opened(req)
+		policy, _ := s.opened(req)
 		if write && !policy.Write {
 			return nil, zero, errors.New("editing is disabled in MCP settings")
 		}
@@ -154,15 +154,9 @@ func addWorkspaceTool[I interface{ workspace() string }, O any](
 			return nil, zero, err
 		}
 		out, err := run(ctx, in)
-		if write {
-			// Some multi-step edits may have committed part of an edit before an error.
-			s.notifier.Publish(TopicDataChanged, in.workspace())
-		}
 		return nil, out, err
 	})
 }
-
-const TopicDataChanged = "mcp:data-changed"
 
 func (s *MCP) registerWorkspaceReads() {
 	addWorkspaceTool(s, "environments", "Read environments, variables and the active environment of a workspace. Secret values are withheld.", false, false, s.tools.Environments)

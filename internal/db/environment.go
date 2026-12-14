@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"slices"
 
 	"schemo/internal/domain"
 )
@@ -67,7 +68,7 @@ func blockOf(scope domain.EnvScope) string {
 
 func (s *Store) EnvState(ctx context.Context, workspaceID string) (domain.EnvState, error) {
 	state := domain.EnvState{Environments: []domain.Environment{}, Globals: []domain.Variable{}}
-	rows, err := listEntities(ctx, s.db, workspaceID,
+	rows, err := listEntities(ctx, s.conn(ctx), workspaceID,
 		kinds(domain.EntityEnvironment, domain.EntityVariable), "")
 	if err != nil {
 		return state, err
@@ -111,75 +112,65 @@ func (s *Store) EnvState(ctx context.Context, workspaceID string) (domain.EnvSta
 	return state, err
 }
 
+// SaveEnvironment writes an environment without its variables.
 func (s *Store) SaveEnvironment(ctx context.Context, workspaceID string, env domain.Environment) error {
-	return s.SaveEnvironments(ctx, workspaceID, []domain.Environment{env})
-}
-
-// SaveEnvironments writes environments as given, without their variables: a new order is one
-// write, not one per row.
-func (s *Store) SaveEnvironments(ctx context.Context, workspaceID string, envs []domain.Environment) error {
-	return s.inTx(ctx, "saving environments", func(tx *writeTx) error {
-		for _, env := range envs {
-			row, err := environmentRow(workspaceID, env)
-			if err != nil {
-				return err
-			}
-			if err := putEntity(ctx, tx, row); err != nil {
-				return err
-			}
+	return s.inTx(ctx, "saving environment "+env.ID, func(tx *writeTx) error {
+		row, err := environmentRow(workspaceID, env)
+		if err != nil {
+			return err
 		}
-		return nil
+		return putEntity(ctx, tx, row)
 	})
 }
 
 // DeleteEnvironment deletes an environment with its variables, blocks included.
 func (s *Store) DeleteEnvironment(ctx context.Context, workspaceID, id string) error {
 	return s.inTx(ctx, "deleting environment "+id, func(tx *writeTx) error {
-		return deleteEnvironment(ctx, tx, workspaceID, id)
+		env, err := getEntity(ctx, tx, domain.EntityEnvironment, id)
+		if err != nil {
+			return ignoreNotFound(err)
+		}
+		vars, err := listEntities(ctx, tx, workspaceID, kinds(domain.EntityVariable), `parent_id = ?`, id)
+		if err != nil {
+			return err
+		}
+		return deleteEntities(ctx, tx, workspaceID, append([]entity{env}, vars...))
 	})
 }
 
-func deleteEnvironment(ctx context.Context, tx *writeTx, workspaceID, id string) error {
-	env, err := getEntity(ctx, tx, domain.EntityEnvironment, id)
+// Variables reads one scope: the globals, an environment's own variables or one of its blocks.
+func (s *Store) Variables(ctx context.Context, workspaceID string, scope domain.EnvScope) ([]domain.Variable, error) {
+	rows, err := scopeRows(ctx, s.conn(ctx), workspaceID, scope)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	vars, err := listEntities(ctx, tx, workspaceID, kinds(domain.EntityVariable), `parent_id = ?`, id)
-	if err != nil {
-		return err
+	out := make([]domain.Variable, len(rows))
+	for i, row := range rows {
+		if out[i], _, err = variableFrom(row); err != nil {
+			return nil, err
+		}
 	}
-	return deleteEntities(ctx, tx, workspaceID, append([]entity{env}, vars...))
+	return out, nil
 }
 
-// SaveScope writes an environment (nil for the globals) and the whole variable list of its scope in
-// one transaction: variables missing from the list are deleted, unchanged ones are left alone.
-func (s *Store) SaveScope(ctx context.Context, workspaceID string, env *domain.Environment,
-	scope domain.EnvScope, vars []domain.Variable) error {
-	return s.SaveScopes(ctx, workspaceID, ScopeChanges{
-		Environment: env,
-		Scopes:      []ScopeWrite{{Scope: scope, Vars: vars}},
-	})
-}
-
-// ScopeWrite is one scope's whole list, for writes that change several scopes at once.
-type ScopeWrite struct {
-	Scope domain.EnvScope
-	Vars  []domain.Variable
-}
-
-// ScopeChanges keeps a variable operation's metadata, lists and deletion in one transaction.
-type ScopeChanges struct {
-	Environment *domain.Environment
-	Collection  *domain.Collection
-	Scopes      []ScopeWrite
-	DeleteEnv   string
-}
-
-// SaveScopes applies a variable operation atomically, including its environment or collection.
-func (s *Store) SaveScopes(ctx context.Context, workspaceID string, changes ScopeChanges) error {
+// SaveScope writes the whole variable list of a scope: variables missing from the list are deleted,
+// unchanged ones are left alone.
+func (s *Store) SaveScope(ctx context.Context, workspaceID string, scope domain.EnvScope, vars []domain.Variable) error {
 	return s.inTx(ctx, "saving variables", func(tx *writeTx) error {
-		if changes.Environment != nil {
-			row, err := environmentRow(workspaceID, *changes.Environment)
+		kept := map[string]bool{}
+		for _, v := range vars {
+			kept[v.ID] = true
+		}
+		held, err := scopeRows(ctx, tx, workspaceID, scope)
+		if err != nil {
+			return err
+		}
+		gone := slices.DeleteFunc(held, func(row entity) bool { return kept[row.ID] })
+		if err := deleteEntities(ctx, tx, workspaceID, gone); err != nil {
+			return err
+		}
+		for _, v := range vars {
+			row, err := variableRow(workspaceID, scope, v)
 			if err != nil {
 				return err
 			}
@@ -187,51 +178,8 @@ func (s *Store) SaveScopes(ctx context.Context, workspaceID string, changes Scop
 				return err
 			}
 		}
-		if changes.Collection != nil {
-			if err := putCollection(ctx, tx, workspaceID, *changes.Collection); err != nil {
-				return err
-			}
-		}
-		for _, write := range changes.Scopes {
-			if err := saveScope(ctx, tx, workspaceID, write.Scope, write.Vars); err != nil {
-				return err
-			}
-		}
-		if changes.DeleteEnv == "" {
-			return nil
-		}
-		return deleteEnvironment(ctx, tx, workspaceID, changes.DeleteEnv)
+		return nil
 	})
-}
-
-func saveScope(ctx context.Context, tx *writeTx, workspaceID string, scope domain.EnvScope, vars []domain.Variable) error {
-	kept := map[string]bool{}
-	for _, v := range vars {
-		kept[v.ID] = true
-	}
-	held, err := scopeRows(ctx, tx, workspaceID, scope)
-	if err != nil {
-		return err
-	}
-	gone := []entity{}
-	for _, row := range held {
-		if !kept[row.ID] {
-			gone = append(gone, row)
-		}
-	}
-	if err := deleteEntities(ctx, tx, workspaceID, gone); err != nil {
-		return err
-	}
-	for _, v := range vars {
-		row, err := variableRow(workspaceID, scope, v)
-		if err != nil {
-			return err
-		}
-		if err := putEntity(ctx, tx, row); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // scopeRows are the variable rows of one scope: the environment's own, one of its blocks, or the
@@ -275,55 +223,8 @@ func blockRows(ctx context.Context, q querier, workspaceID string, collections m
 	return out, nil
 }
 
-// CopyBlocks gives a copied collection what every environment holds for the original, under new
-// ids: a variable is addressed by its id, and one id in two blocks is one variable in two places.
-func (s *Store) CopyBlocks(ctx context.Context, workspaceID, from, to string, ids func() string) error {
-	return s.inTx(ctx, "copying the environment values of "+from, func(tx *writeTx) error {
-		rows, err := blockRows(ctx, tx, workspaceID, map[string]bool{from: true})
-		if err != nil {
-			return err
-		}
-		for _, row := range rows {
-			v, _, err := variableFrom(row)
-			if err != nil {
-				return err
-			}
-			v.ID = ids()
-			copied, err := variableRow(workspaceID, domain.EnvScope{Environment: row.Parent, Collection: to}, v)
-			if err != nil {
-				return err
-			}
-			if err := putEntity(ctx, tx, copied); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-func (s *Store) SaveVariable(ctx context.Context, workspaceID string, scope domain.EnvScope,
-	v domain.Variable) error {
-	row, err := variableRow(workspaceID, scope, v)
-	if err != nil {
-		return err
-	}
-	return s.inTx(ctx, "saving variable "+v.ID, func(tx *writeTx) error {
-		return putEntity(ctx, tx, row)
-	})
-}
-
-func (s *Store) DeleteVariable(ctx context.Context, workspaceID, id string) error {
-	return s.inTx(ctx, "deleting variable "+id, func(tx *writeTx) error {
-		row, err := getEntity(ctx, tx, domain.EntityVariable, id)
-		if err != nil || row.Workspace != workspaceID {
-			return nil
-		}
-		return deleteEntities(ctx, tx, workspaceID, []entity{row})
-	})
-}
-
 func (s *Store) VariableValue(ctx context.Context, workspaceID, id string) (string, error) {
-	row, err := getEntity(ctx, s.db, domain.EntityVariable, id)
+	row, err := getEntity(ctx, s.conn(ctx), domain.EntityVariable, id)
 	if err == nil && row.Workspace != workspaceID {
 		err = domain.ErrNotFound
 	}

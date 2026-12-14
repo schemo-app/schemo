@@ -111,7 +111,7 @@ func (s *Transfer) stage(document domain.Document, size int, source *domain.Spec
 	token := s.ids()
 	s.staged.put(token, stagedRead{document: document, source: source})
 
-	requests, folders := countDocument(document)
+	requests, folders := count(document.Collections...)
 	return Preview{
 		Token:        token,
 		Name:         nameOfFirst(document),
@@ -147,21 +147,29 @@ func (s *Transfer) Apply(
 	}
 
 	summary := Summary{Collections: len(document.Collections), CreatedEnvironments: []string{}}
-	targets, created, err := s.importCollections(ctx, document.Collections, parentID, &summary)
+	var created []string
+	err = s.collections.Atomic(ctx, "importing a file", func(ctx context.Context) error {
+		targets, made, err := s.importCollections(ctx, document.Collections, parentID, &summary)
+		if err != nil {
+			return err
+		}
+		created = made
+		if err := s.importEnvironments(ctx, document.Environments, targets, readonlySuffix, &summary); err != nil {
+			return err
+		}
+		if err := s.importGlobals(ctx, document.Globals, &summary); err != nil {
+			return err
+		}
+		if summary.Collections == 0 && summary.Environments == 0 && summary.Globals == 0 {
+			return domain.Refuse(domain.CodeNothingToImport, domain.ErrNotAllowed, nil)
+		}
+		return nil
+	})
 	if err != nil {
 		return Summary{}, err
 	}
-	if err := s.importEnvironments(ctx, document.Environments, targets, readonlySuffix, &summary); err != nil {
-		return Summary{}, err
-	}
-	if err := s.importGlobals(ctx, document.Globals, &summary); err != nil {
-		return Summary{}, err
-	}
-	if len(document.Collections) > 0 && len(document.Collections[0].Name) > 0 {
+	if len(document.Collections) > 0 {
 		summary.Name = document.Collections[0].Name
-	}
-	if summary.Collections == 0 && summary.Environments == 0 && summary.Globals == 0 {
-		return Summary{}, domain.Refuse(domain.CodeNothingToImport, domain.ErrNotAllowed, nil)
 	}
 	if read.source != nil && s.specs != nil && len(created) == 1 {
 		// The import stands without it: a first update then has no history to compare with.
@@ -187,8 +195,7 @@ func (s *Transfer) importCollections(
 	if err != nil {
 		return nil, nil, err
 	}
-	summary.Tree = imported.Tree
-	summary.Requests, _ = countDocument(domain.Document{Collections: collections})
+	summary.Requests, _ = count(collections...)
 	return imported.Targets, imported.Created, nil
 }
 
@@ -206,7 +213,6 @@ func (s *Transfer) importEnvironments(
 	if err != nil {
 		return err
 	}
-	summary.EnvState = &report.State
 	summary.Environments = len(drafts)
 	summary.CreatedEnvironments = report.Created
 	return nil
@@ -219,11 +225,6 @@ func (s *Transfer) importGlobals(ctx context.Context, globals []domain.Variable,
 	if _, err := s.environments.ImportVariables(ctx, domain.EnvScope{}, globals); err != nil {
 		return err
 	}
-	state, err := s.environments.State(ctx)
-	if err != nil {
-		return err
-	}
-	summary.EnvState = &state
 	summary.Globals = len(globals)
 	return nil
 }
@@ -259,7 +260,7 @@ func (s *Transfer) Workspaces(ctx context.Context) ([]Workspace, error) {
 			return nil, err
 		}
 		for _, collection := range tree {
-			requests, folders := countCollection(collection)
+			requests, folders := count(collection)
 			workspace.Collections = append(workspace.Collections, WorkspaceCollection{
 				ID:       collection.ID,
 				Name:     collection.Name,
@@ -292,13 +293,11 @@ func (s *Transfer) ImportFromWorkspace(
 		collections = append(collections, collection)
 	}
 
-	imported, err := s.collections.ImportCollections(ctx, collections, parentID)
-	if err != nil {
+	if _, err := s.collections.ImportCollections(ctx, collections, parentID); err != nil {
 		return Summary{}, err
 	}
-	requests, _ := countDocument(domain.Document{Collections: collections})
+	requests, _ := count(collections...)
 	return Summary{
-		Tree:        imported.Tree,
 		Name:        collections[0].Name,
 		Collections: len(collections),
 		Requests:    requests,
@@ -378,14 +377,12 @@ type Preview struct {
 
 // Summary is what an import wrote, for the tree to draw and the toast to count.
 type Summary struct {
-	Tree                []domain.Collection `json:"tree"`
-	EnvState            *domain.EnvState    `json:"envState,omitempty"`
-	Name                string              `json:"name,omitempty"`
-	Collections         int                 `json:"collections"`
-	Requests            int                 `json:"requests"`
-	Environments        int                 `json:"environments"`
-	Globals             int                 `json:"globals"`
-	CreatedEnvironments []string            `json:"createdEnvironments"`
+	Name                string   `json:"name,omitempty"`
+	Collections         int      `json:"collections"`
+	Requests            int      `json:"requests"`
+	Environments        int      `json:"environments"`
+	Globals             int      `json:"globals"`
+	CreatedEnvironments []string `json:"createdEnvironments"`
 }
 
 // Workspace is one workspace a copy could be taken from, with the collections it holds at the top level.

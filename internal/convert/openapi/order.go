@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -19,7 +20,7 @@ const propertyOrder = "x-schemo-property-order"
 // answers false for anything that is not exactly one object.
 func orderedJSON(data []byte) (map[string]any, bool) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
-	value, _, err := readValue(decoder)
+	value, _, err := readValue(decoder, "", false)
 	if err != nil {
 		return nil, false
 	}
@@ -30,8 +31,12 @@ func orderedJSON(data []byte) (map[string]any, bool) {
 	return tree, ok
 }
 
-// readValue reads the next value and, for an object, its keys in order.
-func readValue(decoder *json.Decoder) (any, []string, error) {
+// dataKeys hold a value the document gives as an example, and not a schema: what is in it goes into
+// bodies as written, so no order is noted there.
+var dataKeys = []string{"example", "examples", "default", "enum", "const"}
+
+// readValue reads the value standing under a key and, for an object, its keys in order.
+func readValue(decoder *json.Decoder, under string, data bool) (any, []string, error) {
 	token, err := decoder.Token()
 	if err != nil {
 		return nil, nil, err
@@ -47,7 +52,9 @@ func readValue(decoder *json.Decoder) (any, []string, error) {
 				return nil, nil, err
 			}
 			name, _ := key.(string)
-			value, inner, err := readValue(decoder)
+			// Under "properties" a key names a field, whatever it is called.
+			isData := data || (under != "properties" && slices.Contains(dataKeys, name))
+			value, inner, err := readValue(decoder, name, isData)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -62,7 +69,7 @@ func readValue(decoder *json.Decoder) (any, []string, error) {
 		if _, err := decoder.Token(); err != nil {
 			return nil, nil, err
 		}
-		if _, isObject := object["properties"].(map[string]any); isObject && len(properties) > 0 {
+		if _, isObject := object["properties"].(map[string]any); isObject && len(properties) > 0 && !data {
 			order := make([]any, len(properties))
 			for index, name := range properties {
 				order[index] = name
@@ -73,7 +80,7 @@ func readValue(decoder *json.Decoder) (any, []string, error) {
 	case json.Delim('['):
 		list := []any{}
 		for decoder.More() {
-			value, _, err := readValue(decoder)
+			value, _, err := readValue(decoder, "", data)
 			if err != nil {
 				return nil, nil, err
 			}

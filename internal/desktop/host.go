@@ -88,15 +88,12 @@ func (h *Host) MainWindow() *application.WebviewWindow {
 func (h *Host) MarkReady() {
 	h.mu.Lock()
 	h.ready.Store(true)
-	tab, u := h.pendingTab, h.pendingUpdate
-	h.pendingTab, h.pendingUpdate = 0, nil
+	u := h.pendingUpdate
+	h.pendingUpdate = nil
 	h.mu.Unlock()
 
 	if u != nil {
 		h.PublishUpdate(u.status, u.show)
-	}
-	if tab > 0 {
-		h.Emit(EventOpenTab, tab)
 	}
 }
 

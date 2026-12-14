@@ -66,22 +66,21 @@ func (t appTools) Collections(ctx context.Context, workspaceID string) ([]Collec
 		return nil, err
 	}
 	out := []Collection{}
-	var walk func(rows []domain.Collection)
-	walk = func(rows []domain.Collection) {
-		for _, row := range rows {
-			out = append(out, Collection{
-				ID:          row.ID,
-				Workspace:   workspaceID,
-				Name:        row.Name,
-				Description: mask(row.Description),
-				Parent:      row.ParentID,
-				Requests:    len(row.Items),
-				Auth:        maskedAuth(row.Auth, mask),
-			})
-			walk(row.Children)
+	for at := range domain.Walk(tree...) {
+		row := at.Collection
+		if row == nil {
+			continue
 		}
+		out = append(out, Collection{
+			ID:          row.ID,
+			Workspace:   workspaceID,
+			Name:        row.Name,
+			Description: mask(row.Description),
+			Parent:      row.ParentID,
+			Requests:    len(row.Items),
+			Auth:        maskedAuth(row.Auth, mask),
+		})
 	}
-	walk(tree)
 	return out, nil
 }
 
@@ -245,7 +244,11 @@ func (t appTools) responseOf(ctx context.Context, rec domain.Record) (Response, 
 
 // masker hides the workspace's secret values, as history does.
 func (t appTools) masker(ctx context.Context, workspace string) (func(string) string, error) {
-	return t.environments.MaskerIn(ctx, workspace, domain.VarLevels{})
+	values, err := t.environments.Values(ctx, workspace, domain.VarLevels{})
+	if err != nil {
+		return nil, err
+	}
+	return values.Hide, nil
 }
 
 func maskedAuth(auth *domain.Auth, mask func(string) string) *domain.Auth {
@@ -364,14 +367,16 @@ func (t appTools) CreateRequest(ctx context.Context, in RequestInput) (IDOutput,
 }
 
 func (t appTools) UpdateRequest(ctx context.Context, in RequestPatch) (IDOutput, error) {
-	node, err := t.requestIn(ctx, in.IDInput)
-	if err != nil {
-		return IDOutput{}, err
-	}
-	if err := patchRequest(&node, in.RequestFields); err != nil {
-		return IDOutput{}, err
-	}
-	err = t.collections.InWorkspace(in.Workspace).SaveNode(ctx, node)
+	err := t.collections.Atomic(ctx, "updating request "+in.ID, func(ctx context.Context) error {
+		node, err := t.requestIn(ctx, in.IDInput)
+		if err != nil {
+			return err
+		}
+		if err := patchRequest(&node, in.RequestFields); err != nil {
+			return err
+		}
+		return t.collections.InWorkspace(in.Workspace).SaveNode(ctx, node)
+	})
 	return IDOutput{ID: in.ID}, err
 }
 
@@ -418,18 +423,9 @@ func (t appTools) SetVariable(ctx context.Context, in VariableInput) (IDOutput, 
 }
 
 func (t appTools) DeleteVariable(ctx context.Context, in VariableIDInput) (IDOutput, error) {
-	environments := t.environments.InWorkspace(in.Workspace)
-	state, err := environments.State(ctx)
-	if err != nil {
-		return IDOutput{}, err
-	}
 	scope := domain.EnvScope{Environment: in.Environment, Collection: in.Collection}
-	vars := state.Variables(scope)
-	kept := slices.DeleteFunc(vars, func(variable domain.Variable) bool { return variable.ID == in.ID })
-	if len(kept) == len(vars) {
-		return IDOutput{}, domain.ErrNotFound
-	}
-	return IDOutput{ID: in.ID}, environments.SaveVariables(ctx, scope, kept)
+	err := t.environments.InWorkspace(in.Workspace).RemoveVariable(ctx, scope, in.ID)
+	return IDOutput{ID: in.ID}, err
 }
 
 // patchRequest writes an agent's edit onto a saved request. Nothing masked is ever written back:
@@ -457,7 +453,46 @@ func patchRequest(node *domain.CollectionNode, patch RequestFields) error {
 	if err := patchRows(&node.Headers, patch.Headers); err != nil {
 		return err
 	}
-	return patchRows(&node.Params, patch.Params)
+	return patchQuery(node, patch)
+}
+
+// patchQuery keeps the address and the query rows one thing: a request is sent by its address, so
+// rows alone would change nothing that goes out.
+func patchQuery(node *domain.CollectionNode, patch RequestFields) error {
+	if patch.Params != nil {
+		if err := patchRows(&node.Params, patch.Params); err != nil {
+			return err
+		}
+		base, _ := domain.SplitQuery(node.URL)
+		node.URL = domain.WithQuery(base, domain.RowsQuery(node.Params))
+		return nil
+	}
+	if patch.URL != nil {
+		node.Params = followQuery(node.Params, node.URL)
+	}
+	return nil
+}
+
+// followQuery is the rows of an address's query. A row whose name stayed keeps what it is
+// documented with, and disabled rows stay: the address does not carry them.
+func followQuery(rows []domain.Row, address string) []domain.Row {
+	_, query := domain.SplitQuery(address)
+	ids := platform.NewIDGen()
+	out := []domain.Row{}
+	for _, pair := range domain.QueryPairs(query) {
+		pair = pair.Decoded()
+		row := domain.Row{Name: pair.Name, Value: pair.Value, Enabled: true}
+		if at := slices.IndexFunc(rows, func(held domain.Row) bool { return held.Name == pair.Name }); at >= 0 {
+			row.Description, row.Schema = rows[at].Description, rows[at].Schema
+		}
+		row.ID = ids()
+		out = append(out, row)
+	}
+	return append(out, disabledRows(rows)...)
+}
+
+func disabledRows(rows []domain.Row) []domain.Row {
+	return slices.DeleteFunc(slices.Clone(rows), func(row domain.Row) bool { return row.Enabled })
 }
 
 func patchText(node *domain.CollectionNode, patch RequestFields) error {
@@ -568,7 +603,8 @@ func patchForm(node *domain.CollectionNode, rows *[]Header) error {
 	return nil
 }
 
-// patchRows replaces headers or query parameters as a whole, every row enabled.
+// patchRows replaces the enabled headers or query parameters. Disabled rows stay: the agent is not told
+// about them.
 func patchRows(to *[]domain.Row, from *[]Header) error {
 	if from == nil {
 		return nil
@@ -581,7 +617,7 @@ func patchRows(to *[]domain.Row, from *[]Header) error {
 		}
 		values = append(values, domain.Row{ID: ids(), Name: row.Name, Value: row.Value, Enabled: true})
 	}
-	*to = values
+	*to = append(values, disabledRows(*to)...)
 	return nil
 }
 

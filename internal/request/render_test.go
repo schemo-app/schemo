@@ -150,10 +150,7 @@ func TestAutoIsTheRowsTheAppAdds(t *testing.T) {
 		ID: "cmd", Method: "POST", URL: "https://api.example.com/users",
 		Body: `{"name":"ok"}`, BodyKind: domain.BodyJSON,
 	}
-	rows, err := r.autoRows(context.Background(), draft, nil, domain.VarLevels{}, r.jar.header)
-	if err != nil {
-		t.Fatalf("autoRows: %v", err)
-	}
+	rows := r.preview(t, draft).Auto
 
 	want := []domain.ProjectedRow{
 		{Target: domain.RowHeaders, Name: "Host", Value: "api.example.com"},
@@ -182,10 +179,7 @@ func TestAutoLeavesOutTheBodyOnlyASendCanRead(t *testing.T) {
 		ID: "cmd", Method: "POST", URL: "/upload", BodyKind: domain.BodyBinary,
 		BodyFile: "/tmp/logo.png",
 	}
-	rows, err := r.autoRows(context.Background(), draft, nil, domain.VarLevels{}, r.jar.header)
-	if err != nil {
-		t.Fatalf("autoRows: %v", err)
-	}
+	rows := r.preview(t, draft).Auto
 	for _, row := range rows {
 		if row.Name == "Content-Length" {
 			t.Errorf("rows = %+v, want no length for a body only a send can read", rows)
@@ -206,10 +200,7 @@ func TestAutoCountsAFormBody(t *testing.T) {
 		ID: "cmd", Method: "POST", URL: "https://api.example.com/form", BodyKind: domain.BodyForm,
 		Form: []domain.FormRow{{Name: "a", Value: "1", Enabled: true}},
 	}
-	rows, err := r.autoRows(context.Background(), draft, nil, domain.VarLevels{}, r.jar.header)
-	if err != nil {
-		t.Fatalf("autoRows: %v", err)
-	}
+	rows := r.preview(t, draft).Auto
 	found := false
 	for _, row := range rows {
 		if row.Name == "Content-Length" && row.Value != "" {
@@ -230,15 +221,12 @@ func TestAutoMasksWhatTheAddressCarries(t *testing.T) {
 	draft := domain.Draft{
 		ID: "cmd", Method: "GET", URL: "https://{{token}}.example.com/x",
 	}
-	rows, err := r.autoRows(context.Background(), draft, nil, domain.VarLevels{}, r.jar.header)
-	if err != nil {
-		t.Fatalf("autoRows: %v", err)
-	}
+	rows := r.preview(t, draft).Auto
 	for _, row := range rows {
 		if strings.Contains(row.Value, "abc123") {
 			t.Fatalf("rows = %+v, want the secret not to travel in a value", rows)
 		}
-		if row.Name == "Host" && row.Value != fakeMask+".example.com" {
+		if row.Name == "Host" && row.Value != domain.SecretMask+".example.com" {
 			t.Errorf("host = %q, want the masked name", row.Value)
 		}
 	}
@@ -333,7 +321,7 @@ func TestAWrittenContentTypeIsResolvedAndMasked(t *testing.T) {
 	if value, _ := renderedHeader(out.Headers, "Content-Type"); value != "application/abc123" {
 		t.Errorf("Content-Type = %q, want the token resolved", value)
 	}
-	if value, _ := renderedHeader(out.MaskedHeaders, "Content-Type"); value != "application/••••" {
+	if value, _ := renderedHeader(out.MaskedHeaders, "Content-Type"); value != "application/"+domain.SecretMask {
 		t.Errorf("masked Content-Type = %q, want the mask", value)
 	}
 }
@@ -569,7 +557,7 @@ func TestTheAuthFieldsReachTheSchemeResolved(t *testing.T) {
 		t.Errorf("the scheme was asked with %q, want the resolved variable", got)
 	}
 	// The record outlives the send, so the secret it carries is the mask the environment gave.
-	if got := auth.asked[1].Answer("token"); got != "••••" {
+	if got := auth.asked[1].Answer("token"); got != domain.SecretMask {
 		t.Errorf("the second pass asked with %q, want the mask rather than the value", got)
 	}
 	if value, ok := renderedHeader(prepared.Headers, "Authorization"); !ok || value != "given" {

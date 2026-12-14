@@ -163,6 +163,7 @@ func applyWorkspace(
 			return err
 		}
 	}
+	tx.touched(entityWorkspace, "")
 	_, err := tx.ExecContext(ctx, `
 	UPDATE workspaces
 	SET name = ?, color = ?, version = ?, updated_at = ?

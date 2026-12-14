@@ -8,7 +8,6 @@ import (
 	"schemo/internal/desktop"
 	"schemo/internal/domain"
 	"schemo/internal/request"
-	"schemo/internal/workspace"
 )
 
 // Typed events give the generated bindings their payload types.
@@ -16,9 +15,8 @@ func init() {
 	application.RegisterEvent[agent.CaptureState](agent.EventCaptureState)
 	application.RegisterEvent[application.Void](agent.EventCaptureDisconnected)
 	application.RegisterEvent[agent.MCPStatus](agent.TopicChanged)
-	application.RegisterEvent[string](agent.TopicDataChanged)
 	application.RegisterEvent[agent.ConfirmRequest](agent.TopicConfirm)
-	application.RegisterEvent[int](desktop.EventOpenTab)
+	application.RegisterEvent[application.Void](desktop.EventOpenTab)
 	application.RegisterEvent[application.Void](desktop.EventImportLink)
 	application.RegisterEvent[desktop.FileDrop](desktop.EventFilesDropped)
 	application.RegisterEvent[string](desktop.EventSettingsTab)
@@ -26,11 +24,9 @@ func init() {
 	application.RegisterEvent[application.Void](desktop.EventUpdateCheck)
 	application.RegisterEvent[string](desktop.EventMenuCommand)
 	application.RegisterEvent[domain.Changed](domain.TopicChanged)
-	application.RegisterEvent[workspace.Changed](workspace.TopicChanged)
 	application.RegisterEvent[cloud.AccountStatus](cloud.TopicAccountChanged)
 	application.RegisterEvent[cloud.SyncStatus](cloud.TopicSyncChanged)
 	application.RegisterEvent[domain.Record](request.TopicRecordAdded)
-	application.RegisterEvent[request.HistoryCleared](request.TopicHistoryCleared)
 	application.RegisterEvent[request.RequestFinished](request.TopicRequestFinished)
 	application.RegisterEvent[request.RequestFinished](request.TopicStreamOpened)
 	application.RegisterEvent[request.RequestFailed](request.TopicRequestFailed)

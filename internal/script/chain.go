@@ -26,14 +26,10 @@ func (s *Scripts) chain(ctx context.Context, workspace, nodeID string) ([]Level,
 	if err != nil {
 		return nil, err
 	}
-	for _, collection := range tree {
-		path, ok := pathTo(collection, nodeID)
-		if !ok {
-			continue
-		}
+	if at, ok := domain.Find(tree, nodeID); ok {
 		// A level that runs nothing is not a step, it is a collection on the way.
 		chain := []Level{}
-		for _, level := range path {
+		for _, level := range stepsTo(at) {
 			scripts, err := s.store.Scripts(ctx, workspace, level.NodeID)
 			if err != nil {
 				return nil, err
@@ -60,25 +56,16 @@ func (s *Scripts) chain(ctx context.Context, workspace, nodeID string) ([]Level,
 	return []Level{{NodeID: nodeID, Kind: KindDraft, Scripts: *scripts}}, nil
 }
 
-// pathTo walks down from a collection to id, giving the chain's order without its code; id being
-// the collection is a path of one.
-func pathTo(from domain.Collection, id string) ([]Level, bool) {
-	here := Level{NodeID: from.ID, Name: from.Name, Kind: KindCollection}
-	if from.ID == id {
-		return []Level{here}, true
+// stepsTo is the chain's order without its code: the levels down to the place, then the request.
+func stepsTo(at domain.Place) []Level {
+	steps := []Level{}
+	for _, level := range at.Levels() {
+		steps = append(steps, Level{NodeID: level.ID, Name: level.Name, Kind: KindCollection})
 	}
-	for _, entry := range from.Level() {
-		if entry.Collection != nil {
-			if below, ok := pathTo(*entry.Collection, id); ok {
-				return append([]Level{here}, below...), true
-			}
-			continue
-		}
-		if entry.Node.ID == id {
-			return []Level{here, {NodeID: entry.Node.ID, Name: entry.Node.Name, Kind: KindRequest}}, true
-		}
+	if at.Node != nil {
+		steps = append(steps, Level{NodeID: at.Node.ID, Name: at.Node.Name, Kind: KindRequest})
 	}
-	return nil, false
+	return steps
 }
 
 // Level is one step of a chain: a collection, a collection inside one, or a request, and what it

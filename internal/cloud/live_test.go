@@ -442,3 +442,69 @@ func TestAStreamThatHeldBeforeItFailedIsNotWaitedForLonger(t *testing.T) {
 		t.Errorf("wait after a clean end = %v, want the base %v", got, base)
 	}
 }
+
+// unwatched waits until the engine holds no stream.
+func unwatched(t *testing.T, engine *Sync) {
+	t.Helper()
+	for range 200 {
+		engine.mu.Lock()
+		gone := engine.stream == nil
+		engine.mu.Unlock()
+		if gone {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the stream is still open")
+}
+
+// A stream this device closed is not a server that refused it.
+func TestAStreamClosedHereIsNotAFailure(t *testing.T) {
+	engine, _, _, _ := newEngine(t)
+	closed := make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	engine.mine = accountOf()
+	held := &stream{cancel: cancel}
+	go func() {
+		engine.keepLive(ctx, held)
+		close(closed)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	<-closed
+
+	if status, err := engine.Status(t.Context()); err != nil || status.Failure != nil || status.RoundAt != 0 {
+		t.Errorf("status = %+v, %v, want the round left as it was", status, err)
+	}
+}
+
+// "Sync now" is a call of the window, over as soon as it answers; the stream it opened is not.
+func TestAStreamOutlivesTheCallThatOpenedIt(t *testing.T) {
+	engine, _, server, _ := newLive(t)
+	life, stop := context.WithCancel(t.Context())
+	engine.life = life
+	call, answered := context.WithCancel(t.Context())
+	engine.watch(call, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
+	<-server.called
+	answered()
+
+	time.Sleep(50 * time.Millisecond)
+	engine.mu.Lock()
+	open := engine.stream != nil
+	engine.mu.Unlock()
+	if !open {
+		t.Error("the stream ended with the call that opened it")
+	}
+	stop()
+	unwatched(t, engine)
+}
+
+func TestSigningOutClosesTheStream(t *testing.T) {
+	engine, _, server, _ := newLive(t)
+	engine.watch(t.Context(), []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
+	<-server.called
+
+	engine.session = syncSession{refusal: domain.Refuse(domain.CodeNotSignedIn, nil, nil)}
+	round(t, engine)
+	unwatched(t, engine)
+}

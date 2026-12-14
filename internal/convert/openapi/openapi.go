@@ -71,13 +71,15 @@ func decode(data []byte) (map[string]any, error) {
 	if err := yaml.Unmarshal(data, &node); err != nil {
 		return nil, domain.Refuse(domain.CodeNotJSON, domain.ErrNotAllowed, nil)
 	}
+	// Decoding comes first: it refuses aliases that contain themselves or multiply without end, which
+	// the walk below would follow.
+	var fromYAML any
+	if err := node.Decode(&fromYAML); err != nil {
+		return nil, domain.Refuse(domain.CodeNotOpenAPI, domain.ErrNotAllowed, nil)
+	}
 	normalized, err := yamlJSON(&node)
 	if err != nil {
-		// A merge key or a tag this walk does not read: the values still decode, without order.
-		var fromYAML any
-		if err := node.Decode(&fromYAML); err != nil {
-			return nil, domain.Refuse(domain.CodeNotOpenAPI, domain.ErrNotAllowed, nil)
-		}
+		// A merge key or a tag this walk does not read: the values are kept, without their order.
 		if normalized, err = json.Marshal(fromYAML); err != nil {
 			return nil, domain.Refuse(domain.CodeNotOpenAPI, domain.ErrNotAllowed, nil)
 		}

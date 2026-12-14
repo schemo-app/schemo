@@ -14,6 +14,7 @@ import { useWorkspacesStore, workspaceName } from '../../stores/workspaces'
 import { useMcpToken } from '../../composables/useMcpToken'
 import { formatAgo, t } from '../../i18n'
 import { metaLine } from '../../lib/format'
+import { tintOf } from '../../lib/workspacePalette'
 import { isComposing } from '../../lib/keys'
 
 const settingsApi = useSettings()
@@ -118,7 +119,7 @@ function toggleWorkspace(id: string): void {
       </span>
       <Switch
         :model-value="mcp.enabled"
-        :aria-label="t('mcp.off')"
+        :aria-label="t('mcp.toggleTitle')"
         @update:model-value="save({ enabled: !!$event })"
       />
     </div>
@@ -228,7 +229,7 @@ function toggleWorkspace(id: string): void {
               <span class="tick">
                 <Icon v-if="picked.includes(workspace.id)" name="Check" :size="9" :stroke-width="4" />
               </span>
-              <span class="swatch" :style="{ background: workspace.color }"></span>
+              <span class="swatch" :style="{ background: tintOf(workspace.color) }"></span>
               <span class="cap-line">{{ workspaceName(workspace) }}</span>
             </button>
           </div>

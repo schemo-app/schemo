@@ -69,22 +69,10 @@ func (s workspaces) setReopen(on bool) {
 	}
 }
 
-// recorder keeps what was published, so a test can say the windows were told and what about.
-type recorder struct {
-	topics   []string
-	payloads []any
-}
-
-func (f *recorder) Publish(topic string, payload any) {
-	f.topics = append(f.topics, topic)
-	f.payloads = append(f.payloads, payload)
-}
-
-func newWorkspaces(t *testing.T) (*Workspaces, workspaces, *recorder) {
+func newWorkspaces(t *testing.T) (*Workspaces, workspaces) {
 	store := workspaces{t, dbtest.New(t)}
-	notifier := &recorder{}
-	return NewWorkspaces(store.db, platform.NewIDGen(), notifier, &fakeRemote{},
-		&fakeLinker{}, &fakeInviter{}), store, notifier
+	return NewWorkspaces(store.db, platform.NewIDGen(), &fakeRemote{},
+		&fakeLinker{}, &fakeInviter{}), store
 }
 
 // fakeLinker is the account's side of making a workspace there and then, which records what it was
@@ -156,12 +144,12 @@ func made(t *testing.T, state domain.WorkspaceState) domain.Workspace {
 func withRemote(t *testing.T) (*Workspaces, workspaces, *fakeRemote) {
 	store := workspaces{t, dbtest.New(t)}
 	remote := &fakeRemote{}
-	return NewWorkspaces(store.db, platform.NewIDGen(), &recorder{}, remote,
+	return NewWorkspaces(store.db, platform.NewIDGen(), remote,
 		&fakeLinker{}, &fakeInviter{}), store, remote
 }
 
 func TestCreateAppendsToList(t *testing.T) {
-	u, store, _ := newWorkspaces(t)
+	u, store := newWorkspaces(t)
 	ctx := context.Background()
 
 	state, err := u.Create(ctx, WorkspaceInput{Name: "Internal catalog of API", Color: "purple"})
@@ -203,7 +191,7 @@ func TestCreateAppendsToList(t *testing.T) {
 // are left: a device's own workspace in the account is paired with it, and a rename or a deletion would
 // take the pair away.
 func TestTheWorkspaceTheAppIsBornWithIsPermanent(t *testing.T) {
-	u, store, _ := newWorkspaces(t)
+	u, store := newWorkspaces(t)
 	ctx := context.Background()
 
 	other, err := u.Create(ctx, WorkspaceInput{Name: "Work"})
@@ -266,7 +254,7 @@ func TestTheWorkspaceTheAppIsBornWithIsPermanent(t *testing.T) {
 // Deleting the newest workspace leaves the window on the one that has been there longest — the same
 // rule the born-with row obeys, said from the other side.
 func TestDeleteFallsBackToTheOldestLeft(t *testing.T) {
-	u, store, notifier := newWorkspaces(t)
+	u, store := newWorkspaces(t)
 	ctx := context.Background()
 
 	created, err := u.Create(ctx, WorkspaceInput{Name: "Team"})
@@ -291,29 +279,13 @@ func TestDeleteFallsBackToTheOldestLeft(t *testing.T) {
 	if store.active() != domain.WorkspacePersonalID {
 		t.Errorf("the stored pointer = %q, want the default written down", store.active())
 	}
-
-	// The window is told, and about the workspace it landed in rather than the one that went away.
-	if len(notifier.payloads) == 0 {
-		t.Fatal("nothing was published")
-	}
-	last := notifier.payloads[len(notifier.payloads)-1]
-	changed, ok := last.(Changed)
-	if !ok {
-		t.Fatalf("the last event carried %T, want Changed", last)
-	}
-	if changed.Workspace.ID != domain.WorkspacePersonalID {
-		t.Errorf("the last event named %q, want the default", changed.Workspace.ID)
-	}
-	if topic := notifier.topics[len(notifier.topics)-1]; topic != TopicChanged {
-		t.Errorf("the last topic = %q, want %q", topic, TopicChanged)
-	}
 }
 
 // Where a launch starts: the workspace the app was left in, unless the user has turned that off, in
 // which case the pointer is moved to the oldest one. It is written rather than answered, so
 // nothing below this launch has to know the preference exists.
 func TestStartPointsAtTheOldestWhenReopeningIsOff(t *testing.T) {
-	u, store, _ := newWorkspaces(t)
+	u, store := newWorkspaces(t)
 	ctx := context.Background()
 
 	created, err := u.Create(ctx, WorkspaceInput{Name: "Team"})
@@ -352,8 +324,8 @@ func TestStartPointsAtTheOldestWhenReopeningIsOff(t *testing.T) {
 	}
 }
 
-func TestSwitchStoresAndPublishes(t *testing.T) {
-	u, store, notifier := newWorkspaces(t)
+func TestSwitchStoresThePointer(t *testing.T) {
+	u, store := newWorkspaces(t)
 	ctx := context.Background()
 
 	created, err := u.Create(ctx, WorkspaceInput{Name: "Team"})
@@ -373,17 +345,6 @@ func TestSwitchStoresAndPublishes(t *testing.T) {
 		t.Errorf("activeId = %q, want %q", state.ActiveID, target)
 	}
 
-	if len(notifier.topics) != 1 || notifier.topics[0] != TopicChanged {
-		t.Fatalf("topics = %v, want the one %q", notifier.topics, TopicChanged)
-	}
-	changed, ok := notifier.payloads[0].(Changed)
-	if !ok {
-		t.Fatalf("the event carried %T, want Changed", notifier.payloads[0])
-	}
-	if changed.Workspace.ID != target {
-		t.Errorf("the event named %q, want %q", changed.Workspace.ID, target)
-	}
-
 	// Switching to a row that is not there changes nothing and says so.
 	if _, err := u.Switch(ctx, "not-found"); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("switching to a workspace that is not there = %v, want ErrNotFound", err)
@@ -396,7 +357,7 @@ func TestSwitchStoresAndPublishes(t *testing.T) {
 // A workspace is made with the kind the form chose ("Personal" or "Team") and one
 // nobody said anything about is somebody's own.
 func TestAWorkspaceIsMadeWithTheKindItWasChosenWith(t *testing.T) {
-	u, _, _ := newWorkspaces(t)
+	u, _ := newWorkspaces(t)
 	ctx := context.Background()
 
 	state, err := u.Create(ctx, WorkspaceInput{Name: "Development team", Kind: "team"})
@@ -419,7 +380,7 @@ func TestAWorkspaceIsMadeWithTheKindItWasChosenWith(t *testing.T) {
 // And a build sending a word this one does not have is refused rather than given one of the two: a
 // workspace made with the wrong kind is a workspace somebody has to notice and rename.
 func TestAWorkspaceIsNotMadeWithAWordThisBuildDoesNotHave(t *testing.T) {
-	u, store, _ := newWorkspaces(t)
+	u, store := newWorkspaces(t)
 
 	_, err := u.Create(context.Background(), WorkspaceInput{Name: "Tests", Kind: "shared"})
 	if domain.CodeOf(err) != domain.CodeUnknownField {
@@ -434,7 +395,7 @@ func TestAWorkspaceIsNotMadeWithAWordThisBuildDoesNotHave(t *testing.T) {
 // it, and the workspace keeps the word everywhere it is. The one exception is the workspace the app is born
 // with, whose kind is as fixed as its name — see the test above.
 func TestTheKindOfAWorkspaceCanBeChanged(t *testing.T) {
-	u, _, _ := newWorkspaces(t)
+	u, _ := newWorkspaces(t)
 	ctx := context.Background()
 
 	made, err := u.Create(ctx, WorkspaceInput{Name: "Work"})
@@ -473,7 +434,7 @@ func held(state domain.WorkspaceState, id string) domain.Workspace {
 }
 
 func TestUpdateRenamesAndRecolors(t *testing.T) {
-	u, _, notifier := newWorkspaces(t)
+	u, _ := newWorkspaces(t)
 	ctx := context.Background()
 
 	created, err := u.Create(ctx, WorkspaceInput{Name: "Work"})
@@ -481,12 +442,6 @@ func TestUpdateRenamesAndRecolors(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	target := made(t, created.WorkspaceState).ID
-	// The workspace being renamed is the one on screen, so this is also the case where the windows have
-	// to hear about it.
-	if _, err := u.Switch(ctx, target); err != nil {
-		t.Fatalf("Switch: %v", err)
-	}
-	notifier.topics = nil
 
 	name := "Payments"
 	state, err := u.Update(ctx, target, WorkspacePatch{Name: &name})
@@ -514,18 +469,13 @@ func TestUpdateRenamesAndRecolors(t *testing.T) {
 		t.Error("updatedAt was not written")
 	}
 
-	if len(notifier.topics) != 2 || notifier.topics[0] != TopicChanged {
-		t.Errorf("topics = %v, want one %q per change of the workspace on screen",
-			notifier.topics, TopicChanged)
-	}
-
 	if _, err := u.Update(ctx, "not-found", WorkspacePatch{Name: &name}); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("updating a workspace that is not there = %v, want ErrNotFound", err)
 	}
 }
 
 func TestNameValidation(t *testing.T) {
-	u, store, _ := newWorkspaces(t)
+	u, store := newWorkspaces(t)
 	ctx := context.Background()
 
 	for _, bad := range []string{"", "   ", strings.Repeat("x", maxWorkspaceName+1)} {
@@ -572,7 +522,7 @@ func TestNameValidation(t *testing.T) {
 
 // A workspace the app did not come with is one somebody made, and it goes like any other.
 func TestDeleteTakesAWorkspaceSomebodyMade(t *testing.T) {
-	u, store, _ := newWorkspaces(t)
+	u, store := newWorkspaces(t)
 	ctx := context.Background()
 
 	created, err := u.Create(ctx, WorkspaceInput{Name: "Work"})
@@ -781,7 +731,7 @@ func TestAWorkspaceThatIsOnlyHereIsNotSaidAnywhere(t *testing.T) {
 // What each workspace holds travels with the list: the switcher draws the counts in the same rows as
 // the names, and a state without them would be a second call at every open.
 func TestSnapshotCarriesTheCounts(t *testing.T) {
-	u, store, _ := newWorkspaces(t)
+	u, store := newWorkspaces(t)
 	ctx := context.Background()
 	for _, name := range []string{"Local", "Staging"} {
 		env := domain.Environment{ID: name, Name: name, Vars: []domain.Variable{}}
@@ -858,7 +808,7 @@ func TestAWorkspaceTheAccountRefusesToChangeStaysAsItWas(t *testing.T) {
 // A name another workspace wears is refused when making one and when renaming one, and a workspace keeping
 // its own name is not a collision with itself.
 func TestAWorkspaceTakesNoNameAnotherOneWears(t *testing.T) {
-	u, store, _ := newWorkspaces(t)
+	u, store := newWorkspaces(t)
 	ctx := context.Background()
 
 	if _, err := u.Create(ctx, WorkspaceInput{Name: "Alpha"}); err != nil {
@@ -891,7 +841,7 @@ func TestAWorkspaceTakesNoNameAnotherOneWears(t *testing.T) {
 // The strip goes down whole and comes back as it was, and the drafts of tabs that are gone are
 // deleted when it is read: a run that ended before the window discarded them leaves nothing behind.
 func TestTheTabsComeBackAndOrphanDraftsGo(t *testing.T) {
-	u, store, _ := newWorkspaces(t)
+	u, store := newWorkspaces(t)
 	ctx := t.Context()
 	for _, id := range []domain.DraftID{"tab:kept", "tab:orphan", "node-1"} {
 		if err := store.db.SaveDraft(ctx, domain.WorkspacePersonalID, domain.Draft{ID: id, Method: "GET"}); err != nil {
@@ -924,7 +874,7 @@ func TestTheTabsComeBackAndOrphanDraftsGo(t *testing.T) {
 
 // A strip names its workspace, and a tab of a kind this build cannot draw is refused.
 func TestTabsAreSavedIntoTheWorkspaceTheyName(t *testing.T) {
-	u, _, _ := newWorkspaces(t)
+	u, _ := newWorkspaces(t)
 	ctx := t.Context()
 	if err := u.SaveTabs(ctx, domain.Strip{Workspace: "elsewhere"}); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("SaveTabs(elsewhere) = %v, want not found", err)

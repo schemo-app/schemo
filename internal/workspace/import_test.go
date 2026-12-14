@@ -9,9 +9,14 @@ import (
 	"schemo/internal/domain"
 )
 
-// importedTree is the tree an import answered with, for the tests that look at nothing else.
-func importedTree(imported domain.Imported, err error) ([]domain.Collection, error) {
-	return imported.Tree, err
+// importTree imports collections and reads back the tree they went into.
+func importTree(
+	ctx context.Context, into *Collections, drafts []domain.Collection, parent string,
+) ([]domain.Collection, error) {
+	if _, err := into.ImportCollections(ctx, drafts, parent); err != nil {
+		return nil, err
+	}
+	return into.Tree(ctx)
 }
 
 // A file carries what each level runs around its requests, and an import writes it where the level
@@ -20,7 +25,7 @@ func TestImportWritesTheCodeOfEveryLevel(t *testing.T) {
 	collections, store := newCollections(t)
 	ctx := context.Background()
 
-	tree, err := importedTree(collections.ImportCollections(ctx, []domain.Collection{{
+	tree, err := importTree(ctx, collections, []domain.Collection{{
 		Name:    "From a file",
 		Scripts: &domain.Scripts{Pre: "vars.set('top', '1')"},
 		Items: []domain.CollectionNode{{
@@ -31,7 +36,7 @@ func TestImportWritesTheCodeOfEveryLevel(t *testing.T) {
 			Name:    "Nested",
 			Scripts: &domain.Scripts{Pre: "vars.set('nested', '1')"},
 		}},
-	}}, ""))
+	}}, "")
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -62,7 +67,7 @@ func TestImportClipsALongName(t *testing.T) {
 	collections, _ := newCollections(t)
 
 	long := strings.Repeat("n", maxCollectionName+30)
-	tree, err := importedTree(collections.ImportCollections(context.Background(), []domain.Collection{{Name: long}}, ""))
+	tree, err := importTree(context.Background(), collections, []domain.Collection{{Name: long}}, "")
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -76,10 +81,10 @@ func TestImportClipsALongName(t *testing.T) {
 func TestImportRefusesAnEmptyNameAndWritesNothing(t *testing.T) {
 	collections, store := newCollections(t)
 
-	_, err := importedTree(collections.ImportCollections(context.Background(), []domain.Collection{
+	_, err := importTree(context.Background(), collections, []domain.Collection{
 		{Name: "Fine", Items: []domain.CollectionNode{{Name: "One", Method: "GET"}}},
 		{Name: "   "},
-	}, ""))
+	}, "")
 	if !errors.Is(err, domain.ErrNotAllowed) {
 		t.Fatalf("Import = %v, want ErrNotAllowed", err)
 	}
@@ -94,14 +99,14 @@ func TestFullReadsWholeLevelsAndTheirCode(t *testing.T) {
 	collections, store := newCollections(t)
 	ctx := context.Background()
 
-	tree, err := importedTree(collections.ImportCollections(ctx, []domain.Collection{{
+	tree, err := importTree(ctx, collections, []domain.Collection{{
 		Name:      "Exported",
 		Variables: []domain.Variable{{Name: "version", Value: "v2"}},
 		Items: []domain.CollectionNode{{
 			Name: "One", Method: "GET", URL: "https://api.example.com/users?page=2",
 			Params: []domain.Row{{Name: "page", Value: "2", Enabled: true}},
 		}},
-	}}, ""))
+	}}, "")
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -132,10 +137,10 @@ func TestFullOfReadsANamedWorkspace(t *testing.T) {
 	collections, store := newCollections(t)
 	ctx := context.Background()
 
-	tree, err := importedTree(collections.InWorkspace(addWorkspace(t, store, "another-space")).ImportCollections(ctx, []domain.Collection{{
+	tree, err := importTree(ctx, collections.InWorkspace(addWorkspace(t, store, "another-space")), []domain.Collection{{
 		Name:  "Elsewhere",
 		Items: []domain.CollectionNode{{Name: "One", Method: "GET", URL: "https://api.example.com"}},
-	}}, ""))
+	}}, "")
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -155,7 +160,7 @@ func TestRequestsCarriesTheAnswerOfEveryLevelAbove(t *testing.T) {
 	collections, _ := newCollections(t)
 	ctx := context.Background()
 
-	tree, err := importedTree(collections.ImportCollections(ctx, []domain.Collection{{
+	tree, err := importTree(ctx, collections, []domain.Collection{{
 		Name: "Copyable",
 		Auth: &domain.Auth{Type: domain.AuthBearer, Fields: map[string]string{"token": "{{token}}"}},
 		Variables: []domain.Variable{
@@ -173,7 +178,7 @@ func TestRequestsCarriesTheAnswerOfEveryLevelAbove(t *testing.T) {
 				{Name: "Nested", Method: "POST", URL: "https://api.example.com/c"},
 			},
 		}},
-	}}, ""))
+	}}, "")
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}

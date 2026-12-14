@@ -87,11 +87,19 @@ func importSpec(t *testing.T, d *device, path string) domain.Collection {
 	if err != nil {
 		t.Fatal(err)
 	}
-	summary, err := d.Transfer.Apply(t.Context(), preview.Token, "", "", "(imported)")
-	if err != nil {
+	if _, err := d.Transfer.Apply(t.Context(), preview.Token, "", "", "(imported)"); err != nil {
 		t.Fatal(err)
 	}
-	return summary.Tree[len(summary.Tree)-1]
+	return lastCollection(t, d)
+}
+
+func lastCollection(t *testing.T, d *device) domain.Collection {
+	t.Helper()
+	tree, err := d.Collections.Tree(t.Context())
+	if err != nil || len(tree) == 0 {
+		t.Fatalf("Tree = %+v, %v, want what was imported", tree, err)
+	}
+	return tree[len(tree)-1]
 }
 
 func chosen(review merge.Review) merge.Choices {
@@ -360,7 +368,7 @@ func TestARegeneratedDescriptionUpdatesAroundThePersonsWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.Added != 1 || summary.Updated != 1 || summary.Removed != 0 || summary.EnvState == nil {
+	if summary.Added != 1 || summary.Updated != 1 || summary.Removed != 0 {
 		t.Errorf("summary = %+v", summary)
 	}
 
@@ -465,11 +473,10 @@ func TestAnExistingCollectionLinksByAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	summary, err := d.Transfer.Apply(ctx, preview.Token, "", "", "(imported)")
-	if err != nil {
+	if _, err := d.Transfer.Apply(ctx, preview.Token, "", "", "(imported)"); err != nil {
 		t.Fatal(err)
 	}
-	collection := summary.Tree[0]
+	collection := lastCollection(t, d)
 	if _, err := d.Specs.ReviewLinked(ctx, collection.ID); domain.CodeOf(err) != domain.CodeSpecNotLinked {
 		t.Fatalf("ReviewLinked = %v, want %v", err, domain.CodeSpecNotLinked)
 	}

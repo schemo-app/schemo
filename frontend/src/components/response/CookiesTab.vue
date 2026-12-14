@@ -137,7 +137,7 @@ function openManager() {
         tabindex="0"
         :title="t('cookies.openInManager')"
         @click="openManager"
-        @keydown.enter="openManager"
+        @keydown.enter.self="openManager"
       >
         <span class="c-name mono" :title="flagLabel(c)"><MatchText :text="c.name" :query /></span>
         <span class="c-value mono"><MatchText :text="c.value" :query /></span>

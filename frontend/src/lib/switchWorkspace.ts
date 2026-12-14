@@ -7,51 +7,36 @@ import { useCookiesStore } from '../stores/cookies'
 import { usePublicationsStore } from '../stores/publications'
 import { flushAll, reloadScripts } from '../stores/content'
 
-export async function switchWorkspace(id: string): Promise<boolean> {
+/** Opens another workspace once unsaved work is settled. The window follows the open workspace by
+ *  itself, whoever changed it (useAppEvents). */
+export async function switchWorkspace(id: string): Promise<void> {
   const workspaces = useWorkspacesStore()
-  const collections = useCollectionsStore()
-
-  if (id === workspaces.activeId) return true
-
-  if (!(await collections.askUnsaved())) return false
-
+  if (id === workspaces.activeId) return
+  if (!(await useCollectionsStore().askUnsaved())) return
   // Every tab's owed keystrokes go home before the workspace changes: the drafts are the workspace's.
   await flushAll()
-
-  try {
-    await workspaces.switch(id)
-  } catch {
-    return false
-  }
-
-  await enterWorkspace()
-  return true
+  await workspaces.switch(id).catch(() => {})
 }
 
+/** Forgets what the window holds of a workspace and reads the open one. */
 export async function enterWorkspace(): Promise<void> {
   const records = useRecordsStore()
   const collections = useCollectionsStore()
   const tabs = useTabsStore()
   const environments = useEnvironmentsStore()
-  const cookies = useCookiesStore()
-  const publications = usePublicationsStore()
 
   records.reset()
   collections.reset()
   tabs.reset()
   environments.reset()
-  publications.reset()
-  await cookies.reset()
-
-  const strip = tabs.load()
+  // The pages are read when the tree arrives.
+  usePublicationsStore().reset()
 
   await Promise.all([
-    strip.then(() => reloadScripts()),
+    useCookiesStore().reset(),
+    tabs.load().then(reloadScripts),
     records.load(),
     collections.load(),
-    environments.load(),
-    publications.load(),
+    environments.load().then(environments.ensureDefaults),
   ])
-
-  await environments.ensureDefaults()
 }

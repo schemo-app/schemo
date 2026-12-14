@@ -23,7 +23,7 @@ import { FLUSH_MS } from './useDeferredWrite'
 import { useDraftScripts } from './useDraftScripts'
 import { useDraftSend } from './useDraftSend'
 import { NO_AUTH, type ChipName } from '../lib/requestSource'
-import { callOrToast } from '../lib/calls'
+import { callOrToast, runOrToast } from '../lib/calls'
 import { firstChip, protocolOf } from '../lib/protocol'
 
 /** What the editor is told about the tab it edits for. */
@@ -138,10 +138,13 @@ export function useDraft(target: DraftTarget) {
 
   function flush(): Promise<boolean> {
     writing = writing.then(async () => {
-      if (!dirty || !current.value || !target.persisted()) return true
+      const saved = current.value
+      if (!dirty || !saved || !target.persisted()) return true
       dirty = false
-      const ok = await callOrToast(Drafts.Save(current.value).then(() => true), 'request.editFailed')
-      return ok === true
+      const ok = await runOrToast(Drafts.Save(saved), 'request.editFailed')
+      // Still unsaved, unless another draft took its place meanwhile.
+      if (!ok && current.value?.id === saved.id) dirty = true
+      return ok
     })
     return writing
   }

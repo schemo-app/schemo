@@ -386,16 +386,11 @@ const mostOpened = 5
 // else as the page last showed it. A request known to neither is left out.
 func namedTop(top []domain.OpenedRequest, collectionID string, tree domain.Collection, outline []domain.OutlineItem) []domain.OpenedRequest {
 	nodes := map[string]domain.CollectionNode{}
-	var walk func(level domain.Collection)
-	walk = func(level domain.Collection) {
-		for _, node := range level.Items {
-			nodes[PageID(collectionID, node.ID)] = node
-		}
-		for _, child := range level.Children {
-			walk(child)
+	for at := range domain.Walk(tree) {
+		if at.Node != nil {
+			nodes[PageID(collectionID, at.Node.ID)] = *at.Node
 		}
 	}
-	walk(tree)
 	shown := map[string]domain.OutlineItem{}
 	for _, item := range outline {
 		shown[item.ID] = item

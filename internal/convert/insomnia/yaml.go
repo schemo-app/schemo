@@ -15,7 +15,7 @@ type yamlExport struct {
 	Name           string          `yaml:"name"`
 	Meta           metadata        `yaml:"meta"`
 	Collection     []yamlItem      `yaml:"collection"`
-	Authentication *auth           `yaml:"authentication"`
+	Authentication auth            `yaml:"authentication"`
 	Environments   yamlEnvironment `yaml:"environments"`
 	CookieJar      struct {
 		Cookies []yaml.Node `yaml:"cookies"`
@@ -110,6 +110,7 @@ func importV5(data []byte) (domain.Document, error) {
 		vars.Add(plain(secrets(variablesOf(base.Data, &out), base.ConfidentialKeys, false), &out), &out)
 		readYAMLLevel(file.Collection, &collection, vars, &out)
 		collection.Variables = vars.List()
+		collection.KeepNone()
 		if len(collection.Items) > 0 || len(collection.Children) > 0 ||
 			len(collection.Variables) > 0 || len(drafts) > 0 {
 			out.Collections = []domain.Collection{collection}

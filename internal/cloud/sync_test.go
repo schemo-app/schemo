@@ -653,8 +653,8 @@ func TestAPushSendsParentsBeforeTheirChildren(t *testing.T) {
 	saveCollection(t, store, workspaceA, "col-1")
 	saveRequest(t, store, "req-1", "col-1")
 	must(t, store.SaveEnvironment(ctx, workspaceA, domain.Environment{ID: "env-1", Name: "Dev"}))
-	must(t, store.SaveVariable(ctx, workspaceA, domain.EnvScope{Environment: "env-1"},
-		domain.Variable{ID: "var-1", Name: "host", Enabled: true}))
+	must(t, store.SaveScope(ctx, workspaceA, domain.EnvScope{Environment: "env-1"},
+		[]domain.Variable{{ID: "var-1", Name: "host", Enabled: true}}))
 	must(t, store.SaveWorkspace(ctx, domain.NewWorkspace(workspaceA, "Team", domain.WorkspacePersonal, "", 2)))
 
 	round(t, engine)
@@ -841,9 +841,9 @@ func TestOversizedRequestBatchRetriesWithSmallerBatches(t *testing.T) {
 	}
 }
 
-// The same refusal of a batch that is more than one document is not a row's fault: the server says
-// it of the call, and the next round asks again with the limits it was given.
-func TestABatchTooLargeForTheServerIsTriedAgain(t *testing.T) {
+// The same refusal of a batch is not a row's fault, but a server that keeps saying it leaves each row
+// on its own, where it is parked rather than holding the rest back.
+func TestABatchTooLargeForTheServerIsHalved(t *testing.T) {
 	engine, store, server, _ := newEngine(t)
 	saveRecord(t, store, "rec-1")
 	saveRecord(t, store, "rec-2")
@@ -852,8 +852,8 @@ func TestABatchTooLargeForTheServerIsTriedAgain(t *testing.T) {
 
 	round(t, engine)
 	for _, id := range []string{"rec-1", "rec-2"} {
-		if got := statusOf(t, store, id); got != domain.QueuePending {
-			t.Errorf("%s is %q, want it waiting for the next round", id, got)
+		if got := statusOf(t, store, id); got != domain.QueueParked {
+			t.Errorf("%s is %q, want it parked on its own", id, got)
 		}
 	}
 }
@@ -1693,23 +1693,9 @@ func TestARoundThatCannotReadItsWorkspacesStillEnds(t *testing.T) {
 	}
 }
 
-// Content a round brings is told by the round's own end, whatever else it did.
-func TestContentThatArrivedInARoundIsToldWhenTheRoundEnds(t *testing.T) {
-	engine, _, server, notifier := newEngine(t)
-	server.page = pageWith(41, domain.EntityCollection, "col-1")
-
-	round(t, engine)
-
-	statuses := notifier.published()
-	if last := statuses[len(statuses)-1]; last.Round || last.ContentAt == 0 {
-		t.Errorf("the last status = %+v, want the round over with the arrival in it", last)
-	}
-}
-
-// A workspace linked between rounds is content arriving with no round to end: LinkNow wakes one, and
-// that round is what tells the windows.
-func TestAWorkspaceLinkedBetweenRoundsWakesTheRoundThatTellsIt(t *testing.T) {
-	engine, store, _, notifier := newEngine(t)
+// A workspace linked between rounds has its content sent by the round that LinkNow wakes.
+func TestAWorkspaceLinkedBetweenRoundsWakesARound(t *testing.T) {
+	engine, store, _, _ := newEngine(t)
 	keep(t, store, domain.SyncWorkspace{ID: "here", Name: "Mine"})
 
 	if err := engine.LinkNow(t.Context(), "here"); err != nil {
@@ -1719,11 +1705,6 @@ func TestAWorkspaceLinkedBetweenRoundsWakesTheRoundThatTellsIt(t *testing.T) {
 	case <-engine.wake:
 	default:
 		t.Fatal("linking a workspace did not wake a round")
-	}
-
-	round(t, engine)
-	if statuses := notifier.published(); statuses[0].ContentAt == 0 {
-		t.Errorf("the woken round opened with %+v, want the link's arrival in it", statuses[0])
 	}
 }
 
@@ -2416,5 +2397,45 @@ func TestAWorkspaceOfAnAccountMadeAgainWhileAnotherWasHereIsTakenBackOnReturn(t 
 	}
 	if got.RemoteID == "lost" {
 		t.Errorf("workspace = %+v, want it taken back from the account that is gone", got)
+	}
+}
+
+// A pause pressed while a round is going holds after it.
+func TestAPauseDuringARoundHolds(t *testing.T) {
+	engine, store, server, _ := newEngine(t)
+	saveCollection(t, store, workspaceA, "col-1")
+	server.hold = make(chan struct{})
+
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		_, _ = engine.RunRound(context.Background())
+	}()
+	for server.entered.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := engine.Pause(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	close(server.hold)
+	<-ended
+
+	if held, _ := workspaceHere(t, store, workspaceA); held.State != domain.SyncPaused {
+		t.Errorf("state = %q, want the pause kept", held.State)
+	}
+}
+
+// What does not fit in one batch goes out in the same round: nothing here would wake another one.
+func TestARoundSendsEveryBatchItOwes(t *testing.T) {
+	engine, store, server, _ := newEngine(t)
+	server.limits = domain.Limits{MaxPushBytes: 1, MaxBodyBytes: 1 << 20}
+	for _, id := range []string{"rec-1", "rec-2", "rec-3"} {
+		saveRecord(t, store, id)
+		server.outcomes = append(server.outcomes, domain.RecordVerdict{RecordID: id})
+	}
+
+	round(t, engine)
+	if len(server.records) != 3 {
+		t.Errorf("sent %v, want each record in a batch of its own", server.records)
 	}
 }

@@ -56,47 +56,44 @@ export function contentOf(id: string): AnyInstance | null {
   return instances.get(id) ?? null
 }
 
-/** The node a tab edits, read off its own instance — the strip's rename needs the name. */
-export function nodeOf(id: string): NodeEditor | null {
+/** The request a tab holds, or null for a page and for a tab that has never been opened. */
+export function requestOf(id: string): RequestInstance | null {
   const instance = instances.get(id)
-  if (!instance || instance.kind !== TabKind.TabKindRequest) return null
-  return instance.node.value
+  return instance?.kind === TabKind.TabKindRequest ? instance : null
+}
+
+function* openRequests(): Generator<RequestInstance> {
+  for (const instance of instances.values()) {
+    if (instance.kind === TabKind.TabKindRequest) yield instance
+  }
 }
 
 /** The draft a tab is editing under that id, as it stands in the window. */
 export function draftById(id: DraftID): Draft | null {
-  for (const instance of instances.values()) {
-    if (instance.kind !== TabKind.TabKindRequest) continue
-    if (instance.draft.current.value?.id === id) return instance.draft.current.value
+  for (const { draft } of openRequests()) {
+    if (draft.current.value?.id === id) return draft.current.value
   }
   return null
 }
 
 /** The open tabs editing one of these saved requests. */
 export function editorsOf(ids: ReadonlySet<string>): RequestInstance[] {
-  const out: RequestInstance[] = []
-  for (const instance of instances.values()) {
-    if (instance.kind !== TabKind.TabKindRequest) continue
-    const id = instance.node.value?.node.id
-    if (id && ids.has(id)) out.push(instance)
-  }
-  return out
+  return [...openRequests()].filter(({ node }) => node.value && ids.has(node.value.node.id))
 }
 
 /** The instance that owns a send — the one that claimed it, and the one the answer belongs to. */
 export function ownerOf(sendId: string): RequestInstance | null {
-  for (const instance of instances.values()) {
-    if (instance.kind !== TabKind.TabKindRequest) continue
+  for (const instance of openRequests()) {
     if (instance.draft.sentIds.value.includes(sendId)) return instance
   }
   return null
 }
 
 export function refreshStreamPreviews(record: RequestRecord) {
-  for (const instance of instances.values()) {
-    if (instance.kind === TabKind.TabKindRequest && instance.record.value?.id === record.id && instance.record.value.active) {
-      if (instance.draft.pendingSendId.value !== record.id) void instance.showRecord(record)
-    }
+  for (const instance of openRequests()) {
+    const shown = instance.record.value
+    if (shown?.id !== record.id || !shown.active) continue
+    if (instance.draft.pendingSendId.value !== record.id) void instance.showRecord(record)
   }
 }
 
@@ -167,16 +164,12 @@ export function keepOnly(ids: string[]) {
 
 /** Writes every draft's owed keystrokes home — the window is hiding, or the workspace is changing. */
 export async function flushAll() {
-  for (const instance of instances.values()) {
-    if (instance.kind === TabKind.TabKindRequest) await instance.draft.flush()
-  }
+  for (const { draft } of openRequests()) await draft.flush()
 }
 
 /** Shows a stored record in the tab named — a run row's answer, a history row's. */
 export async function recordInto(tabId: string, recordId: string) {
-  const instance = instances.get(tabId)
-  if (!instance || instance.kind !== TabKind.TabKindRequest) return
-  await instance.showRecord(recordId)
+  await requestOf(tabId)?.showRecord(recordId)
 }
 
 const bareResponseView = ref<ResponseViewState>(freshResponseView())
@@ -193,8 +186,7 @@ export function setViewState(pane: RequestSource | null, partial: Partial<Respon
 
 /** A record rewritten outside the window — a cookie write undone — reaches the tab showing it. */
 export function adoptRecord(fresh: RequestRecord) {
-  for (const instance of instances.values()) {
-    if (instance.kind !== TabKind.TabKindRequest) continue
+  for (const instance of openRequests()) {
     if (instance.response.value?.id === fresh.id) void instance.showRecord(fresh)
   }
 }
@@ -202,17 +194,13 @@ export function adoptRecord(fresh: RequestRecord) {
 /** The active tab's draft writes its scripts down and reads the chain back — a workspace switch
  *  asks for the two of them at once, the way it did when there was one draft. */
 export async function reloadScripts() {
-  for (const instance of instances.values()) {
-    if (instance.kind === TabKind.TabKindRequest) await instance.draft.loadScripts()
-  }
+  for (const { draft } of openRequests()) await draft.loadScripts()
 }
 
 // A tab with unsaved work is asked about before it is left; the answer is awaited by whoever asks.
 export function askUnsaved(tabId: string): Promise<boolean> {
-  const instance = instances.get(tabId)
-  if (!instance || instance.kind !== TabKind.TabKindRequest || !instance.unsaved.value) {
-    return Promise.resolve(true)
-  }
+  const instance = requestOf(tabId)
+  if (!instance?.unsaved.value) return Promise.resolve(true)
   const bound = instance.node.value !== null
   const name = bound ? instance.node.value?.node.name || t('collections.unnamedRequest') : ''
   if (leavePending.value) return Promise.resolve(false)
@@ -224,8 +212,8 @@ export async function answerUnsaved(action: 'save' | 'discard' | 'cancel') {
   if (!pending) return
   leavePending.value = null
   if (action === 'cancel') return pending.resolve(false)
-  const instance = instances.get(pending.tabId)
-  if (!pending.draft && instance && instance.kind === TabKind.TabKindRequest && instance.node.value) {
+  const instance = requestOf(pending.tabId)
+  if (!pending.draft && instance?.node.value) {
     // "Don't save" throws the edit away: the node is opened anew from what is in the tree.
     pending.resolve(action === 'save' ? await instance.saveNode() : await instance.discardNode())
     return

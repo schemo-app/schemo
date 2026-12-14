@@ -17,7 +17,7 @@ func TestMoveVariableBetweenCollectionAndEnvironments(t *testing.T) {
 		t.Fatal(err)
 	}
 	own := []domain.Variable{text("own", "baseUrl", "https://catalog.test")}
-	if err := collections.Update(ctx, collection.ID, CollectionPatch{Variables: &own}); err != nil {
+	if err := s.SaveVariables(ctx, domain.EnvScope{Collection: collection.ID}, own); err != nil {
 		t.Fatal(err)
 	}
 	local := mustCreate(t, s, "Local")

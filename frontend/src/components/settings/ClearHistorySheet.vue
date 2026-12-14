@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import ConfirmSheet from '../ui/ConfirmSheet.vue'
 import { useSheetLines } from '../../composables/useSheetLines'
+import { useSheetNotice } from '../../composables/useSheetNotice'
 import { History } from '../../../bindings/schemo/internal/request'
 import { formatBytes, t } from '../../i18n'
 
@@ -10,6 +11,7 @@ const { count, bytes } = defineProps<{ count: number; bytes: number }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'cleared'): void }>()
 
 const { gone } = useSheetLines()
+const { withNotice } = useSheetNotice()
 
 const rows = computed(() => [
   gone(
@@ -20,13 +22,10 @@ const rows = computed(() => [
 ])
 
 async function clear() {
-  try {
-    await History.ClearAll()
-  } finally {
-    // Either way the panel reads its numbers again: a call that failed leaves the history as it
-    // was, and one that worked leaves none of it.
-    emit('cleared')
-  }
+  await withNotice(() => History.ClearAll())
+  // Either way the panel reads its numbers again: a call that failed leaves the history as it
+  // was, and one that worked leaves none of it.
+  emit('cleared')
 }
 </script>
 

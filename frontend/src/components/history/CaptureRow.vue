@@ -63,10 +63,15 @@ function onClick(event: MouseEvent) {
 
 .cap-row {
   @apply grid items-center min-w-0 w-full rounded-lg border-0 bg-transparent text-text text-start cursor-pointer;
-  grid-template-columns: 3.25rem minmax(0, 1fr) 3.5rem minmax(4.25rem, 9.375rem) 1.625rem 2.875rem;
+  grid-template-columns: 3.25rem minmax(0, 1fr) 3.5rem minmax(4.25rem, 9.375rem) 1.625rem var(--clock-width);
   column-gap: 0.5rem;
   height: 2rem;
   padding: 0 0.75rem;
+  --clock-width: 2.875rem;
+}
+
+.cap-row:lang(en) {
+  --clock-width: 4rem;
 }
 
 .cap-row.indented {
@@ -75,7 +80,7 @@ function onClick(event: MouseEvent) {
 
 @container (max-width: 30rem) {
   .cap-row {
-    grid-template-columns: 2.625rem minmax(0, 1fr) 3.125rem 3.75rem 1.125rem 2.375rem;
+    grid-template-columns: 2.625rem minmax(0, 1fr) 3.125rem 3.75rem 1.125rem var(--clock-width);
     column-gap: 0.3125rem;
     padding-inline: 0.5rem;
   }

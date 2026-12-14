@@ -225,18 +225,13 @@ func (s *History) Clear(ctx context.Context, ids []string) error {
 	return s.store.DeleteRecords(ctx, workspace, ids)
 }
 
-// ClearAll removes all history for the active workspace and notifies observers.
+// ClearAll removes all history for the active workspace and says how many records that was.
 func (s *History) ClearAll(ctx context.Context) (int, error) {
 	workspace, err := s.scope.ActiveWorkspace(ctx)
 	if err != nil {
 		return 0, err
 	}
-	removed, err := s.store.DeleteAllRecords(ctx, workspace)
-	if err != nil {
-		return removed, err
-	}
-	s.notifier.Publish(TopicHistoryCleared, HistoryCleared{WorkspaceID: workspace, Removed: removed})
-	return removed, nil
+	return s.store.DeleteAllRecords(ctx, workspace)
 }
 
 // Stats returns summary statistics for the active workspace.
@@ -271,20 +266,14 @@ func (s *History) maskedCapture(
 	if s.secrets == nil {
 		return in, nil
 	}
-	texts := make([]string, 0, 3+len(in.RequestHeaders))
-	texts = append(texts, in.URL, in.TabURL, in.RequestBody)
-	for _, header := range in.RequestHeaders {
-		texts = append(texts, header.Value)
-	}
-
-	masked, err := s.secrets.MaskTextsIn(ctx, workspace, domain.VarLevels{}, texts)
+	values, err := s.secrets.Values(ctx, workspace, domain.VarLevels{})
 	if err != nil {
 		return in, err
 	}
-	in.URL, in.TabURL, in.RequestBody = masked[0], masked[1], masked[2]
+	in.URL, in.TabURL, in.RequestBody = values.Hide(in.URL), values.Hide(in.TabURL), values.Hide(in.RequestBody)
 	in.RequestHeaders = slices.Clone(in.RequestHeaders)
 	for i := range in.RequestHeaders {
-		in.RequestHeaders[i].Value = masked[3+i]
+		in.RequestHeaders[i].Value = values.Hide(in.RequestHeaders[i].Value)
 	}
 	return in, nil
 }

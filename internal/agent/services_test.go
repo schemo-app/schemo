@@ -25,10 +25,10 @@ func TestAgentReadsNoSecretOutOfACapture(t *testing.T) {
 
 	// A global secret is what both readers below are given to find: it applies whatever environment
 	// is active, which is the one thing a history row cannot say about itself.
-	if err := store.SaveVariable(ctx, domain.WorkspacePersonalID, domain.EnvScope{}, domain.Variable{
+	if err := store.SaveScope(ctx, domain.WorkspacePersonalID, domain.EnvScope{}, []domain.Variable{{
 		ID: "var-1", Name: "token", Value: secret, Kind: domain.VariableSecret, Enabled: true,
-	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+	}}); err != nil {
+		t.Fatalf("SaveScope: %v", err)
 	}
 
 	records := request.NewHistory(request.HistoryDeps{Store: store, Scope: store, Notifier: quiet{},
@@ -509,5 +509,55 @@ func TestMCPFormAndBinaryBodies(t *testing.T) {
 	node = update(map[string]any{"bodyKind": "raw", "body": "text"}, false)
 	if node.BodyFile != "" || node.Body != "text" {
 		t.Fatal("switching to raw did not clear the binary file")
+	}
+}
+
+// A request goes out by its address, so query rows an agent writes have to reach it, and an address
+// it writes has to reach the rows.
+func TestMCPQueryParametersAndTheAddressStayOneThing(t *testing.T) {
+	tools, _ := workspaceTools(t)
+	ctx := t.Context()
+	other := WorkspaceInput{Workspace: "other"}
+	created, err := tools.CreateCollection(ctx, CollectionInput{WorkspaceInput: other, Name: "API"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := tools.CreateRequest(ctx, RequestInput{
+		WorkspaceInput: other, Collection: created.ID,
+		RequestFields: RequestFields{
+			Name: new("Search"), URL: new("https://example.test/search?old=1#top"),
+			Params: &[]Header{{Name: "q", Value: "a b"}, {Name: "token", Value: "{{token}}"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() domain.CollectionNode {
+		t.Helper()
+		node, err := tools.collections.Node(ctx, request.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return node
+	}
+	if got := read().URL; got != "https://example.test/search?q=a+b&token={{token}}#top" {
+		t.Errorf("url = %q, want the given rows as its query", got)
+	}
+
+	node := read()
+	node.Params[0].Description = "What to look for"
+	node.Params = append(node.Params, domain.Row{ID: "off", Name: "debug", Value: "1"})
+	if err := tools.collections.InWorkspace("other").SaveNode(ctx, node); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tools.UpdateRequest(ctx, RequestPatch{
+		IDInput:       IDInput{WorkspaceInput: other, ID: request.ID},
+		RequestFields: RequestFields{URL: new("https://example.test/search?q=c%20d")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows := read().Params
+	if len(rows) != 2 || rows[0].Value != "c d" || rows[0].Description != "What to look for" || rows[1].ID != "off" {
+		t.Errorf("params = %+v, want the new address's row, still documented, and the disabled one", rows)
 	}
 }

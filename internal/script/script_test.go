@@ -182,7 +182,8 @@ func newScripts(t *testing.T) (*Scripts, *fakeEngine, *fixture, *fixture, *fakeV
 
 	engine := &fakeEngine{}
 	vars := newFakeVariables()
-	scripts := NewScripts(engine, store, vars, fakeScope{}, platform.NewIDGen())
+	scripts := NewScripts(engine, store, func(string) Variables { return vars }, fakeScope{},
+		platform.NewIDGen())
 	return scripts, engine, f, f, vars
 }
 
@@ -728,5 +729,56 @@ func TestASwitchedOffHalfDoesNotRun(t *testing.T) {
 	if scripts, err := scripts.Scripts(context.Background(), "col-1"); err != nil || scripts == nil ||
 		scripts.Pre == "" {
 		t.Errorf("scripts = %+v, %v, want the code kept where it was written", scripts, err)
+	}
+}
+
+// The window may have moved to another workspace by the time a request's scripts run: they read and
+// write the variables of the request's own.
+func TestScriptsUseTheVariablesOfTheRequestsWorkspace(t *testing.T) {
+	ctx := t.Context()
+	store := dbtest.New(t)
+	if err := store.SaveWorkspace(ctx, domain.NewWorkspace("other", "Other", domain.WorkspacePersonal, "", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveDraft(ctx, "other", domain.Draft{ID: commandLine, Method: "GET"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveScripts(ctx, "other", commandLine, &domain.Scripts{Pre: "//", Captures: []domain.Capture{
+		hidden(rule("token", domain.CaptureBody, "$.token", domain.ScopeEnvironment)),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	onScreen := newFakeVariables().with(domain.ScopeEnvironment, "base", "on-screen")
+	other := newFakeVariables().with(domain.ScopeEnvironment, "base", "other")
+	read := ""
+	engine := &fakeEngine{onRun: func(in domain.ScriptInput) domain.ScriptRun {
+		read, _, _ = in.Variables.Lookup(domain.ScopeRun, "base")
+		_ = in.Variables.Set(domain.ScopeEnvironment, "seen", "yes")
+		return domain.ScriptRun{Scope: in.Scope, OK: true}
+	}}
+	scripts := NewScripts(engine, store, func(workspace string) Variables {
+		if workspace == "other" {
+			return other
+		}
+		return onScreen
+	}, fakeScope{}, platform.NewIDGen())
+
+	at := capturePass(commandLine, answered(`{"token":"s3cret"}`))
+	if _, err := scripts.Before(ctx, "other", &at); err != nil {
+		t.Fatal(err)
+	}
+	at.Ran = nil
+	scripts.After(ctx, "other", at)
+
+	if read != "other" {
+		t.Errorf("read %q, want the value of the request's workspace", read)
+	}
+	if valueOf(other, domain.ScopeEnvironment, "seen") != "yes" ||
+		valueOf(other, domain.ScopeEnvironment, "token") != "s3cret" {
+		t.Errorf("writes = %+v, want the script's and the capture's", other.writes)
+	}
+	if len(onScreen.writes) != 0 {
+		t.Errorf("writes on screen = %+v, want none", onScreen.writes)
 	}
 }

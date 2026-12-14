@@ -257,8 +257,8 @@ func TestRenameKeepsANestedCollectionNested(t *testing.T) {
 	if !ok {
 		t.Fatalf("the nested collection left the tree: %+v", tree)
 	}
-	if renamed.Name != "Renamed" || renamed.ParentID != collectionID {
-		t.Errorf("nested = %+v, want it renamed and still inside the collection", renamed)
+	if renamed.Collection.Name != "Renamed" || renamed.Collection.ParentID != collectionID {
+		t.Errorf("nested = %+v, want it renamed and still inside the collection", renamed.Collection)
 	}
 }
 
@@ -284,8 +284,8 @@ func TestDescribeReachesBothKinds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Describe: %v", err)
 	}
-	if nested, ok := findCollection(tree, nestedID); !ok || nested.Description != "Admin only" {
-		t.Errorf("nested = %+v, want the description it was given", nested)
+	if nested, ok := findCollection(tree, nestedID); !ok || nested.Collection.Description != "Admin only" {
+		t.Errorf("nested = %+v, want the description it was given", nested.Collection)
 	}
 
 	// Empty is allowed and means what it says — unlike a name, which cannot be empty.
@@ -371,11 +371,11 @@ func TestDuplicateCopiesTheSubtree(t *testing.T) {
 // findIn is a collection of the tree by id, which is how a test reaches one that is not at the top.
 func findIn(t *testing.T, tree []domain.Collection, id string) domain.Collection {
 	t.Helper()
-	collection, ok := findCollection(tree, id)
+	at, ok := findCollection(tree, id)
 	if !ok {
 		t.Fatalf("collection %s is not in the tree", id)
 	}
-	return collection
+	return *at.Collection
 }
 
 // A copy of a request is the request, not its name: the tree row a duplicate starts from carries
@@ -849,7 +849,7 @@ func TestImportTakesAWholeCollection(t *testing.T) {
 	collections, store := newCollections(t)
 	ctx := context.Background()
 
-	tree, err := importedTree(collections.ImportCollections(ctx, []domain.Collection{{
+	tree, err := importTree(ctx, collections, []domain.Collection{{
 		Name: "  Imported  ",
 		Items: []domain.CollectionNode{
 			{Name: "Outside", Position: 1, Method: "GET", URL: "https://api.example.com/out?page=2",
@@ -864,7 +864,7 @@ func TestImportTakesAWholeCollection(t *testing.T) {
 				},
 			},
 		},
-	}}, ""))
+	}}, "")
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -926,7 +926,7 @@ func TestImportLandsInTheNamedCollection(t *testing.T) {
 	}
 	parent := only(t, tree).ID
 
-	if _, err = importedTree(collections.ImportCollections(ctx, []domain.Collection{{Name: "From file"}}, parent)); err != nil {
+	if _, err = importTree(ctx, collections, []domain.Collection{{Name: "From file"}}, parent); err != nil {
 		t.Fatalf("Import: %v", err)
 	}
 
@@ -944,7 +944,7 @@ func TestImportLandsInTheNamedCollection(t *testing.T) {
 
 	// An import aimed at a collection that is not there is refused; no level is made up for it.
 	nowhere := []domain.Collection{{Name: "From file"}}
-	if _, err = importedTree(collections.ImportCollections(ctx, nowhere, "not-found")); !errors.Is(err, domain.ErrNotFound) {
+	if _, err = importTree(ctx, collections, nowhere, "not-found"); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("import into nothing = %v, want ErrNotFound", err)
 	}
 }
@@ -955,7 +955,7 @@ func TestImportKeepsTheVariablesOfEveryLevel(t *testing.T) {
 	collections, _ := newCollections(t)
 	ctx := context.Background()
 
-	tree, err := importedTree(collections.ImportCollections(ctx, []domain.Collection{{
+	tree, err := importTree(ctx, collections, []domain.Collection{{
 		Name: "Imported",
 		Variables: []domain.Variable{
 			{Name: "baseUrl", Value: "https://api.example.com", Kind: domain.VariableText, Enabled: true},
@@ -966,7 +966,7 @@ func TestImportKeepsTheVariablesOfEveryLevel(t *testing.T) {
 				{Name: "version", Value: "v2", Kind: domain.VariableText, Enabled: true},
 			},
 		}},
-	}}, ""))
+	}}, "")
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -1182,7 +1182,3 @@ func patchName(name string) CollectionPatch { return CollectionPatch{Name: &name
 func patchDescription(text string) CollectionPatch { return CollectionPatch{Description: &text} }
 
 func patchAuth(auth domain.Auth) CollectionPatch { return CollectionPatch{Auth: &auth} }
-
-func patchVariables(variables []domain.Variable) CollectionPatch {
-	return CollectionPatch{Variables: &variables}
-}

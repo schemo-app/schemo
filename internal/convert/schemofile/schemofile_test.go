@@ -218,3 +218,27 @@ func TestWriteAndReadKeepBlocks(t *testing.T) {
 		}
 	}
 }
+
+// What an API description says of a request is the request's: it is kept like the rest.
+func TestWriteAndReadKeepWhatAnAPIDescriptionSays(t *testing.T) {
+	doc := domain.Document{Collections: []domain.Collection{{Name: "API", Items: []domain.CollectionNode{{
+		Name: "Old", Method: "POST", Deprecated: true,
+		Params:     []domain.Row{{Name: "page", Schema: &domain.Schema{Type: "integer", Required: true}}},
+		BodyFields: []domain.SchemaField{{Name: "id", Schema: domain.Schema{Type: "string", Format: "uuid"}}},
+	}}}}}
+	data, err := Write(doc, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := Read(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := back.Collections[0].Items[0]
+	if !node.Deprecated || len(node.BodyFields) != 1 || node.BodyFields[0].Schema.Format != "uuid" {
+		t.Errorf("request = %+v, want its body fields and its deprecation", node)
+	}
+	if schema := node.Params[0].Schema; schema == nil || schema.Type != "integer" || !schema.Required {
+		t.Errorf("schema = %+v, want what the row is declared to be", schema)
+	}
+}

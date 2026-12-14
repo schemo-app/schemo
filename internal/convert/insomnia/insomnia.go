@@ -10,9 +10,6 @@ import (
 	"schemo/internal/domain"
 )
 
-// addToQuery is Insomnia's word for an API key sent in the address.
-const addToQuery = "queryParams"
-
 // untitledCollection names a workspace that has no name of its own.
 const untitledCollection = "Insomnia"
 
@@ -56,6 +53,7 @@ func importV4(file export) (domain.Document, error) {
 		vars.Add(variablesOf(workspace.Environment, &out), &out)
 		read.level(workspace.ID, &collection, vars, &out)
 		collection.Variables = vars.List()
+		collection.KeepNone()
 
 		drafts := make([]domain.EnvironmentDraft, 0, len(subs))
 		for _, sub := range subs {
@@ -95,7 +93,7 @@ type resource struct {
 	Parameters     []field        `json:"parameters,omitempty"`
 	PathParameters []field        `json:"pathParameters,omitempty" yaml:"pathParameters"`
 	Body           *body          `json:"body,omitempty"`
-	Auth           *auth          `json:"authentication,omitempty" yaml:"authentication"`
+	Auth           auth           `json:"authentication,omitempty" yaml:"authentication"`
 	Environment    map[string]any `json:"environment,omitempty"`
 	Data           map[string]any `json:"data,omitempty" yaml:"-"`
 	Color          string         `json:"color,omitempty" yaml:"-"`
@@ -118,34 +116,6 @@ type body struct {
 	FileName string  `json:"fileName,omitempty" yaml:"fileName"`
 	Text     string  `json:"text,omitempty"`
 	Params   []field `json:"params,omitempty"`
-}
-
-type auth struct {
-	Type     string `json:"type,omitempty"`
-	Disabled bool   `json:"disabled,omitzero"`
-	Token    string `json:"token,omitempty"`
-	Prefix   string `json:"prefix,omitempty"`
-	Username string `json:"username,omitempty"`
-	Password string `json:"password,omitempty"`
-	Key      string `json:"key,omitempty"`
-	Value    string `json:"value,omitempty"`
-	AddTo    string `json:"addTo,omitempty" yaml:"addTo"`
-
-	GrantType        string `json:"grantType,omitempty" yaml:"grantType"`
-	AuthorizationURL string `json:"authorizationUrl,omitempty" yaml:"authorizationUrl"`
-	AccessTokenURL   string `json:"accessTokenUrl,omitempty" yaml:"accessTokenUrl"`
-	ClientID         string `json:"clientId,omitempty" yaml:"clientId"`
-	ClientSecret     string `json:"clientSecret,omitempty" yaml:"clientSecret"`
-	Scope            string `json:"scope,omitempty"`
-	Audience         string `json:"audience,omitempty"`
-	TokenPrefix      string `json:"tokenPrefix,omitempty" yaml:"tokenPrefix"`
-	InBody           bool   `json:"credentialsInBody,omitzero" yaml:"credentialsInBody"`
-
-	AccessKeyID     string `json:"accessKeyId,omitempty" yaml:"accessKeyId"`
-	SecretAccessKey string `json:"secretAccessKey,omitempty" yaml:"secretAccessKey"`
-	SessionToken    string `json:"sessionToken,omitempty" yaml:"sessionToken"`
-	Region          string `json:"region,omitempty"`
-	Service         string `json:"service,omitempty"`
 }
 
 type reader struct {
@@ -181,6 +151,7 @@ func (r *reader) level(parent string, into *domain.Collection, vars *domain.Vari
 				Name:        strings.TrimSpace(one.Name),
 				Description: strings.TrimSpace(one.Description),
 				Position:    position,
+				Auth:        requestAuth(one.Auth, out),
 			}
 			position++
 			// Folders hold no variables here; theirs join the collection's.
@@ -326,80 +297,6 @@ func applyBody(node *domain.CollectionNode, from *body, out *domain.Document) {
 		node.BodyKind = domain.BodyRaw
 		node.Body = templated(from.Text, out)
 	}
-}
-
-// requestAuth maps an export's scheme; an unknown one is counted and becomes `none`, not inherited credentials.
-func requestAuth(from *auth, out *domain.Document) *domain.Auth {
-	if from == nil || from.Disabled {
-		return nil
-	}
-	switch strings.ToLower(from.Type) {
-	case "":
-		return nil
-	case "none":
-		return &domain.Auth{Type: domain.AuthNone}
-	case "bearer":
-		prefix := from.Prefix
-		if prefix == "" {
-			prefix = "Bearer"
-		}
-		return &domain.Auth{Type: domain.AuthBearer, Fields: map[string]string{
-			"prefix": prefix, "token": templated(from.Token, out),
-		}}
-	case "basic":
-		return &domain.Auth{Type: domain.AuthBasic, Fields: map[string]string{
-			"username": templated(from.Username, out), "password": templated(from.Password, out),
-		}}
-	case "apikey":
-		place := domain.PlaceHeader
-		if from.AddTo == addToQuery {
-			place = domain.PlaceQuery
-		}
-		return &domain.Auth{Type: domain.AuthAPIKey, Fields: map[string]string{
-			"key": templated(from.Key, out), "value": templated(from.Value, out), "place": place,
-		}}
-	case "oauth2":
-		return oauth2(from, out)
-	case "digest":
-		return &domain.Auth{Type: domain.AuthDigest, Fields: map[string]string{
-			"username": templated(from.Username, out), "password": templated(from.Password, out),
-		}}
-	case "iam":
-		return &domain.Auth{Type: domain.AuthAWS, Fields: map[string]string{
-			"accessKeyId":     templated(from.AccessKeyID, out),
-			"secretAccessKey": templated(from.SecretAccessKey, out),
-			"sessionToken":    templated(from.SessionToken, out),
-			"region":          templated(from.Region, out),
-			"service":         templated(from.Service, out),
-		}}
-	default:
-		out.LeftOut(domain.CodeSkippedAuthScheme, 1)
-		return &domain.Auth{Type: domain.AuthNone}
-	}
-}
-
-// oauth2 leaves out the fields the file leaves empty, so that the scheme's defaults answer for them.
-func oauth2(from *auth, out *domain.Document) *domain.Auth {
-	fields := map[string]string{
-		"grant":        domain.GrantNamed(from.GrantType),
-		"authUrl":      templated(from.AuthorizationURL, out),
-		"tokenUrl":     templated(from.AccessTokenURL, out),
-		"clientId":     templated(from.ClientID, out),
-		"clientSecret": templated(from.ClientSecret, out),
-		"scope":        templated(from.Scope, out),
-	}
-	for key, value := range map[string]string{
-		"owner": from.Username, "ownerPassword": from.Password,
-		"audience": from.Audience, "prefix": from.TokenPrefix,
-	} {
-		if value != "" {
-			fields[key] = templated(value, out)
-		}
-	}
-	if from.InBody {
-		fields["clientAuth"] = "body"
-	}
-	return &domain.Auth{Type: domain.AuthOAuth2, Fields: fields}
 }
 
 // template is Insomnia's way of naming a value (`{{ _.base_url }}`), written as this app writes it.

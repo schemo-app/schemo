@@ -32,26 +32,21 @@ func (s *Drafts) prepare(
 	inherits *domain.Auth,
 	above domain.VarLevels,
 ) (SendInput, error) {
-	resolve, err := s.vars.Resolver(ctx, workspace, above)
+	values, err := s.vars.Values(ctx, workspace, above)
 	if err != nil {
 		return SendInput{}, err
 	}
-	cookie, err := s.cookieFor(ctx, workspace, draft, resolve)
+	cookie, err := s.cookieFor(ctx, workspace, draft, values)
 	if err != nil {
 		return SendInput{}, err
 	}
 	raw := partsOf(draft, inherits, cookie)
-	texts := raw.texts()
-	live, hidden := make([]string, len(texts)), make([]string, len(texts))
-	for i, value := range texts {
-		live[i], hidden[i] = resolve(value)
-	}
-	prepared, err := s.assemble(ctx, draft, raw.putBack(live), raw.putBack(hidden))
+	prepared, err := s.assemble(ctx, draft, raw.with(values.Fill), raw.with(values.Mask))
 	if err != nil {
 		return SendInput{}, err
 	}
 	if draft.Protocol == domain.ProtocolWebSocket {
-		prepared.message = resolve
+		prepared.message = func(text string) (string, string) { return values.Fill(text), values.Mask(text) }
 	}
 	prepared.remask = s.remask(workspace, above, prepared)
 	return prepared, nil
@@ -310,11 +305,11 @@ func (s *Drafts) Prepared(
 func (s *Drafts) maskIn(ctx context.Context, workspace string, seed Seed, above domain.VarLevels) (SendInput, error) {
 	draft := s.draftOfSeed(seed)
 	raw := partsOf(draft, nil, "")
-	hidden, err := s.vars.MaskTextsIn(ctx, workspace, above, raw.texts())
+	values, err := s.vars.Values(ctx, workspace, above)
 	if err != nil {
 		return SendInput{}, err
 	}
-	return s.assemble(ctx, draft, raw, raw.putBack(hidden))
+	return s.assemble(ctx, draft, raw, raw.with(values.Hide))
 }
 
 func (s *Drafts) draftOfSeed(seed Seed) domain.Draft {
@@ -350,8 +345,7 @@ func seedOf(req command.Request) Seed {
 	}
 }
 
-// parts are the texts of a request that variables are resolved in, gathered so all of them are
-// resolved in one call and put back in place.
+// parts are the texts of a request that variables are resolved in.
 type parts struct {
 	options domain.ProtocolOptions
 	url     string
@@ -381,8 +375,8 @@ func collectParts(d domain.Draft, cookie string) parts {
 	return out
 }
 
-// each visits every text in one fixed order, which is what lets texts and putBack agree. The auth
-// fields are rebuilt from the scheme's keys, so only the fields the scheme reads are kept.
+// each visits every text. The auth fields are rebuilt from the scheme's keys, so only the fields the
+// scheme reads are kept.
 func (p *parts) each(visit func(*string)) {
 	visit(&p.url)
 	visit(&p.body)
@@ -415,15 +409,12 @@ func (p parts) texts() []string {
 	return out
 }
 
-func (p parts) putBack(resolved []string) parts {
+// with is the same parts with every text changed.
+func (p parts) with(change func(string) string) parts {
 	// Copied first: the rows are shared with the parts they came from.
 	p.form = append([]domain.FormRow{}, p.form...)
 	p.headers = append([]domain.HeaderPair{}, p.headers...)
-	at := 0
-	p.each(func(text *string) {
-		*text = resolved[at]
-		at++
-	})
+	p.each(func(text *string) { *text = change(*text) })
 	return p
 }
 
@@ -431,43 +422,23 @@ func (p parts) putBack(resolved []string) parts {
 // carries metadata, not cookies.
 func (s *Drafts) cookieFor(
 	ctx context.Context,
-	workspace string,
+	active string,
 	d domain.Draft,
-	resolve func(string) (string, string),
+	values workspace.Values,
 ) (string, error) {
 	if d.Protocol == domain.ProtocolGRPC || !s.net.SendsCookies() {
 		return "", nil
 	}
-	address, _ := resolve(domain.FillPath(d.URL, d.PathParams))
-	return s.jar.CookieHeader(ctx, workspace, cookieURL(d.Protocol, address))
-}
-
-// jarCookies is the cookie a send of the draft would carry, for the preview and the copies.
-func (s *Drafts) jarCookies(ctx context.Context, d domain.Draft, above domain.VarLevels) (string, error) {
-	workspace, err := s.scope.ActiveWorkspace(ctx)
-	if err != nil {
-		return "", err
-	}
-	resolve, err := s.vars.Resolver(ctx, workspace, above)
-	if err != nil {
-		// An address with names nothing answers is still one the jar can be asked about.
-		resolve = func(text string) (string, string) { return text, text }
-	}
-	return s.cookieFor(ctx, workspace, d, resolve)
+	address := values.Fill(domain.FillPath(d.URL, d.PathParams))
+	return s.jar.CookieHeader(ctx, active, cookieURL(d.Protocol, address))
 }
 
 // held is the state of the token the applied authorization fetches, for schemes that fetch one.
-// Fields that cannot be resolved yet hold no token.
-func (s *Drafts) held(ctx context.Context, d domain.Draft, above workspace.Above) *domain.AuthToken {
-	scheme, ok := domain.SchemeFor(authToApply(d.Auth, above.Auth).Type)
-	if !ok || !scheme.Fetches {
+func (s *Drafts) held(auth domain.Auth) *domain.AuthToken {
+	if scheme, ok := domain.SchemeFor(auth.Type); !ok || !scheme.Fetches {
 		return nil
 	}
-	token := domain.AuthToken{}
-	if auth, err := s.liveAuth(ctx, d, above); err == nil {
-		token = s.auth.Held(auth)
-	}
-	return &token
+	return new(s.auth.Held(auth))
 }
 
 // projected is the rows the auth adds, shown beside the written ones; a written row of the same name
@@ -506,24 +477,12 @@ func (s *Drafts) projected(d domain.Draft, inherits *domain.Auth) ([]domain.Proj
 
 // autoRows are the headers the app itself puts on the wire: the Host, its own name, the
 // compression it asks for, the jar's cookies and the body's length, with secrets masked.
-func (s *Drafts) autoRows(
-	ctx context.Context,
-	d domain.Draft,
-	inherits *domain.Auth,
-	above domain.VarLevels,
-	cookie string,
-) ([]domain.ProjectedRow, error) {
-	raw := partsOf(d, inherits, cookie)
-	hidden, err := s.vars.SubstituteTexts(ctx, above, raw.texts(), true)
-	if err != nil {
-		return nil, err
-	}
-	masked := raw.putBack(hidden)
-
+func (s *Drafts) autoRows(d domain.Draft, raw parts, values workspace.Values) []domain.ProjectedRow {
 	rows := []domain.ProjectedRow{}
 	if d.Protocol == domain.ProtocolGRPC {
-		return rows, nil
+		return rows
 	}
+	masked := raw.with(values.Mask)
 	for _, header := range protocols[d.Protocol].headers {
 		if !hasHeader(masked.headers, header.Name) {
 			rows = append(rows, domain.ProjectedRow{Target: domain.RowHeaders, Name: header.Name, Value: header.Value})
@@ -542,33 +501,23 @@ func (s *Drafts) autoRows(
 	if compression {
 		add("Accept-Encoding", "gzip")
 	}
-	if cookie != "" {
-		add("Cookie", cookie)
+	if raw.cookie != "" {
+		add("Cookie", raw.cookie)
 	}
-	if length, ok := s.sentLength(ctx, raw, above, d); ok {
+	if length, ok := s.sentLength(d, raw, values); ok {
 		add("Content-Length", strconv.Itoa(length))
 	}
-	return rows, nil
+	return rows
 }
 
 // sentLength is the length of the body as it goes out, for bodies whose whole text is known here:
 // a binary body and a form carrying files are read only by a send.
-func (s *Drafts) sentLength(
-	ctx context.Context,
-	raw parts,
-	above domain.VarLevels,
-	d domain.Draft,
-) (int, bool) {
+func (s *Drafts) sentLength(d domain.Draft, raw parts, values workspace.Values) (int, bool) {
 	kind := domain.KindOf(d.BodyKind)
 	if d.Protocol.Live() || (d.Protocol == "" && (kind == domain.BodyBinary || formCarriesFile(raw.form))) {
 		return 0, false
 	}
-	live, err := s.vars.SubstituteTexts(ctx, above, raw.texts(), false)
-	if err != nil {
-		return 0, false
-	}
-	sent := raw.putBack(live)
-	body, _, err := s.renderRequestBody(d, sent, kind, "", false)
+	body, _, err := s.renderRequestBody(d, raw.with(values.Fill), kind, "", false)
 	if err != nil || body == "" {
 		return 0, false
 	}

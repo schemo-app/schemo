@@ -56,15 +56,6 @@ export interface GraphQLSchema {
 }
 
 /**
- * HistoryCleared says whose history went, because every open window has to decide whether the
- * list it draws is the one that was cleared.
- */
-export interface HistoryCleared {
-    "workspaceId": string;
-    "removed": number;
-}
-
-/**
  * NodeEditor is a saved request and the draft its editor opens with.
  */
 export interface NodeEditor {

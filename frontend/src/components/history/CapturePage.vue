@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { t } from '../../i18n'
 import { tabKeyOf } from '../../lib/recordTabs'
 import { useCaptureStore } from '../../stores/capture'
@@ -41,11 +41,14 @@ function open(id: string, event: MouseEvent) {
   void records.selectRecord(id, event.metaKey || event.ctrlKey)
 }
 
-watch(groups, () => {
-  if (scrollEl.value) loadIfNearEnd(scrollEl.value)
-}, { flush: 'post' })
+const onScroll = () => loadIfNearEnd(scrollEl.value)
 
-const onScroll = (event: Event) => loadIfNearEnd(event.currentTarget as HTMLElement)
+// Filters and collapsed runs can leave no scrollbar even when older records are available.
+onMounted(onScroll)
+watch(groups, onScroll, { flush: 'post' })
+watch([selected, query, errorsOnly, slowOnly], () => {
+  if (scrollEl.value) scrollEl.value.scrollTop = 0
+})
 </script>
 
 <template>

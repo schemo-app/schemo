@@ -175,9 +175,9 @@ func TestRunCarriesEveryLevelAbove(t *testing.T) {
 	if err := f.collections.Update(ctx, f.folderID, patchAuth(bearerAuth("middle"))); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.collections.Update(ctx, f.folderID, patchVariables([]domain.Variable{
-		{ID: "v", Name: "page", Value: "2", Enabled: true},
-	})); err != nil {
+	if err := workspace.NewEnvironments(f.store, f.store, platform.NewIDGen()).SaveVariables(ctx,
+		domain.EnvScope{Collection: f.folderID},
+		[]domain.Variable{{ID: "v", Name: "page", Value: "2", Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -392,9 +392,9 @@ func TestSendOneRequestForAnAgent(t *testing.T) {
 	}
 	r.collections = r.collections.InWorkspace("b")
 	collection := r.collection("Shop")
-	if err := r.collections.Update(ctx, collection, patchVariables([]domain.Variable{
-		{ID: "v", Name: "version", Value: "v1", Enabled: true},
-	})); err != nil {
+	if err := workspace.NewEnvironments(r.store, domain.WorkspaceScope("b"), platform.NewIDGen()).SaveVariables(ctx,
+		domain.EnvScope{Collection: collection},
+		[]domain.Variable{{ID: "v", Name: "version", Value: "v1", Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	node := r.request(collection, domain.CollectionNode{
@@ -541,6 +541,42 @@ func patchAuth(auth domain.Auth) workspace.CollectionPatch {
 	return workspace.CollectionPatch{Auth: &auth}
 }
 
-func patchVariables(variables []domain.Variable) workspace.CollectionPatch {
-	return workspace.CollectionPatch{Variables: &variables}
+// Quitting cuts a run off: what was answered stays, the request in flight is not a failure, and
+// nothing after it is sent.
+func TestClosingEndsTheRunWithoutInventedFailures(t *testing.T) {
+	f := newRunFixture(t)
+	held, release := make(chan struct{}), make(chan struct{})
+	f.sender.onSend = func(req runRequest) {
+		if req.URL == addr("Second") {
+			close(held)
+			<-release
+		}
+	}
+	if _, err := f.Run(t.Context(), f.collectionID, ""); err != nil {
+		t.Fatal(err)
+	}
+	<-held
+	closed := make(chan error)
+	go func() { closed <- f.Close(t.Context()) }()
+	for {
+		if _, err := f.Run(t.Context(), f.collectionID, ""); domain.CodeOf(err) == domain.CodeNotAllowed {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	if err := <-closed; err != nil {
+		t.Fatal(err)
+	}
+
+	last, err := f.Last(t.Context(), f.collectionID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(last.Results) != 1 || last.Passed != 1 || last.Failed != 0 || last.FinishedAt == 0 {
+		t.Errorf("run = %+v, want the one answered request and no failure", last)
+	}
+	if sent := f.sender.urls(); len(sent) != 2 {
+		t.Errorf("sent %v, want nothing after the request in flight", sent)
+	}
 }

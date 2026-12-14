@@ -1,4 +1,5 @@
 import { TabKind, type Collection, type DraftID, type Tab } from '../../bindings/schemo/internal/domain'
+import { walkTree } from './collectionTree'
 
 /** Tab strip state; every change returns the new strip and the drafts that fell out, for the caller to delete. */
 export interface StripState {
@@ -189,14 +190,10 @@ export function adopt(s: StripState, id: string, nodeId: string): Change {
 /** Closes the tabs whose collection or saved request is gone from the tree. */
 export function reconcile(s: StripState, tree: Collection[]): Change {
   const refs = new Map<string, TabKind>()
-  const visit = (levels: Collection[] | null) => {
-    for (const level of levels ?? []) {
-      refs.set(level.id, TabKind.TabKindCollections)
-      for (const node of level.items ?? []) refs.set(node.id, TabKind.TabKindRequest)
-      visit(level.children)
-    }
+  for (const { collection } of walkTree(tree)) {
+    refs.set(collection.id, TabKind.TabKindCollections)
+    for (const node of collection.items ?? []) refs.set(node.id, TabKind.TabKindRequest)
   }
-  visit(tree)
   const gone = (tab: Tab) => !!tab.ref && refs.get(tab.ref) !== tab.kind
   const kept = s.tabs.filter((tab) => !gone(tab))
   if (kept.length === s.tabs.length) return same(s)

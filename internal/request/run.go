@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -48,8 +49,16 @@ type Runs struct {
 	// send is replaced in tests that decide what a server answered.
 	send func(ctx context.Context, req runRequest) (domain.Record, error)
 
-	running atomic.Bool
+	mu      sync.Mutex
+	active  *activeRun
+	closing bool
+}
+
+// activeRun is the run going on. Stop lets the request in flight finish; quitting cancels it.
+type activeRun struct {
+	cancel  context.CancelFunc
 	stopped atomic.Bool
+	done    chan struct{}
 }
 
 func NewRuns(
@@ -73,23 +82,62 @@ func NewRuns(
 // Run starts a run of everything under a node and returns its id at once; progress arrives as
 // events. One run at a time.
 func (s *Runs) Run(ctx context.Context, collectionID, nodeID string) (string, error) {
-	if !s.running.CompareAndSwap(false, true) {
-		return "", domain.Refuse(domain.CodeRunInProgress, domain.ErrNotAllowed, nil)
+	active, running, err := s.begin()
+	if err != nil {
+		return "", err
 	}
+	workspace, run, requests, err := s.plan(ctx, collectionID, nodeID)
+	if err != nil {
+		s.end(active)
+		return "", err
+	}
+	go func() {
+		finished := s.execute(running, active, workspace, run, requests)
+		// The run is over before it is announced: whoever hears of it may start the next one.
+		s.end(active)
+		s.notifier.Publish(TopicRunFinished, finished)
+	}()
+	return run.ID, nil
+}
+
+func (s *Runs) begin() (*activeRun, context.Context, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return nil, nil, domain.Refuse(domain.CodeNotAllowed, domain.ErrNotAllowed, nil)
+	}
+	if s.active != nil {
+		return nil, nil, domain.Refuse(domain.CodeRunInProgress, domain.ErrNotAllowed, nil)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.active = &activeRun{cancel: cancel, done: make(chan struct{})}
+	return s.active, ctx, nil
+}
+
+func (s *Runs) end(active *activeRun) {
+	active.cancel()
+	s.mu.Lock()
+	s.active = nil
+	s.mu.Unlock()
+	close(active.done)
+}
+
+// plan reads what a run sends and writes the run down: its results reference it.
+func (s *Runs) plan(
+	ctx context.Context, collectionID, nodeID string,
+) (string, domain.CollectionRun, []domain.ResolvedRequest, error) {
+	none := domain.CollectionRun{}
 	// The workspace is fixed here: a run outlives this call, and the window may switch workspaces.
 	workspace, err := s.scope.ActiveWorkspace(ctx)
 	if err != nil {
-		s.running.Store(false)
-		return "", err
+		return "", none, nil, err
 	}
 	requests, err := s.collections.InWorkspace(workspace).Requests(ctx, collectionID, nodeID)
 	if err != nil {
-		s.running.Store(false)
-		return "", err
+		return "", none, nil, err
 	}
 	if len(requests) == 0 {
-		s.running.Store(false)
-		return "", domain.Refuse(domain.CodeNodeHasNoRequests, domain.ErrNotAllowed, nil)
+		return "", none, nil, domain.Refuse(domain.CodeNodeHasNoRequests, domain.ErrNotAllowed, nil)
 	}
 	environment, _ := s.environments.InWorkspace(workspace).ActiveName(ctx)
 	run := domain.CollectionRun{
@@ -100,23 +148,43 @@ func (s *Runs) Run(ctx context.Context, collectionID, nodeID string) (string, er
 		StartedAt:    time.Now().UnixMilli(),
 		Results:      []domain.CollectionRunResult{},
 	}
-	// Written before anything is sent: results reference it.
 	if err := s.store.SaveRun(ctx, run); err != nil {
-		s.running.Store(false)
-		return "", err
+		return "", none, nil, err
 	}
-	s.stopped.Store(false)
-	go s.execute(workspace, run, requests)
-	return run.ID, nil
+	return workspace, run, requests, nil
 }
 
 // Stop asks the run to stop after the request in flight.
 func (s *Runs) Stop() bool {
-	if !s.running.Load() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active == nil {
 		return false
 	}
-	s.stopped.Store(true)
+	s.active.stopped.Store(true)
 	return true
+}
+
+// Close admits no more runs, cancels the one going on and waits until its results are written.
+//
+//wails:ignore
+func (s *Runs) Close(ctx context.Context) error {
+	s.mu.Lock()
+	s.closing = true
+	active := s.active
+	if active != nil {
+		active.cancel()
+	}
+	s.mu.Unlock()
+	if active == nil {
+		return nil
+	}
+	select {
+	case <-active.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // Last is the latest run of a node, or nil when it was never run.
@@ -161,16 +229,27 @@ func (s *Runs) Send(ctx context.Context, workspace, nodeID, agent string) (domai
 	return s.send(ctx, runRequestFrom(workspace, requests[0], "", agent))
 }
 
-func (s *Runs) execute(workspace string, run domain.CollectionRun, requests []domain.ResolvedRequest) {
-	ctx := context.Background()
+func (s *Runs) execute(
+	ctx context.Context,
+	active *activeRun,
+	workspace string,
+	run domain.CollectionRun,
+	requests []domain.ResolvedRequest,
+) domain.CollectionRun {
+	// What was answered before the application quit is still written down.
+	writing := context.WithoutCancel(ctx)
 
 	started := time.Now()
 	for position, item := range requests {
-		if s.stopped.Load() {
+		if active.stopped.Load() {
 			break
 		}
 		result := s.runOne(ctx, workspace, item, int64(position), run.ID)
-		if err := s.store.AppendRunResult(ctx, run.ID, result); err != nil {
+		// A request cut off by quitting did not fail, and has no record to name.
+		if ctx.Err() != nil {
+			break
+		}
+		if err := s.store.AppendRunResult(writing, run.ID, result); err != nil {
 			break
 		}
 		run.Results = append(run.Results, result)
@@ -188,9 +267,8 @@ func (s *Runs) execute(workspace string, run domain.CollectionRun, requests []do
 	}
 	run.DurationUs = time.Since(started).Microseconds()
 	run.FinishedAt = time.Now().UnixMilli()
-	_ = s.store.SaveRun(ctx, run)
-	s.running.Store(false)
-	s.notifier.Publish(TopicRunFinished, run)
+	_ = s.store.SaveRun(writing, run)
+	return run
 }
 
 // runOne sends one request of a run. Its failure is its own row; the run goes on.

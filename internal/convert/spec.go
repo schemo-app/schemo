@@ -59,11 +59,9 @@ type SpecReview struct {
 
 // SpecSummary is what an update wrote.
 type SpecSummary struct {
-	Tree     []domain.Collection `json:"tree"`
-	EnvState *domain.EnvState    `json:"envState,omitempty"`
-	Added    int                 `json:"added"`
-	Updated  int                 `json:"updated"`
-	Removed  int                 `json:"removed"`
+	Added   int `json:"added"`
+	Updated int `json:"updated"`
+	Removed int `json:"removed"`
 }
 
 // Linked is the source a collection is updated from; nil when it has none.
@@ -189,28 +187,24 @@ func (s *Specs) Apply(ctx context.Context, token string, choices merge.Choices) 
 	if err != nil {
 		return SpecSummary{}, err
 	}
-	input, err := s.input(ctx, staged.workspace, staged.collection, staged.document)
-	if err != nil {
-		return SpecSummary{}, err
-	}
-	result := merge.Apply(input, choices, s.ids)
-	if err := record(&result.Update, staged.collection, staged.source, result.Snapshot); err != nil {
-		return SpecSummary{}, err
-	}
-	tree, err := s.collections.WriteUpdate(ctx, staged.workspace, result.Update)
-	if err != nil {
-		return SpecSummary{}, err
-	}
-	summary := SpecSummary{Tree: tree, Added: result.Added, Updated: result.Updated, Removed: result.Removed}
-	if len(result.Environments) > 0 {
-		if err := s.environments.WriteBlocks(ctx, staged.workspace, input.Block, result.Environments); err != nil {
-			return SpecSummary{}, err
-		}
-		state, err := s.environments.InWorkspace(staged.workspace).State(ctx)
+	var summary SpecSummary
+	err = s.collections.Atomic(ctx, "updating a collection from its description", func(ctx context.Context) error {
+		input, err := s.input(ctx, staged.workspace, staged.collection, staged.document)
 		if err != nil {
-			return SpecSummary{}, err
+			return err
 		}
-		summary.EnvState = &state
+		result := merge.Apply(input, choices, s.ids)
+		if err := record(&result.Update, staged.collection, staged.source, result.Snapshot); err != nil {
+			return err
+		}
+		if err := s.collections.WriteUpdate(ctx, staged.workspace, result.Update); err != nil {
+			return err
+		}
+		summary = SpecSummary{Added: result.Added, Updated: result.Updated, Removed: result.Removed}
+		return s.environments.WriteBlocks(ctx, staged.workspace, input.Block, result.Environments)
+	})
+	if err != nil {
+		return SpecSummary{}, err
 	}
 	return summary, nil
 }
@@ -233,8 +227,7 @@ func (s *Specs) remember(
 	if err := record(&update, collectionID, source, merge.Linked(input)); err != nil {
 		return err
 	}
-	_, err = s.collections.WriteUpdate(ctx, workspace, update)
-	return err
+	return s.collections.WriteUpdate(ctx, workspace, update)
 }
 
 // record puts into an update what the description said and where this device read it.

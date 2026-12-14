@@ -11,6 +11,7 @@ import (
 	"schemo/internal/db/dbtest"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
+	"schemo/internal/workspace"
 )
 
 // fixture is the history's own store, migrated in a temporary directory, with the reads the tests
@@ -207,11 +208,8 @@ type historyMask struct {
 	masked Masked
 	fail   error
 
-	// secrets are the values this fake holds, replaced wherever they sit in a text, and texts is
-	// what the last MaskTextsIn was asked about.
-	secrets []string
+	secrets []domain.Variable
 	failAt  error
-	texts   []string
 }
 
 // remask stands in for the preparation's own; a test hands it to the attempt as the draft would.
@@ -223,21 +221,11 @@ func (f *historyMask) remask(context.Context, domain.ScriptRequest) (Masked, err
 	return f.masked, nil
 }
 
-// MaskTextsIn leaves each known value as its mask, which is what the real one does with the values
-// of the workspace.
-func (f *historyMask) MaskTextsIn(_ context.Context, _ string, _ domain.VarLevels, texts []string) ([]string, error) {
-	f.texts = append(f.texts, texts...)
+func (f *historyMask) Values(_ context.Context, _ string, above domain.VarLevels) (workspace.Values, error) {
 	if f.failAt != nil {
-		return nil, f.failAt
+		return workspace.Values{}, f.failAt
 	}
-	out := make([]string, len(texts))
-	for i, text := range texts {
-		for _, secret := range f.secrets {
-			text = strings.ReplaceAll(text, secret, "***")
-		}
-		out[i] = text
-	}
-	return out, nil
+	return workspace.NewValues(domain.EnvState{Globals: f.secrets}, above), nil
 }
 
 // sendNow starts an attempt in the workspace on screen, as the window's sends do.
@@ -257,7 +245,7 @@ func newHistory(t *testing.T) (*History, *fixture, *fakeExecutor, *fakeNotifier)
 func newScriptedHistory(
 	t *testing.T,
 	screen Screener,
-	secrets SecretMasker,
+	secrets VariableSource,
 ) (*History, *fixture, *fakeExecutor, *fakeNotifier, *undoJar) {
 	return newScopedHistory(t, domain.WorkspaceScope(domain.WorkspacePersonalID), screen, secrets)
 }
@@ -268,7 +256,7 @@ func newScopedHistory(
 	t *testing.T,
 	scope domain.Scope,
 	screen Screener,
-	secrets SecretMasker,
+	secrets VariableSource,
 ) (*History, *fixture, *fakeExecutor, *fakeNotifier, *undoJar) {
 	store := &fixture{t: t, store: dbtest.New(t)}
 	micros := func(us int64) *int64 { return &us }
@@ -873,7 +861,8 @@ func headerValue(t *testing.T, headers []domain.HeaderPair, name string) string 
 // the device holds as a secret is left as its mask wherever the browser reported it. The answer is
 // not masked, because a send leaves it as it came — what protects it is what leaves the device.
 func TestACaptureIsWrittenWithTheSecretsItCarriesMasked(t *testing.T) {
-	history, _, _, _, _ := newScriptedHistory(t, nil, &historyMask{secrets: []string{"s3cret"}})
+	history, _, _, _, _ := newScriptedHistory(t, nil, &historyMask{secrets: []domain.Variable{
+		{Name: "token", Value: "s3cret", Kind: domain.VariableSecret, Enabled: true}}})
 
 	rec, err := history.Ingest(context.Background(), IngestInput{
 		Method:      "GET",
@@ -891,19 +880,19 @@ func TestACaptureIsWrittenWithTheSecretsItCarriesMasked(t *testing.T) {
 		t.Fatalf("Ingest: %v", err)
 	}
 
-	if rec.URL != "https://api.example.com/articles?token=***&page=2" {
+	if rec.URL != "https://api.example.com/articles?token="+domain.SecretMask+"&page=2" {
 		t.Errorf("url = %q, want the value in it masked", rec.URL)
 	}
-	if rec.TabURL != "https://example.com/page?token=***" {
+	if rec.TabURL != "https://example.com/page?token="+domain.SecretMask {
 		t.Errorf("tab url = %q, want the address it was captured from masked too", rec.TabURL)
 	}
-	if got := headerValue(t, rec.RequestHeaders, "Authorization"); got != "Bearer ***" {
+	if got := headerValue(t, rec.RequestHeaders, "Authorization"); got != "Bearer "+domain.SecretMask {
 		t.Errorf("authorization = %q, want the value it went out with masked", got)
 	}
 	if got := headerValue(t, rec.RequestHeaders, "Accept"); got != "application/json" {
 		t.Errorf("accept = %q, want a header carrying no secret left alone", got)
 	}
-	if rec.RequestBody.Inline != `{"token":"***"}` {
+	if rec.RequestBody.Inline != `{"token":"`+domain.SecretMask+`"}` {
 		t.Errorf("request body = %q, want the value in it masked", rec.RequestBody.Inline)
 	}
 	if got := headerValue(t, rec.ResponseHeaders, "Set-Cookie"); got != "a=s3cret" {
@@ -1020,7 +1009,7 @@ func TestPruneRunsEverySoManySaves(t *testing.T) {
 }
 
 func TestClearAllEmptiesTheWorkspaceOnScreen(t *testing.T) {
-	history, store, _, notifier := newHistory(t)
+	history, store, _, _ := newHistory(t)
 	store.workspace("elsewhere")
 	store.put(
 		recordIn("mine-1", domain.WorkspacePersonalID),
@@ -1037,16 +1026,6 @@ func TestClearAllEmptiesTheWorkspaceOnScreen(t *testing.T) {
 	}
 	if len(store.saved()) != 1 || store.saved()[0].ID != "theirs" {
 		t.Errorf("left behind: %+v", store.saved())
-	}
-
-	// The windows are told which history went: the list in the main window is drawn from rows that
-	// are no longer in the database, and it has nothing else to go by.
-	cleared, ok := notifier.waitFor(t, TopicHistoryCleared).(HistoryCleared)
-	if !ok {
-		t.Fatalf("the event carried the wrong payload")
-	}
-	if cleared.WorkspaceID != domain.WorkspacePersonalID || cleared.Removed != 2 {
-		t.Errorf("the event said %+v, want the workspace and the two records", cleared)
 	}
 }
 

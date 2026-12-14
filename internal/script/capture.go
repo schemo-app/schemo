@@ -15,7 +15,7 @@ import (
 // applyCaptures runs a level's capture rules on the response and reports them, or reports nothing
 // when none is on. A rule that finds nothing fails alone; the rest still run.
 func (s *Scripts) applyCaptures(
-	ctx context.Context,
+	vars scriptVariables,
 	at domain.ScriptPass,
 	level Level,
 ) (domain.ScriptRun, bool) {
@@ -37,7 +37,7 @@ func (s *Scripts) applyCaptures(
 		result := domain.TestResult{Name: describe(rule), Passed: true}
 		value, err := extract(at.Response, rule)
 		if err == nil {
-			err = s.keep(ctx, at, rule, value)
+			err = vars.keep(rule, value)
 		}
 		if err != nil {
 			result.Passed, result.Error = false, err.Error()
@@ -59,17 +59,12 @@ func (s *Scripts) applyCaptures(
 }
 
 // keep stores a captured value; secrets go through Capture, which the script store lacks.
-func (s *Scripts) keep(
-	ctx context.Context,
-	at domain.ScriptPass,
-	rule domain.Capture,
-	value string,
-) error {
+func (v scriptVariables) keep(rule domain.Capture, value string) error {
 	if rule.Scope != domain.ScopeRun && rule.Secret {
-		err := s.vars.Capture(ctx, rule.Scope, rule.Name, value, true)
-		return s.keptForTheRun(at.Run, rule.Name, value, err)
+		err := v.stored.Capture(v.ctx, rule.Scope, rule.Name, value, true)
+		return v.owner.keptForTheRun(v.run, rule.Name, value, err)
 	}
-	return scriptVariables{ctx: ctx, owner: s, run: at.Run}.Set(rule.Scope, rule.Name, value)
+	return v.Set(rule.Scope, rule.Name, value)
 }
 
 // describe names a rule in a report.
@@ -159,26 +154,26 @@ func (s *Scripts) SaveCaptures(
 		}
 	}
 
-	held, err := s.store.Scripts(ctx, workspace, id)
+	if len(captures) == 0 {
+		captures = nil
+	}
+
+	var scripts *domain.Scripts
+	err = s.store.Atomic(ctx, "saving the captures of "+id, func(ctx context.Context) error {
+		if scripts, err = s.store.Scripts(ctx, workspace, id); err != nil {
+			return err
+		}
+		// A level left with nothing goes back to inheriting.
+		if scripts == nil && captures != nil {
+			scripts = &domain.Scripts{}
+		}
+		if scripts != nil {
+			scripts.Captures = captures
+		}
+		return s.store.SaveScripts(ctx, workspace, id, scripts)
+	})
 	if err != nil {
 		return nil, err
 	}
-	scripts := domain.Scripts{}
-	if held != nil {
-		scripts = *held
-	}
-	scripts.Captures = captures
-	if len(captures) == 0 {
-		scripts.Captures = nil
-	}
-
-	// A level left with nothing goes back to inheriting.
-	write := &scripts
-	if held == nil && len(captures) == 0 {
-		write = nil
-	}
-	if err := s.store.SaveScripts(ctx, workspace, id, write); err != nil {
-		return nil, err
-	}
-	return write, nil
+	return scripts, nil
 }

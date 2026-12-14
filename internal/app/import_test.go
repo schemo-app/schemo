@@ -70,10 +70,11 @@ environments:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(summary.Tree) != 2 || summary.Tree[0].Name != "Storefront" || summary.Tree[1].Name != "Legacy" {
-		t.Fatalf("Apply = %+v, want Storefront followed by Legacy", summary)
+	tree, err = d.Collections.Tree(ctx)
+	if err != nil || len(tree) != 2 || tree[0].Name != "Storefront" || tree[1].Name != "Legacy" {
+		t.Fatalf("after Apply: Tree = %+v, %v, want Storefront followed by Legacy", tree, err)
 	}
-	collection, _, err := d.Collections.Full(ctx, summary.Tree[0].ID)
+	collection, _, err := d.Collections.Full(ctx, tree[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,14 +93,18 @@ environments:
 		t.Errorf("Full = %+v, want the imported HTTP request and its settings", request)
 	}
 	// The sub environment is a workspace environment with a block for its own collection.
-	if summary.EnvState == nil || len(summary.CreatedEnvironments) != 1 || summary.CreatedEnvironments[0] != "Staging" {
+	if len(summary.CreatedEnvironments) != 1 || summary.CreatedEnvironments[0] != "Staging" {
 		t.Fatalf("Apply = %+v, want Staging created", summary)
 	}
-	for _, environment := range summary.EnvState.Environments {
+	state, err := d.Environments.State(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, environment := range state.Environments {
 		if environment.Name != "Staging" {
 			continue
 		}
-		block := environment.Block(summary.Tree[0].ID)
+		block := environment.Block(tree[0].ID)
 		if len(environment.Vars) != 0 || len(block) != 1 || block[0].Value != "https://staging.example.test" {
 			t.Errorf("Staging = %+v, want its base_url in Storefront's block", environment)
 		}

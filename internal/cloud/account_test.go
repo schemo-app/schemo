@@ -758,7 +758,7 @@ func TestACheckIsAnnouncedToEveryWindow(t *testing.T) {
 }
 
 func TestARefusedRefreshEndsTheAccountHere(t *testing.T) {
-	account, store, server, _, _ := newAccount(t)
+	account, store, server, _, notifier := newAccount(t)
 	signedIn(t, account)
 
 	// The server says this refresh token is no good: the account was ended somewhere else.
@@ -772,6 +772,11 @@ func TestARefusedRefreshEndsTheAccountHere(t *testing.T) {
 	saved, token := store.saved()
 	if saved.UserID != "" || token != "" {
 		t.Errorf("kept %+v with token %q, want the dead account dropped", saved, token)
+	}
+	// A sync round may be the call that found out, and it ends quietly: the window is told anyway.
+	state := notifier.until(t, func(state AccountStatus) bool { return !state.SignedIn && state.Failure != nil })
+	if state.Failure.Code != domain.CodeSessionEnded {
+		t.Errorf("the refusal is %+v, want the window told why the session ended", state.Failure)
 	}
 }
 

@@ -19,11 +19,11 @@ func composeURL(mine, theirs domain.CollectionNode, base string, params []domain
 	case base == theirBase && slices.Equal(rows, enabledPairs(theirs.Params)):
 		return theirs.URL
 	case slices.Equal(rows, enabledPairs(mine.Params)):
-		return withQuery(base, mineQuery)
+		return domain.WithQuery(base, mineQuery)
 	}
-	parts := make([]string, 0, len(rows))
-	for _, pair := range rows {
-		parts = append(parts, domain.EncodeQuery(pair.Name)+"="+domain.EncodeQuery(pair.Value))
+	var parts []string
+	if query := domain.RowsQuery(params); query != "" {
+		parts = append(parts, query)
 	}
 	// What the address carries and no row lists is kept as written.
 	for part := range strings.SplitSeq(mineQuery, "&") {
@@ -36,7 +36,7 @@ func composeURL(mine, theirs domain.CollectionNode, base string, params []domain
 			parts = append(parts, part)
 		}
 	}
-	return withQuery(base, strings.Join(parts, "&"))
+	return domain.WithQuery(base, strings.Join(parts, "&"))
 }
 
 func enabledPairs(rows []domain.Row) []domain.QueryPair {
@@ -47,14 +47,4 @@ func enabledPairs(rows []domain.Row) []domain.QueryPair {
 		}
 	}
 	return out
-}
-
-func withQuery(base, query string) string {
-	if query == "" {
-		return base
-	}
-	if hash := strings.IndexByte(base, '#'); hash >= 0 {
-		return base[:hash] + "?" + query + base[hash:]
-	}
-	return base + "?" + query
 }

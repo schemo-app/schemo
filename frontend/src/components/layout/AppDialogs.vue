@@ -65,7 +65,7 @@ async function answerLeave(action: 'save' | 'discard' | 'cancel') {
     @cancel="cancelSignIn"
     @close="closeSignIn()"
   />
-  <SignOutSheet v-if="signOutOpen" @close="closeSignOut()" @confirm="signOut()" />
+  <SignOutSheet v-if="signOutOpen" @close="closeSignOut()" @confirm="signOut" />
   <McpConfirmSheet />
   <UnpublishDialog />
   <ImportDialog />

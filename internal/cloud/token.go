@@ -33,16 +33,10 @@ func (s *Account) Refused(ctx context.Context, sessionID string) {
 		s.session.Unlock()
 		return
 	}
-	revision := s.revision
-
 	s.forgetTokens()
 	s.session.Unlock()
-	if _, err := s.accessTokenFor(ctx, stored); err != nil {
-		if domain.CodeOf(err) == domain.CodeNotSignedIn {
-			// A rejected refresh clears the session and advances its revision once.
-			s.finishSignIn(revision+1, &domain.Failure{Code: domain.CodeSessionEnded})
-		}
-	}
+	// A refused refresh ends the session and says so; any other failure leaves it for the next call.
+	_, _ = s.accessTokenFor(ctx, stored)
 }
 
 // Me returns local account details without triggering a remote API call.
@@ -118,7 +112,10 @@ func (s *Account) renewAccessToken(ctx context.Context, stored domain.Account) (
 		switch domain.CodeOf(err) {
 		case domain.CodeServerRefused, domain.CodeNotSignedIn:
 			_ = s.forgetAccountLocked(ctx, stored.Server)
+			ended := s.revision
 			s.session.Unlock()
+			// Nobody asked for this sign-out, so the window hears of it here, whoever made the call.
+			s.announceSignIn(ended, &domain.Failure{Code: domain.CodeSessionEnded})
 			return "", domain.Refuse(domain.CodeNotSignedIn, domain.ErrNotAllowed, nil)
 		}
 		s.session.Unlock()

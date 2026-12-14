@@ -75,24 +75,6 @@ func (a Auth) OnRequest() *Auth {
 	return a.Stored()
 }
 
-// LevelAuth is what a collection level passes down: its "None" with nothing filled in is stored as
-// nothing, so it lets the level above answer.
-func LevelAuth(own, above *Auth) *Auth {
-	if own.Answered() {
-		return own
-	}
-	return above
-}
-
-// RequestAuth is what a request goes out under. Unlike a collection's, a request's own "None" is an
-// answer: it is how the request says it sends no credentials.
-func RequestAuth(own, above *Auth) *Auth {
-	if own != nil && own.Type == AuthNone {
-		return own
-	}
-	return LevelAuth(own, above)
-}
-
 func (a Auth) Normalized() Auth {
 	scheme, ok := SchemeFor(a.Type)
 	if !ok {

@@ -103,10 +103,10 @@ func TestARowMadeHereCarriesNoAgreedVersion(t *testing.T) {
 	if err := store.SaveJarCookie(ctx, ws, cookie); err != nil {
 		t.Fatalf("SaveJarCookie: %v", err)
 	}
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{}, domain.Variable{
 		ID: "g1", Name: "page_size", Value: "10", Kind: domain.VariableText, Enabled: true,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
 
 	// Every table that carries a version, asked the way each of them is keyed: the workspace's own row is
@@ -159,11 +159,11 @@ func TestLinkingOffersEverythingTheWorkspaceHolds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SaveEnvironment: %v", err)
 	}
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{Environment: "env-1"}, domain.Variable{
 		ID: "v1", Name: "base", Value: "https://api.example.com", Kind: domain.VariableText,
 		Enabled: true,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
 	if err := store.SaveJarDomain(ctx, ws, "auth.example.com", true); err != nil {
 		t.Fatalf("SaveJarDomain: %v", err)
@@ -435,7 +435,7 @@ func TestAWorkspaceWearsTheKindTheAccountGivesIt(t *testing.T) {
 		t.Fatalf("kind = %q, want a linked workspace to start somebody's own", held.Kind)
 	}
 
-	if _, err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
+	if err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
 		ID: workspace.RemoteID, Kind: domain.WorkspaceTeam,
 	}); err != nil {
 		t.Fatalf("Adopt: %v", err)
@@ -452,20 +452,21 @@ func TestAWorkspaceWearsTheKindTheAccountGivesIt(t *testing.T) {
 
 // The account's say about a place in a workspace is kept with the workspace and read back with it: the
 // role and the three acts the window draws a control for. It is kept rather than asked for on every
-// draw — the sheet showing a workspace is opened from a list the round already read — and the answer
-// of Adopt says whether it moved, which is what the windows redraw on.
+// draw — the sheet showing a workspace is opened from a list the round already read — and only a reading
+// that moved the row is announced to the windows.
 func TestWhatTheAccountSaysAboutAWorkspaceIsKeptWithIt(t *testing.T) {
 	store, ctx := newMigratedStore(t), context.Background()
 	workspace := linked(t, store)
 
 	said := domain.WorkspaceAccess{RoleName: "editor", Write: true}
 	remote := domain.RemoteWorkspace{ID: workspace.RemoteID, Kind: domain.WorkspaceTeam, Access: said}
-	moved, err := store.Adopt(ctx, workspace.ID, remote)
-	if err != nil {
+	var notices []domain.Changed
+	store.SetNotify(func(change domain.Changed) { notices = append(notices, change) })
+	if err := store.Adopt(ctx, workspace.ID, remote); err != nil {
 		t.Fatalf("Adopt: %v", err)
 	}
-	if !moved {
-		t.Error("a new reading did not move the row")
+	if want := []domain.Changed{{Kind: string(domain.EntityWorkspace)}}; !slices.Equal(notices, want) {
+		t.Errorf("a new reading announced %+v, want %+v", notices, want)
 	}
 
 	held, err := store.Workspace(ctx, ws)
@@ -484,8 +485,8 @@ func TestWhatTheAccountSaysAboutAWorkspaceIsKeptWithIt(t *testing.T) {
 		t.Errorf("workspace = %+v, want a role that writes to leave the workspace writable", workspaces[0])
 	}
 
-	if moved, err := store.Adopt(ctx, workspace.ID, remote); err != nil || moved {
-		t.Errorf("Adopt of the same reading = %v, %v, want nothing moved", moved, err)
+	if err := store.Adopt(ctx, workspace.ID, remote); err != nil || len(notices) != 1 {
+		t.Errorf("Adopt of the same reading = %v with %+v announced, want nothing new", err, notices)
 	}
 }
 
@@ -521,7 +522,7 @@ func TestAReadersWorkspaceIsStartedOverWithNothingOffered(t *testing.T) {
 	store, ctx := newMigratedStore(t), context.Background()
 	seedTree(t, store)
 	workspace := linked(t, store)
-	if _, err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
+	if err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
 		ID: workspace.RemoteID, Kind: domain.WorkspaceTeam,
 		Access: domain.WorkspaceAccess{RoleName: "viewer"},
 	}); err != nil {
@@ -558,7 +559,7 @@ func TestAReadersWorkspaceIsStartedOverWithNothingOffered(t *testing.T) {
 func TestADetachedWorkspaceForgetsWhatTheAccountSaidOfIt(t *testing.T) {
 	store, ctx := newMigratedStore(t), context.Background()
 	workspace := linked(t, store)
-	if _, err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
+	if err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
 		ID: workspace.RemoteID, Kind: domain.WorkspaceTeam,
 		Access: domain.WorkspaceAccess{RoleName: "viewer"},
 	}); err != nil {
@@ -584,7 +585,7 @@ func TestAWorkspaceGivenAWordThisBuildDoesNotHaveIsSomebodysOwn(t *testing.T) {
 	store, ctx := newMigratedStore(t), context.Background()
 	workspace := linked(t, store)
 
-	if _, err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
+	if err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
 		ID: workspace.RemoteID, Kind: domain.WorkspaceKind("shared"),
 	}); err != nil {
 		t.Fatalf("Adopt: %v", err)
@@ -731,10 +732,10 @@ func TestASecretTravelsWithTheKeysThatHaveToBeWithheld(t *testing.T) {
 func TestAWithheldEnvironmentVariableKeepsItsValue(t *testing.T) {
 	store, ctx := newMigratedStore(t), context.Background()
 	scope := domain.EnvScope{}
-	if err := store.SaveVariable(ctx, ws, scope, domain.Variable{
+	if err := saveVariable(ctx, store, ws, scope, domain.Variable{
 		ID: "var-1", Name: "token", Value: "s3cret", Kind: domain.VariableSecret, Enabled: true,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
 	linked(t, store)
 
@@ -764,10 +765,10 @@ func TestAWithheldEnvironmentVariableKeepsItsValue(t *testing.T) {
 // that no longer finds it.
 func TestAWithheldVariableRenamedElsewhereKeepsItsValue(t *testing.T) {
 	store, ctx := newMigratedStore(t), context.Background()
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{}, domain.Variable{
 		ID: "var-1", Name: "token", Value: "s3cret", Kind: domain.VariableSecret, Enabled: true,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
 	linked(t, store)
 
@@ -968,16 +969,16 @@ func TestASecretStaysHomeWhenThePersonSaysSo(t *testing.T) {
 		t.Fatalf("SaveSetting: %v", err)
 	}
 
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{}, domain.Variable{
 		ID: "v2", Name: "token", Value: "s3cret", Kind: domain.VariableSecret, Enabled: true,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
-	if err := store.SaveVariable(ctx, ws, domain.EnvScope{}, domain.Variable{
+	if err := saveVariable(ctx, store, ws, domain.EnvScope{}, domain.Variable{
 		ID: "v1", Name: "base_url", Value: "https://api.example.com", Enabled: true,
 		Kind: domain.VariableText,
 	}); err != nil {
-		t.Fatalf("SaveVariable: %v", err)
+		t.Fatalf("saveVariable: %v", err)
 	}
 
 	changes := owed(t, store, workspace)
@@ -2069,13 +2070,8 @@ func TestLettingGoOfAnAccountKeepsWhatHasNotBeenSent(t *testing.T) {
 		t.Fatalf("queueing a change: %v", err)
 	}
 
-	let, err := store.Release(ctx, account)
-	if err != nil {
+	if err := store.Release(ctx, account); err != nil {
 		t.Fatalf("Release: %v", err)
-	}
-
-	if let != 2 {
-		t.Errorf("let go of %d, want the two that owe nothing", let)
 	}
 	workspaces, err := store.SyncWorkspaces(ctx)
 	if err != nil {
@@ -2929,7 +2925,7 @@ func TestTheEchoOfAPushDoesNotBringBackARowDeletedMeanwhile(t *testing.T) {
 func TestAReadersRowsAreRewrittenByAPullAllTheSame(t *testing.T) {
 	store, ctx := newMigratedStore(t), context.Background()
 	workspace := inFlightWithAnEdit(t, store)
-	if _, err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
+	if err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
 		ID: workspace.RemoteID, Kind: domain.WorkspaceTeam,
 		Access: domain.WorkspaceAccess{RoleName: "viewer"},
 	}); err != nil {
@@ -3071,11 +3067,11 @@ func aThreeLevelTree(t *testing.T, store *Store) domain.SyncWorkspace {
 		}
 	}
 	workspace := linked(t, store)
-	if err := store.MoveCollection(ctx, ws, "m-child", "z-root", 0); err != nil {
-		t.Fatalf("MoveCollection: %v", err)
+	if err := store.Move(ctx, ws, domain.EntityCollection, "m-child", "z-root", 0); err != nil {
+		t.Fatalf("Move: %v", err)
 	}
-	if err := store.MoveCollection(ctx, ws, "a-grand", "m-child", 0); err != nil {
-		t.Fatalf("MoveCollection: %v", err)
+	if err := store.Move(ctx, ws, domain.EntityCollection, "a-grand", "m-child", 0); err != nil {
+		t.Fatalf("Move: %v", err)
 	}
 	return workspace
 }
@@ -3124,8 +3120,8 @@ func TestACollectionMovedUnderANewerOneGoesAfterIt(t *testing.T) {
 		}
 	}
 	workspace := linked(t, store)
-	if err := store.MoveCollection(ctx, ws, "child", "parent", 0); err != nil {
-		t.Fatalf("MoveCollection: %v", err)
+	if err := store.Move(ctx, ws, domain.EntityCollection, "child", "parent", 0); err != nil {
+		t.Fatalf("Move: %v", err)
 	}
 
 	got := collectionsOwed(t, store, workspace, 1<<20)

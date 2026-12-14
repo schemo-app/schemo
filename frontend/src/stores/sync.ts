@@ -10,8 +10,6 @@ export const useSyncStore = defineStore('sync', () => {
   const status = ref<SyncStatus | null>(null)
 
   const workspaces = computed(() => status.value?.workspaces ?? [])
-  const contentAt = computed(() => status.value?.contentAt ?? 0)
-  const historyAt = computed(() => status.value?.historyAt ?? 0)
   const linked = computed(() => workspaces.value.filter((one) => one.remoteId !== ''))
   const counts = computed<Record<string, SyncCounts | undefined>>(() => status.value?.counts ?? {})
 
@@ -30,7 +28,7 @@ export const useSyncStore = defineStore('sync', () => {
     )
   })
 
-  // Every call answers with the whole status; Go also pushes it on its own (see useSyncEvents).
+  // Every call answers with the whole status; Go also pushes it on its own (see useSyncStatus).
   async function take(call: Promise<SyncStatus>) {
     status.value = await call
   }
@@ -38,8 +36,6 @@ export const useSyncStore = defineStore('sync', () => {
   return {
     status,
     workspaces,
-    contentAt,
-    historyAt,
     linked,
     counts,
     waitingCount,

@@ -178,17 +178,6 @@ func moved(before, now []domain.OutlineItem) ([]domain.PageItem, bool) {
 	return out, cut
 }
 
-// eachItem includes folders as well as their requests, so inherited changes include descriptions.
-func eachItem(level domain.Collection, seen func(id string)) {
-	seen(level.ID)
-	for _, node := range level.Items {
-		seen(node.ID)
-	}
-	for _, child := range level.Children {
-		eachItem(child, seen)
-	}
-}
-
 // within keeps a folder's outline entries; a nil set means the page's own folder and keeps all.
 func within(items []domain.OutlineItem, held map[string]bool) []domain.OutlineItem {
 	if held == nil {

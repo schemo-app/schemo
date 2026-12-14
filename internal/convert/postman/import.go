@@ -66,10 +66,11 @@ func readCollection(data []byte, doc *domain.Document) (domain.Collection, error
 		imported.Description = strings.TrimSpace(file.Description.Value)
 	}
 	if file.Auth != nil {
-		imported.Auth = authOf(*file.Auth)
+		imported.Auth = authOf(*file.Auth, doc)
 	}
 	readLevel(file.Item, &imported, vars, doc)
 	imported.Variables = vars.List()
+	imported.KeepNone()
 	return imported, nil
 }
 
@@ -141,7 +142,7 @@ func readLevel(items []item, into *domain.Collection, vars *domain.VariableSet, 
 	for i, entry := range items {
 		position := int64(i)
 		if entry.Request != nil {
-			into.Items = append(into.Items, requestNode(entry, position, *entry.Request))
+			into.Items = append(into.Items, requestNode(entry, position, *entry.Request, doc))
 			continue
 		}
 
@@ -156,7 +157,7 @@ func readLevel(items []item, into *domain.Collection, vars *domain.VariableSet, 
 			nested.Description = strings.TrimSpace(entry.Description.Value)
 		}
 		if entry.Auth != nil {
-			nested.Auth = authOf(*entry.Auth)
+			nested.Auth = authOf(*entry.Auth, doc)
 		}
 		readLevel(entry.Item, &nested, vars, doc)
 		into.Children = append(into.Children, nested)
@@ -179,7 +180,7 @@ func pathRows(from url) []domain.Row {
 	return rows
 }
 
-func requestNode(entry item, position int64, from request) domain.CollectionNode {
+func requestNode(entry item, position int64, from request, doc *domain.Document) domain.CollectionNode {
 	node := domain.CollectionNode{
 		Name:     entry.Name,
 		Position: position,
@@ -217,9 +218,7 @@ func requestNode(entry item, position int64, from request) domain.CollectionNode
 	node.PathParams = pathRows(from.URL)
 	applyBody(&node, from.Body)
 	if from.Auth != nil {
-		if auth := authOf(*from.Auth); auth != nil {
-			node.Auth = auth
-		}
+		node.Auth = authOf(*from.Auth, doc)
 	}
 
 	// Saved answers become examples; Postman's NUL padding is stripped.
@@ -280,31 +279,36 @@ func applyBody(node *domain.CollectionNode, from *body) {
 	}
 }
 
-// authOf leaves unknown schemes nil so the request inherits; `noauth` is `none`, or it would inherit
-// the collection's credentials.
-func authOf(from auth) *domain.Auth {
-	if from.Type == "noauth" {
+// authOf reads a scheme; an unknown one is counted and becomes `none`, like `noauth`: left out, it
+// would inherit credentials the file never asked for.
+func authOf(from auth, doc *domain.Document) *domain.Auth {
+	switch from.Type {
+	case "":
+		return nil
+	case "noauth":
 		return &domain.Auth{Type: domain.AuthNone}
 	}
 	kind, written, ok := schemeOf(from.Type)
 	if !ok {
-		return nil
+		doc.LeftOut(domain.CodeSkippedAuthScheme, 1)
+		return &domain.Auth{Type: domain.AuthNone}
 	}
 	fields := map[string]string{}
 	for key, name := range written.Fields {
-		fields[key] = fieldValue(from.Extra[written.Name], name)
-	}
-	if kind == domain.AuthOAuth2 && fields["grant"] == "" {
-		fields["grant"] = domain.GrantAuthorizationCode
-	}
-	return &domain.Auth{Type: kind, Fields: fields}
-}
-
-func fieldValue(rows []field, key string) string {
-	for _, row := range rows {
-		if row.Key == key {
-			return row.Value
+		value, said := from.answer(name)
+		if !said {
+			fields[key] = assumed[key]
+			continue
+		}
+		fields[key] = value
+		for word, theirs := range written.Words[key] {
+			if domain.ValueText(theirs) == value {
+				fields[key] = word
+			}
 		}
 	}
-	return ""
+	if kind == domain.AuthOAuth2 {
+		fields["grant"] = domain.GrantNamed(fields["grant"])
+	}
+	return &domain.Auth{Type: kind, Fields: fields}
 }

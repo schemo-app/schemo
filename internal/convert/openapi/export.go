@@ -33,7 +33,7 @@ func Export(collection domain.Collection, environments []domain.EnvironmentDraft
 		schemes: map[string]map[string]any{},
 	}
 	w.collectionAuth(collection.Auth)
-	w.walk(collection, "", w.documentAuth)
+	w.walk(collection)
 
 	// The format requires a title and a version, and this side knows no version better than the one
 	// a document written by hand starts at.
@@ -101,41 +101,41 @@ type writer struct {
 // collectionAuth writes the scheme the whole document asks for. One with no shape here is left out
 // rather than written as something it is not.
 func (w *writer) collectionAuth(auth *domain.Auth) {
-	w.documentAuth = domain.LevelAuth(auth, nil)
-	if w.documentAuth == nil {
+	if !auth.Answered() {
 		return
 	}
-	if name := w.schemeName(*w.documentAuth); name != "" {
+	w.documentAuth = auth
+	if name := w.schemeName(*auth); name != "" {
 		w.security = []any{map[string]any{name: []any{}}}
 	}
 }
 
-// walk writes one level: a folder hands its own path down as the tag of every request inside it,
-// and a request at the top of a collection belongs to no tag at all. Tags carry no authorization, so
-// a folder's is handed down to the requests that inherit it.
-func (w *writer) walk(collection domain.Collection, tag string, auth *domain.Auth) {
-	for _, entry := range collection.Level() {
-		if entry.Collection != nil {
-			w.folder(*entry.Collection, tag, auth)
-			continue
+// walk writes every request under the whole path of its folder as the tag, so the document says the
+// tags nest and readers find the folders as they were. A request at the top belongs to no tag. Tags
+// carry no authorization, so each request is written with the one it goes out under.
+func (w *writer) walk(collection domain.Collection) {
+	for at := range domain.Walk(collection) {
+		var folders []string
+		for _, folder := range at.Levels()[1:] {
+			folders = append(folders, folder.Name)
 		}
-		w.operation(*entry.Node, tag, domain.RequestAuth(entry.Node.Auth, auth))
+		tag := strings.Join(folders, "/")
+		switch {
+		case at.Node != nil:
+			w.operation(*at.Node, tag, at.Auth())
+		case len(at.Above) > 0:
+			w.folder(*at.Collection, tag)
+		}
 	}
 }
 
-// folder walks a folder under its whole path as the tag, so the document says the tags nest and
-// readers find the folders as they were. Every folder is declared, empty ones included.
-func (w *writer) folder(folder domain.Collection, parent string, auth *domain.Auth) {
-	path := folder.Name
-	if parent != "" {
-		path = parent + "/" + folder.Name
-	}
+// folder declares a folder's tag, empty folders included.
+func (w *writer) folder(folder domain.Collection, path string) {
 	declaration := map[string]any{"name": path}
 	if strings.TrimSpace(folder.Description) != "" {
 		declaration["description"] = folder.Description
 	}
 	w.tags = append(w.tags, declaration)
-	w.walk(folder, path, domain.LevelAuth(folder.Auth, auth))
 }
 
 // operation writes one request as the operation of its path: the name as the summary, the address

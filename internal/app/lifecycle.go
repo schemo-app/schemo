@@ -47,7 +47,7 @@ func newStartup(s *Services, host *desktop.Host) (start, stop func(context.Conte
 		cancel()
 		stopping, done := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer done()
-		return errors.Join(s.History.StopAttempts(stopping), s.Sync.Stop(stopping), jobs.Wait())
+		return errors.Join(s.Runs.Close(stopping), s.History.StopAttempts(stopping), s.Sync.Stop(stopping), jobs.Wait())
 	}
 	return start, stop
 }

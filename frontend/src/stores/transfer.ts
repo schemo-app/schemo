@@ -18,7 +18,6 @@ import { callOrToast } from '../lib/calls'
 import { requestIds } from '../lib/collectionTree'
 import type { RequestInstance } from './content'
 import { useCollectionsStore } from './collections'
-import { useEnvironmentsStore } from './environments'
 import { useWorkspacesStore } from './workspaces'
 
 /** Format names as Go knows them; `page` is import-only, since publishing is how a page is made. */
@@ -27,7 +26,6 @@ export type TransferFormat = 'schemo' | 'postman' | 'openapi' | 'insomnia' | 'ha
 /** The two dialogs one modal at a time: what is open, what it is about, and what it wrote. */
 export const useTransferStore = defineStore('transfer', () => {
   const collections = useCollectionsStore()
-  const environments = useEnvironmentsStore()
   const workspaces = useWorkspacesStore()
   const toast = useToast()
 
@@ -142,17 +140,15 @@ export const useTransferStore = defineStore('transfer', () => {
     return whileBusy(() => readPreview(Transfer.PreviewUrl(format, url), quietly))
   }
 
-  // What a preview read is written where the person chose: Go answers with the tree to draw and
-  // the count the toast says.
+  // What a preview read is written where the person chose: Go answers with the counts the toast says.
   function apply(token: string, parentID: string, name: string): Promise<boolean> {
     return whileBusy(async () => {
       const summary = await callOrToast(
-        collections.applyTree(Transfer.Apply(token, parentID, name, t('transfer.importedSuffix'))),
+        Transfer.Apply(token, parentID, name, t('transfer.importedSuffix')),
         'transfer.importFailed'
       )
       if (!summary) return false
       markStep('import')
-      if (summary.envState) await environments.applyState(summary.envState)
       // One toast: what was imported, then the environments it created.
       let said: string
       if (summary.collections === 0) {
@@ -185,13 +181,10 @@ export const useTransferStore = defineStore('transfer', () => {
   function specApply(token: string, choices: Choices, editors: RequestInstance[]): Promise<boolean> {
     return whileBusy(async () => {
       await Promise.all(editors.map((editor) => editor.flushExamples()))
-      const summary = await callOrToast(
-        collections.applyTree(Specs.Apply(token, choices)),
-        'spec.applyFailed'
-      )
+      const summary = await callOrToast(Specs.Apply(token, choices), 'spec.applyFailed')
       if (!summary) return false
-      if (summary.envState) await environments.applyState(summary.envState)
-      const left = requestIds(summary.tree ?? [])
+      await collections.load()
+      const left = requestIds(collections.tree)
       await Promise.all(
         editors
           .filter((editor) => !editor.unsaved.value && left.has(editor.node.value?.node.id ?? ''))
@@ -216,7 +209,7 @@ export const useTransferStore = defineStore('transfer', () => {
   ): Promise<boolean> {
     return whileBusy(async () => {
       const summary = await callOrToast(
-        collections.applyTree(Transfer.ImportFromWorkspace(workspace, ids, parentID)),
+        Transfer.ImportFromWorkspace(workspace, ids, parentID),
         'transfer.importFailed'
       )
       if (!summary) return false

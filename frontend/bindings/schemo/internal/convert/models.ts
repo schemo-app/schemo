@@ -61,8 +61,6 @@ export interface SpecReview {
  * SpecSummary is what an update wrote.
  */
 export interface SpecSummary {
-    "tree": domain$0.Collection[] | null;
-    "envState"?: domain$0.EnvState | null;
     "added": number;
     "updated": number;
     "removed": number;
@@ -72,8 +70,6 @@ export interface SpecSummary {
  * Summary is what an import wrote, for the tree to draw and the toast to count.
  */
 export interface Summary {
-    "tree": domain$0.Collection[] | null;
-    "envState"?: domain$0.EnvState | null;
     "name"?: string;
     "collections": number;
     "requests": number;

@@ -8,9 +8,8 @@ import TransferRow from './TransferRow.vue'
 import Modal from '../ui/Modal.vue'
 import { useCollectionsStore } from '../../stores/collections'
 import { useTransferStore } from '../../stores/transfer'
-import { findCollection, requestCount } from '../../lib/collectionTree'
+import { findCollection, requestCount, walkTree } from '../../lib/collectionTree'
 import { t } from '../../i18n'
-import type { Collection } from '../../../bindings/schemo/internal/domain'
 
 const FORMATS = [
   { id: 'schemo', mark: 'logo' },
@@ -40,17 +39,9 @@ const title = computed(() =>
   fixed.value ? t('transfer.exportOf', { name: chosen.value?.name ?? '' }) : t('transfer.export')
 )
 
-const options = computed(() => {
-  const out: { id: string; label: string }[] = []
-  const walk = (list: Collection[]) => {
-    for (const collection of list) {
-      out.push({ id: collection.id, label: collection.name })
-      walk(collection.children ?? [])
-    }
-  }
-  walk(collections.tree)
-  return out
-})
+const options = computed(() =>
+  Array.from(walkTree(collections.tree), ({ collection }) => ({ id: collection.id, label: collection.name }))
+)
 
 // Every open starts over: the first format, and the first collection where the dialog picks one.
 watch(

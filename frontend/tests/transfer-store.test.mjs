@@ -5,17 +5,18 @@ import { vite } from './vite.mjs'
 
 globalThis.window = new EventTarget()
 globalThis.transferService = {}
+globalThis.specService = {}
+globalThis.collectionsStore = {}
 globalThis.toasts = []
 
 const load = await vite({
-  '/bindings/schemo/internal/convert/index.ts': 'export const Transfer = globalThis.transferService',
+  '/bindings/schemo/internal/convert/index.ts': 'export const Transfer = globalThis.transferService; export const Specs = globalThis.specService',
   '/src/i18n/index.ts': 'export const t = (key) => key',
   '/src/composables/useToast.ts': 'export const useToast = () => ({ show: (...said) => { globalThis.toasts.push(said) } })',
   '/src/composables/useGettingStarted.ts': 'export function markStep() {}',
   '/src/lib/clipboard.ts': 'export async function copyToClipboard() { return true }',
   '/src/lib/calls.ts': 'export const callOrToast = async (call) => call.catch(() => undefined)',
-  '/src/stores/collections.ts': 'export const useCollectionsStore = () => ({})',
-  '/src/stores/environments.ts': 'export const useEnvironmentsStore = () => ({})',
+  '/src/stores/collections.ts': 'export const useCollectionsStore = () => globalThis.collectionsStore',
   '/src/stores/workspaces.ts': 'export const useWorkspacesStore = () => ({})',
 })
 const { useTransferStore } = await load('/src/stores/transfer.ts')
@@ -37,6 +38,27 @@ test('the dialogs stay busy until the last of several reads has come back', asyn
   answers[1]({ token: 'second' })
   await second
   assert.equal(transfer.busy, false)
+})
+
+test('updating from a description reads the tree, then the open tabs that are still in it', async () => {
+  setActivePinia(createPinia())
+  const transfer = useTransferStore()
+  const read = []
+  const request = (id) => ({ id, name: id })
+  Object.assign(globalThis.collectionsStore, {
+    tree: [{ id: 'shop', items: [request('kept'), request('gone')], children: [] }],
+    async load() { this.tree = [{ id: 'shop', items: [request('kept')], children: [] }] },
+  })
+  globalThis.specService.Apply = async () => ({ added: 0, updated: 1, removed: 1 })
+  const editor = (id, unsaved = false) => ({
+    unsaved: { value: unsaved },
+    node: { value: { node: { id } } },
+    flushExamples: async () => {},
+    discardNode: async () => { read.push(id) },
+  })
+
+  assert.equal(await transfer.specApply('token', {}, [editor('kept'), editor('gone')]), true)
+  assert.deepEqual(read, ['kept'])
 })
 
 test('a quiet read that fails answers nothing and says nothing', async () => {

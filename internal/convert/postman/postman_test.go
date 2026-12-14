@@ -241,12 +241,13 @@ func TestOAuth2StaysOAuth2OnTheWayBack(t *testing.T) {
 	if written == nil || written.Type != "oauth2" {
 		t.Fatalf("auth = %+v, want the oauth2 scheme written", written)
 	}
-	rows := written.Extra["oauth2"]
-	if fieldValue(rows, "authUrl") != "https://example.com/auth" ||
-		fieldValue(rows, "accessTokenUrl") != "https://example.com/token" ||
-		fieldValue(rows, "username") != "owner" ||
-		fieldValue(rows, "password") != "{{ownerPassword}}" {
-		t.Errorf("auth = %+v, want the fields under Postman's names", rows)
+	for name, want := range map[string]string{
+		"authUrl": "https://example.com/auth", "accessTokenUrl": "https://example.com/token",
+		"username": "owner", "password": "{{ownerPassword}}",
+	} {
+		if got, _ := written.answer(name); got != want {
+			t.Errorf("%s = %q, want %q under Postman's name", name, got, want)
+		}
 	}
 }
 
@@ -879,5 +880,124 @@ func TestExportWritesScriptsAndDescriptions(t *testing.T) {
 	}
 	if node.Scripts.Pre != "console.log('pre')" || !node.Scripts.PostOff {
 		t.Errorf("node scripts = %+v, want the pre script and the switched-off post one", node.Scripts)
+	}
+}
+
+// authOfFile is the authorization a request reads out of one `auth` object, and what was skipped.
+func authOfFile(t *testing.T, written string) (*domain.Auth, []domain.Skip) {
+	t.Helper()
+	doc, err := Import([]byte(`{"info":{"name":"Shop","schema":"` + Schema + `"},
+		"auth":{"type":"bearer","bearer":[{"key":"token","value":"{{token}}"}]},
+		"item":[{"name":"one","request":{"method":"GET","url":"https://api.example.com","auth":` + written + `}}]}`))
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	return doc.Collections[0].Items[0].Auth, doc.Skipped
+}
+
+// A scheme with no shape here must not come back as one that inherits: the collection's credentials
+// would go to a server the file never meant them for.
+func TestImportCountsAnUnknownSchemeAndSendsNothing(t *testing.T) {
+	auth, left := authOfFile(t, `{"type":"hawk","hawk":[{"key":"authId","value":"me"}]}`)
+	if auth == nil || auth.Type != domain.AuthNone {
+		t.Errorf("auth = %+v, want none", auth)
+	}
+	if len(left) != 1 || left[0].Code != domain.CodeSkippedAuthScheme || left[0].Count != 1 {
+		t.Errorf("skipped = %+v, want the scheme counted", left)
+	}
+}
+
+// A switch among the fields, which Postman writes beside every password, must not cost the rest, and
+// a v2.0 file keeps the fields as an object.
+func TestImportReadsFieldsThatAreNotText(t *testing.T) {
+	for name, written := range map[string]string{
+		"v2.1": `{"type":"basic","basic":[{"key":"username","value":"shop"},{"key":"password","value":"p"},{"key":"showPassword","value":false}]}`,
+		"v2.0": `{"type":"basic","basic":{"username":"shop","password":"p","showPassword":false}}`,
+	} {
+		auth, _ := authOfFile(t, written)
+		if auth == nil || auth.Type != domain.AuthBasic || auth.Answer("username") != "shop" || auth.Answer("password") != "p" {
+			t.Errorf("%s = %+v, want both halves of the pair", name, auth)
+		}
+	}
+}
+
+// What the file leaves out is Postman's default, not an empty answer: a token with no prefix is not
+// the header the request was sent with.
+func TestImportFillsInWhatPostmanAssumes(t *testing.T) {
+	for _, c := range []struct {
+		written string
+		want    map[string]string
+	}{
+		{`{"type":"oauth2","oauth2":[{"key":"grant_type","value":"password_credentials"}]}`,
+			map[string]string{"grant": domain.GrantPassword, "prefix": "Bearer", "place": domain.PlaceHeader}},
+		{`{"type":"oauth2","oauth2":[{"key":"grant_type","value":"authorization_code_with_pkce"},
+			{"key":"addTokenTo","value":"queryParams"},{"key":"headerPrefix","value":""}]}`,
+			map[string]string{"grant": domain.GrantAuthorizationCode, "prefix": "", "place": domain.PlaceQuery}},
+		{`{"type":"jwt","jwt":[{"key":"secret","value":"c2VjcmV0"},{"key":"isSecretBase64Encoded","value":true},
+			{"key":"payload","value":{"sub":"1"}},{"key":"addTokenTo","value":"queryParam"}]}`,
+			map[string]string{"algorithm": "HS256", "secret": "c2VjcmV0", "secretEncoding": "base64",
+				"payload": `{"sub":"1"}`, "place": domain.PlaceQuery, "expiresIn": "", "joseHeader": ""}},
+	} {
+		auth, _ := authOfFile(t, c.written)
+		for key, want := range c.want {
+			if got, given := auth.Fields[key]; !given || got != want {
+				t.Errorf("%s of %s = %q, want %q", key, c.written, got, want)
+			}
+		}
+	}
+}
+
+// Every scheme comes back with the answers it left with.
+func TestEverySchemeTravelsBothWays(t *testing.T) {
+	for _, want := range []domain.Auth{
+		{Type: domain.AuthOAuth2, Fields: map[string]string{
+			"grant": domain.GrantPassword, "owner": "ann", "ownerPassword": "{{p}}", "clientAuth": "body",
+			"place": domain.PlaceQuery, "prefix": "Token"}},
+		{Type: domain.AuthJWT, Fields: map[string]string{
+			"algorithm": "RS256", "secret": "{{key}}", "secretEncoding": "base64", "payload": `{"sub":"1"}`,
+			"joseHeader": `{"kid":"2"}`, "expiresIn": "60", "place": domain.PlaceQuery, "prefix": "Bearer"}},
+		{Type: domain.AuthAPIKey, Fields: map[string]string{"key": "k", "value": "v", "place": domain.PlaceQuery}},
+		{Type: domain.AuthDigest, Fields: map[string]string{"username": "shop", "password": "{{p}}"}},
+		{Type: domain.AuthAWS, Fields: map[string]string{
+			"accessKeyId": "a", "secretAccessKey": "b", "sessionToken": "c", "region": "d", "service": "e"}},
+	} {
+		data, err := Export(domain.Collection{Name: "Shop", Items: []domain.CollectionNode{
+			{Name: "one", Method: "GET", URL: "https://api.example.com", Auth: &want},
+		}})
+		if err != nil {
+			t.Fatalf("Export: %v", err)
+		}
+		back, err := imported(t, data)
+		if err != nil {
+			t.Fatalf("Import: %v", err)
+		}
+		got := back.Items[0].Auth
+		if got == nil || got.Type != want.Type {
+			t.Fatalf("auth = %+v, want %+v", got, want)
+		}
+		for key, value := range want.Fields {
+			if got.Answer(key) != value {
+				t.Errorf("%s %s = %q, want %q", want.Type, key, got.Answer(key), value)
+			}
+		}
+	}
+}
+
+// A folder that switches the credentials off does so for its requests, whose level here would let the
+// collection answer.
+func TestAFolderWithoutCredentialsKeepsItsRequestsWithoutThem(t *testing.T) {
+	collection, err := imported(t, []byte(`{"info":{"name":"Shop","schema":"`+Schema+`"},
+		"auth":{"type":"bearer","bearer":[{"key":"token","value":"{{token}}"}]},
+		"item":[
+			{"name":"Public","auth":{"type":"noauth"},"item":[{"name":"status","request":{"method":"GET","url":"https://api.example.com"}}]},
+			{"name":"Plain","item":[{"name":"list","request":{"method":"GET","url":"https://api.example.com"}}]}]}`))
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if auth := collection.Children[0].Items[0].Auth; auth == nil || auth.Type != domain.AuthNone {
+		t.Errorf("status = %+v, want none", auth)
+	}
+	if auth := collection.Children[1].Items[0].Auth; auth != nil {
+		t.Errorf("list = %+v, want it to inherit", auth)
 	}
 }

@@ -8,16 +8,16 @@ import (
 
 // fakeLookup is the environment these tests resolve against: one plain variable, one global and one
 // secret, so that "unknown", "global" and "masked" are all reachable.
-func fakeLookup(name string) (domain.Resolution, bool) {
+func fakeLookup(name string) (domain.Variable, bool) {
 	switch name {
 	case "host":
-		return domain.Resolution{Value: "api.example.com", Source: "env", Kind: domain.VariableText}, true
+		return domain.Variable{Value: "api.example.com", Kind: domain.VariableText}, true
 	case "page":
-		return domain.Resolution{Value: "2", Source: "global", Kind: domain.VariableText}, true
+		return domain.Variable{Value: "2", Kind: domain.VariableText}, true
 	case "token":
-		return domain.Resolution{Value: "s3cret", Source: "env", Kind: domain.VariableSecret}, true
+		return domain.Variable{Value: "s3cret", Kind: domain.VariableSecret}, true
 	}
-	return domain.Resolution{}, false
+	return domain.Variable{}, false
 }
 
 func TestTokens(t *testing.T) {
@@ -158,7 +158,7 @@ func TestMissing(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := missing(tc.text, fakeLookup)
+			got := missing(fakeLookup, tc.text)
 			if len(got) != len(tc.want) {
 				t.Fatalf("missing(%q) = %v, want %v", tc.text, got, tc.want)
 			}

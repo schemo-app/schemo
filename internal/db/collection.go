@@ -93,7 +93,7 @@ var treeColumns = strings.Replace(entityColumns, "data", `CASE kind WHEN 'reques
 	'description', data->>'$.description', 'auth', data->'$.auth') ELSE data END`, 1)
 
 func (s *Store) collections(ctx context.Context, workspaceID string, includeURLs bool) ([]domain.Collection, error) {
-	rows, err := selectEntities(ctx, s.db, treeColumns, workspaceID,
+	rows, err := selectEntities(ctx, s.conn(ctx), treeColumns, workspaceID,
 		kinds(domain.EntityCollection, domain.EntityRequest), "")
 	if err != nil {
 		return nil, err
@@ -174,15 +174,27 @@ func nestCollections(flat []domain.Collection) []domain.Collection {
 
 // WorkspaceOf is the workspace a collection belongs to.
 func (s *Store) WorkspaceOf(ctx context.Context, collectionID string) (string, error) {
-	e, err := getEntity(ctx, s.db, domain.EntityCollection, collectionID)
+	e, err := getEntity(ctx, s.conn(ctx), domain.EntityCollection, collectionID)
 	if err != nil {
 		return "", err
 	}
 	return e.Workspace, nil
 }
 
+// Collection reads one collection of a workspace, without what is inside it.
+func (s *Store) Collection(ctx context.Context, workspaceID, id string) (domain.Collection, error) {
+	e, err := getEntity(ctx, s.conn(ctx), domain.EntityCollection, id)
+	if err != nil {
+		return domain.Collection{}, err
+	}
+	if e.Workspace != workspaceID {
+		return domain.Collection{}, fmt.Errorf("collection %s: %w", id, domain.ErrNotFound)
+	}
+	return collectionFrom(e)
+}
+
 func (s *Store) Node(ctx context.Context, id string) (domain.CollectionNode, error) {
-	e, err := getEntity(ctx, s.db, domain.EntityRequest, id)
+	e, err := getEntity(ctx, s.conn(ctx), domain.EntityRequest, id)
 	if err != nil {
 		return domain.CollectionNode{}, err
 	}
@@ -221,14 +233,14 @@ func subtree(ctx context.Context, q querier, workspaceID, id string) ([]entity, 
 // ContentRows lists every request inside a collection, folders included, in the order a run walks
 // them: a level's requests and folders share one position sequence.
 func (s *Store) ContentRows(ctx context.Context, collectionID string) ([]domain.LevelRow, error) {
-	root, err := getEntity(ctx, s.db, domain.EntityCollection, collectionID)
+	root, err := getEntity(ctx, s.conn(ctx), domain.EntityCollection, collectionID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return []domain.LevelRow{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	all, err := listEntities(ctx, s.db, root.Workspace,
+	all, err := listEntities(ctx, s.conn(ctx), root.Workspace,
 		kinds(domain.EntityCollection, domain.EntityRequest), "")
 	if err != nil {
 		return nil, err
@@ -323,7 +335,7 @@ func (s *Store) DeleteNode(ctx context.Context, id string) error {
 	return s.inTx(ctx, "deleting node "+id, func(tx *writeTx) error {
 		row, err := getEntity(ctx, tx, domain.EntityRequest, id)
 		if err != nil {
-			return nil
+			return ignoreNotFound(err)
 		}
 		return deleteEntities(ctx, tx, row.Workspace, []entity{row})
 	})
@@ -331,7 +343,7 @@ func (s *Store) DeleteNode(ctx context.Context, id string) error {
 
 func (s *Store) NextPosition(ctx context.Context, workspaceID, collectionID string) (int64, error) {
 	var next int64
-	err := s.db.QueryRowContext(ctx, `
+	err := s.conn(ctx).QueryRowContext(ctx, `
 	SELECT ifnull(max(position), -1) + 1
 	FROM entities
 	WHERE workspace_id = ? AND parent_id = ? AND kind IN (?, ?) AND deleted_at IS NULL`,
@@ -342,17 +354,9 @@ func (s *Store) NextPosition(ctx context.Context, workspaceID, collectionID stri
 	return next, nil
 }
 
-// MoveNode puts a request into a collection at a position and renumbers both levels.
-func (s *Store) MoveNode(ctx context.Context, workspaceID, id, collectionID string, position int64) error {
-	return s.move(ctx, workspaceID, domain.EntityRequest, id, collectionID, position)
-}
-
-// MoveCollection puts a folder under a parent (empty for the top) at a position.
-func (s *Store) MoveCollection(ctx context.Context, workspaceID, id, parentID string, position int64) error {
-	return s.move(ctx, workspaceID, domain.EntityCollection, id, parentID, position)
-}
-
-func (s *Store) move(
+// Move puts a folder or a request under a parent (empty for the top) at a position, and renumbers both
+// levels.
+func (s *Store) Move(
 	ctx context.Context,
 	workspaceID string,
 	kind domain.EntityType,

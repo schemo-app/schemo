@@ -621,3 +621,65 @@ func TestImportReadsAnAPIKeyScheme(t *testing.T) {
 		t.Errorf("skips = %+v, want nothing skipped", doc.Skipped)
 	}
 }
+
+// An alias to the mapping it stands in has no end, and following it took the application down.
+func TestImportRefusesAYAMLDocumentInsideItself(t *testing.T) {
+	_, err := Import([]byte("openapi: 3.0.0\ninfo: {title: x, version: '1'}\npaths: &x\n  /a: *x\n"))
+	if !errors.Is(err, domain.ErrNotAllowed) {
+		t.Errorf("Import = %v, want a refusal", err)
+	}
+}
+
+// What an example holds is data: nothing is added to it, a field called "properties" included.
+func TestAnExampleGoesIntoTheBodyAsWritten(t *testing.T) {
+	doc, err := Import([]byte(`{"openapi":"3.0.0","info":{"title":"x","version":"1"},"paths":{"/a":{"post":{
+		"requestBody":{"content":{"application/json":{
+			"schema":{"type":"object","properties":{"z":{"type":"string"},"example":{"type":"string"},"a":{"type":"string"}}},
+			"example":{"type":"Feature","properties":{"name":"x"}}}}},
+		"responses":{"200":{"description":"ok"}}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := doc.Collections[0].Items[0]
+	if strings.Contains(node.Body, "x-schemo") {
+		t.Errorf("body = %s, want the example alone", node.Body)
+	}
+	var names []string
+	for _, field := range node.BodyFields {
+		names = append(names, field.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"z", "example", "a"}) {
+		t.Errorf("fields = %v, want the order the document lists them in", names)
+	}
+}
+
+func TestAnOperationsParameterReplacesThePathsOwn(t *testing.T) {
+	doc, err := Import([]byte(`{"openapi":"3.0.0","info":{"title":"x","version":"1"},"paths":{"/a":{
+		"parameters":[{"name":"q","in":"query","required":true,"example":"shared"},{"name":"q","in":"header","example":"h"}],
+		"get":{"parameters":[{"name":"q","in":"query","required":true,"example":"own"}],
+		"responses":{"200":{"description":"ok"}}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := doc.Collections[0].Items[0]
+	if len(node.Params) != 1 || node.Params[0].Value != "own" || !strings.HasSuffix(node.URL, "/a?q=own") {
+		t.Errorf("url = %q, params = %+v, want the operation's parameter alone", node.URL, node.Params)
+	}
+	if len(node.Headers) != 1 {
+		t.Errorf("headers = %+v, want the header of the same name kept", node.Headers)
+	}
+}
+
+func TestABodyHasTheFieldsBesideAllOf(t *testing.T) {
+	doc, err := Import([]byte(`{"openapi":"3.0.0","info":{"title":"x","version":"1"},"paths":{"/a":{"post":{
+		"requestBody":{"content":{"application/json":{"schema":{
+			"allOf":[{"type":"object","properties":{"base":{"type":"string"}}}],
+			"properties":{"own":{"type":"string"}}}}}},
+		"responses":{"200":{"description":"ok"}}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := doc.Collections[0].Items[0].Body; !strings.Contains(body, "base") || !strings.Contains(body, "own") {
+		t.Errorf("body = %s, want the fields of both", body)
+	}
+}

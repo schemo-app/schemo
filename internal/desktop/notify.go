@@ -3,17 +3,22 @@ package desktop
 // Notifications for open windows: a tab to show, a link to import, a release. Each is parked until the
 // page can take it.
 
-// OpenTab switches the rail to the extension's tab, parking the request if the window can't
-// take events yet. The latest request wins: an earlier tab doesn't need reopening.
+// OpenTab asks the main window for the history of a browser tab: the event reaches an open window, the
+// parked tab one still starting. The latest request wins: an earlier tab doesn't need reopening.
 func (h *Host) OpenTab(tab int) {
 	h.mu.Lock()
-	if !h.ready.Load() {
-		h.pendingTab = tab
-		h.mu.Unlock()
-		return
-	}
+	h.pendingTab = tab
 	h.mu.Unlock()
-	h.Emit(EventOpenTab, tab)
+	h.Emit(EventOpenTab)
+}
+
+// TakeTab returns and clears the parked tab, zero when none is asked for.
+func (h *Host) TakeTab() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	tab := h.pendingTab
+	h.pendingTab = 0
+	return tab
 }
 
 // RequestImport opens the import dialog on a page: the event reaches an open window, the flag one

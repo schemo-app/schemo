@@ -163,7 +163,7 @@ func pageHidden(
 	selected []domain.Environment,
 	collectionID string,
 ) map[string]domain.HiddenReason {
-	vars := [][]domain.Variable{variablesOf(tree, nil), state.Globals}
+	vars := [][]domain.Variable{variablesOf(tree), state.Globals}
 	for _, environment := range selected {
 		vars = append(vars, environment.Vars, environment.Block(collectionID))
 	}
@@ -511,7 +511,7 @@ func (p *page) responses(owner string, node domain.CollectionNode) ([]snapshotv1
 
 // variables are the collection's own enabled variables; hidden ones are omitted rather than blanked.
 func (p *page) variables(tree domain.Collection) ([]snapshotv1.Variable, []Hidden, error) {
-	held := variablesOf(tree, nil)
+	held := variablesOf(tree)
 	if err := tooMany("variables", len(held), maxVariables); err != nil {
 		return nil, nil, err
 	}
@@ -621,12 +621,14 @@ func schemeOf(address string) string {
 }
 
 // variablesOf gathers the variables of every level of a collection.
-func variablesOf(level domain.Collection, into []domain.Variable) []domain.Variable {
-	into = append(into, level.Variables...)
-	for _, child := range level.Children {
-		into = variablesOf(child, into)
+func variablesOf(tree domain.Collection) []domain.Variable {
+	var out []domain.Variable
+	for at := range domain.Walk(tree) {
+		if at.Collection != nil {
+			out = append(out, at.Collection.Variables...)
+		}
 	}
-	return into
+	return out
 }
 
 // active is the environment a page's base address is read from: the one the person chose, or the

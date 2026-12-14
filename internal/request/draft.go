@@ -179,14 +179,18 @@ func (s *Drafts) OpenNode(ctx context.Context, id string) (NodeEditor, error) {
 // SaveNode writes an edited draft back into the request it was opened from. The node keeps what
 // the editor does not own: its name, its position and when it was made.
 func (s *Drafts) SaveNode(ctx context.Context, d domain.Draft) (NodeEditor, error) {
-	node, err := s.collections.Node(ctx, string(d.ID))
+	id := string(d.ID)
+	err := s.collections.Atomic(ctx, "saving request "+id, func(ctx context.Context) error {
+		node, err := s.collections.Node(ctx, id)
+		if err != nil {
+			return err
+		}
+		return s.collections.SaveNode(ctx, nodeFromDraft(node, d))
+	})
 	if err != nil {
 		return NodeEditor{}, err
 	}
-	if err := s.collections.SaveNode(ctx, nodeFromDraft(node, d)); err != nil {
-		return NodeEditor{}, err
-	}
-	return s.OpenNode(ctx, node.ID)
+	return s.OpenNode(ctx, id)
 }
 
 // SaveAsNode copies a draft into a collection as a new request; the draft stays as it was.
@@ -232,13 +236,12 @@ func (s *Drafts) SaveAsNewCollection(
 // Preview works out everything a draft shows beside what was typed. A tree that cannot be reached
 // answers nothing: the draft is still usable, and only the inherited rows are missing.
 func (s *Drafts) Preview(ctx context.Context, d domain.Draft) (Preview, error) {
-	above := s.above(ctx, d.ID)
-	cookie, err := s.jarCookies(ctx, d, above.Levels)
+	above, _ := s.above(ctx, d.ID)
+	workspace, values, err := s.values(ctx, above.Levels)
 	if err != nil {
 		return Preview{}, err
 	}
-	missing, err := s.vars.Missing(ctx, above.Levels,
-		partsOf(d, above.Auth, cookie).texts())
+	cookie, err := s.cookieFor(ctx, workspace, d, values)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -246,17 +249,24 @@ func (s *Drafts) Preview(ctx context.Context, d domain.Draft) (Preview, error) {
 	if err != nil {
 		return Preview{}, err
 	}
-	auto, err := s.autoRows(ctx, d, above.Auth, above.Levels, cookie)
-	if err != nil {
-		return Preview{}, err
-	}
+	raw := partsOf(d, above.Auth, cookie)
 	return Preview{
-		Missing:   domain.OrEmpty(missing),
+		Missing:   values.Missing(raw.texts()...),
 		Projected: projected,
-		Auto:      auto,
-		Token:     s.held(ctx, d, above),
+		Auto:      s.autoRows(d, raw, values),
+		Token:     s.held(liveAuth(d, above.Auth, values)),
 		Inherited: above.Auth,
 	}, nil
+}
+
+// values are the variables of the workspace on screen, and the workspace they were read from.
+func (s *Drafts) values(ctx context.Context, above domain.VarLevels) (string, workspace.Values, error) {
+	active, err := s.scope.ActiveWorkspace(ctx)
+	if err != nil {
+		return "", workspace.Values{}, err
+	}
+	values, err := s.vars.Values(ctx, active, above)
+	return active, values, err
 }
 
 // Send sends a draft with what the levels above it answer, and answers with the send's id; the
@@ -266,7 +276,10 @@ func (s *Drafts) Send(ctx context.Context, d domain.Draft) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	above := s.above(ctx, d.ID)
+	above, err := s.above(ctx, d.ID)
+	if err != nil {
+		return "", err
+	}
 	prepared, err := s.prepare(ctx, workspace, d, above.Auth, above.Levels)
 	if err != nil {
 		return "", err
@@ -298,12 +311,11 @@ func (s *Drafts) SendSeed(ctx context.Context, seed Seed) (string, error) {
 // CopyAs writes a draft out as a command for one tool, with the real values on it. It asks for no
 // token and opens no file: what it could not write is named instead.
 func (s *Drafts) CopyAs(ctx context.Context, d domain.Draft, format command.Format) (Copy, error) {
-	above := s.above(ctx, d.ID)
-	cookie, err := s.jarCookies(ctx, d, above.Levels)
+	above, err := s.above(ctx, d.ID)
 	if err != nil {
 		return Copy{}, err
 	}
-	return s.renderCommand(ctx, d, above.Auth, above.Levels, format, cookie, true)
+	return s.copyDraft(ctx, d, above, format, true)
 }
 
 // Paste reads a pasted text as a command. The request it holds comes without an id: it replaces
@@ -319,38 +331,34 @@ func (s *Drafts) Paste(text string) Paste {
 
 // ObtainAuth fetches the token the draft's authorization (or the one it inherits) asks for.
 func (s *Drafts) ObtainAuth(ctx context.Context, d domain.Draft) error {
-	auth, err := s.liveAuth(ctx, d, s.above(ctx, d.ID))
+	above, err := s.above(ctx, d.ID)
 	if err != nil {
 		return err
 	}
-	return s.auth.Obtain(ctx, auth)
+	_, values, err := s.values(ctx, above.Levels)
+	if err != nil {
+		return err
+	}
+	return s.auth.Obtain(ctx, liveAuth(d, above.Auth, values))
 }
 
 // ForgetAuth throws away the token that authorization holds.
 func (s *Drafts) ForgetAuth(ctx context.Context, d domain.Draft) {
-	if auth, err := s.liveAuth(ctx, d, s.above(ctx, d.ID)); err == nil {
-		s.auth.Forget(auth)
+	above, err := s.above(ctx, d.ID)
+	if err != nil {
+		return
+	}
+	if _, values, err := s.values(ctx, above.Levels); err == nil {
+		s.auth.Forget(liveAuth(d, above.Auth, values))
 	}
 }
 
 // liveAuth is the authorization a send applies, its fields resolved as a send resolves them: the
 // token URL needs its variables to be reached, and a token is kept under the fields it was asked
 // with, so one fetched by hand has to be the one the next send finds.
-func (s *Drafts) liveAuth(ctx context.Context, d domain.Draft, above workspace.Above) (domain.Auth, error) {
-	workspace, err := s.scope.ActiveWorkspace(ctx)
-	if err != nil {
-		return domain.Auth{}, err
-	}
-	resolve, err := s.vars.Resolver(ctx, workspace, above.Levels)
-	if err != nil {
-		return domain.Auth{}, err
-	}
-	auth := authToApply(d.Auth, above.Auth)
-	fields := make(map[string]string, len(auth.Fields))
-	for _, key := range domain.FieldKeys(auth.Type) {
-		fields[key], _ = resolve(auth.Answer(key))
-	}
-	return domain.Auth{Type: auth.Type, Fields: fields}, nil
+func liveAuth(d domain.Draft, inherits *domain.Auth, values workspace.Values) domain.Auth {
+	live := parts{auth: authToApply(d.Auth, inherits)}
+	return live.with(values.Fill).auth
 }
 
 // AuthSchemes is every way a request can authorize itself, in the order the window draws them.
@@ -368,16 +376,13 @@ func (s *Drafts) PickBodyFile(title string, kindName string) (string, error) {
 	return s.dialogs.OpenFile(title, application.FileFilter{DisplayName: kindName, Pattern: "*"})
 }
 
-// above is what the levels around a saved request answer. A tab's draft is in no tree.
-func (s *Drafts) above(ctx context.Context, id domain.DraftID) workspace.Above {
+// above is what the levels around a saved request answer. A tab's draft is in no tree. A tree that
+// cannot be read is an error: sent without it, a request loses its authorization and variables.
+func (s *Drafts) above(ctx context.Context, id domain.DraftID) (workspace.Above, error) {
 	if domain.IsTabDraft(id) || s.collections == nil {
-		return workspace.Above{}
+		return workspace.Above{}, nil
 	}
-	above, err := s.collections.Above(ctx, id)
-	if err != nil {
-		return workspace.Above{}
-	}
-	return above
+	return s.collections.Above(ctx, id)
 }
 
 // FromNode is a saved request seen as something to edit. A node with no authorization of its own
@@ -470,32 +475,9 @@ type FileSource interface {
 	Read(path string) ([]byte, error)
 }
 
+// VariableSource reads the variables of a workspace once, for every text of one request.
 type VariableSource interface {
-	Resolver(ctx context.Context, workspace string, above domain.VarLevels) (func(string) (string, string), error)
-	Missing(
-		ctx context.Context,
-		above domain.VarLevels,
-		texts []string,
-	) ([]string, error)
-	SubstituteTexts(
-		ctx context.Context,
-		above domain.VarLevels,
-		texts []string,
-		mask bool,
-	) ([]string, error)
-	// ReferenceTexts is the same substitution for an export that leaves secret values out: a secret
-	// resolves to a reference to itself, its `{{name}}` standing where the value would.
-	ReferenceTexts(
-		ctx context.Context,
-		above domain.VarLevels,
-		texts []string,
-	) ([]string, error)
-	MaskTextsIn(
-		ctx context.Context,
-		workspace string,
-		above domain.VarLevels,
-		texts []string,
-	) ([]string, error)
+	Values(ctx context.Context, workspace string, above domain.VarLevels) (workspace.Values, error)
 }
 
 type AuthMaterializer interface {

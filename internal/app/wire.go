@@ -91,7 +91,8 @@ func Assemble(cfg Config) (*Services, error) {
 	settings := workspace.NewSettings(store, notifier, engine, reader, host.PickRootCertificate)
 	environments := workspace.NewEnvironments(store, store, ids)
 	cookies := request.NewCookies(store, store, ids)
-	scripts := script.NewScripts(sandbox, store, environments, store, ids)
+	scripts := script.NewScripts(sandbox, store,
+		func(workspace string) script.Variables { return environments.InWorkspace(workspace) }, store, ids)
 	sync := cloud.NewSync(store, client, account, notifier, ids)
 	history := request.NewHistory(request.HistoryDeps{
 		Store: store, Scope: store, Jar: cookies, Executor: engineExecutor{engine: engine, jar: cookies},
@@ -109,7 +110,7 @@ func Assemble(cfg Config) (*Services, error) {
 	members := cloud.NewMembers(store, client, account)
 	plan := cloud.NewPlan(store, client, account)
 	publications := cloud.NewPublications(store, collections, environments, client, account, keyring)
-	workspaces := workspace.NewWorkspaces(store, ids, notifier, workspaceRemote{client: client, account: account},
+	workspaces := workspace.NewWorkspaces(store, ids, workspaceRemote{client: client, account: account},
 		sync, inviteSender{members: members})
 	fetcher := convert.NewFetcher(engine.Client())
 	specs := convert.NewSpecs(collections, environments, reader, fetcher, ids, host)

@@ -42,15 +42,14 @@ export function CreateNode($in: $models.RequestDraft): $CancellablePromise<domai
 }
 
 /**
- * Delete removes a collection or a node. What was inside goes with it through the schema's cascade
- * — one statement, so a half-deleted tree is not a state that exists.
+ * Delete removes a request, or a collection with everything in it.
  */
 export function Delete(id: string): $CancellablePromise<void> {
     return $Call.ByID(3492381954, id);
 }
 
 /**
- * Duplicate copies a collection or a node into the same place, under a name that says what it is.
+ * Duplicate copies a collection or a node to the end of its level, under a name that says what it is.
  * Ids are minted anew: the copy is a second thing, not the same thing twice.
  */
 export function Duplicate(id: string, suffix: string): $CancellablePromise<void> {
@@ -58,7 +57,8 @@ export function Duplicate(id: string, suffix: string): $CancellablePromise<void>
 }
 
 /**
- * Move drops a row at a position counted over the level's mixed list; only a collection may go to the top.
+ * Move drops a row at a position counted over the level's mixed list; only a collection may go to the
+ * top, and none into itself or what is inside it: the tree would be a ring.
  */
 export function Move(id: string, parentID: string, position: number): $CancellablePromise<void> {
     return $Call.ByID(3538919356, id, parentID, position);
@@ -87,8 +87,7 @@ export function Tree(): $CancellablePromise<domain$0.Collection[] | null> {
 }
 
 /**
- * Update changes the fields the patch carries on a collection or request, validated together and
- * saved once. Variables belong to collections only.
+ * Update changes the fields the patch carries on a collection or a request, which share one id space.
  */
 export function Update(id: string, patch: $models.CollectionPatch): $CancellablePromise<void> {
     return $Call.ByID(1348750492, id, patch);

@@ -20,7 +20,6 @@ export type {
     GraphQLField,
     GraphQLGroup,
     GraphQLSchema,
-    HistoryCleared,
     NodeEditor,
     Paste,
     Preview,

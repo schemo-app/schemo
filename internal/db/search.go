@@ -16,7 +16,7 @@ func (s *Store) FindRequests(ctx context.Context, workspaceID string) ([]domain.
 		return nil, err
 	}
 	index := indexOf(byID)
-	rows, err := listEntities(ctx, s.db, workspaceID, kinds(domain.EntityRequest), "")
+	rows, err := listEntities(ctx, s.conn(ctx), workspaceID, kinds(domain.EntityRequest), "")
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +122,7 @@ func (s *Store) FindEnvironments(ctx context.Context, workspaceID string) ([]dom
 
 // FindHistory reads calls newest first, without bodies: a row is drawn from its address alone.
 func (s *Store) FindHistory(ctx context.Context, workspaceID string) ([]domain.SearchHit, error) {
-	out, err := queryAll(ctx, s.db, scanHistoryHit, `
+	out, err := queryAll(ctx, s.conn(ctx), scanHistoryHit, `
 	SELECT id, method, url, started_at, ifnull(tab_title, '')
 	FROM records
 	WHERE workspace_id = ? AND deleted_at IS NULL
@@ -151,7 +151,7 @@ type treeRow struct {
 }
 
 func (s *Store) treeRows(ctx context.Context, workspaceID string) ([]treeRow, error) {
-	rows, err := listEntities(ctx, s.db, workspaceID, kinds(domain.EntityCollection), "")
+	rows, err := listEntities(ctx, s.conn(ctx), workspaceID, kinds(domain.EntityCollection), "")
 	if err != nil {
 		return nil, err
 	}

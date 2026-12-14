@@ -14,7 +14,7 @@ import (
 
 // Scripts reads the scripts of a level: a collection, a request or a draft.
 func (s *Store) Scripts(ctx context.Context, workspaceID, id string) (*domain.Scripts, error) {
-	row, err := scriptLevel(ctx, s.db, workspaceID, id)
+	row, err := scriptLevel(ctx, s.conn(ctx), workspaceID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func (s *Store) SaveScripts(ctx context.Context, workspaceID, id string, scripts
 }
 
 func (s *Store) SaveScriptRun(ctx context.Context, workspaceID string, run domain.ScriptRun) error {
-	return writeScriptRun(ctx, s.db, workspaceID, run)
+	return writeScriptRun(ctx, s.conn(ctx), workspaceID, run)
 }
 
 // writeScriptRun writes one report whole and writes it again whole: a save that replaces a report
@@ -105,7 +105,7 @@ func writeScriptRun(
 // AssertionCounts reads the test arrays without loading the reports or their logs into Go.
 func (s *Store) AssertionCounts(ctx context.Context, recordID string) (int, int, error) {
 	var passed, total int
-	err := s.db.QueryRowContext(ctx, `
+	err := s.conn(ctx).QueryRowContext(ctx, `
 	SELECT coalesce(sum(CASE WHEN json_extract(t.value, '$.passed') = 1 THEN 1 ELSE 0 END), 0), count(*)
 	FROM script_runs r
 	JOIN json_each(r.tests_json) t
@@ -119,7 +119,7 @@ func (s *Store) AssertionCounts(ctx context.Context, recordID string) (int, int,
 // ScriptRuns reads what the scripts of one record did, in the order they ran: the collection's
 // first, then the folders', then the request's own.
 func (s *Store) ScriptRuns(ctx context.Context, recordID string) ([]domain.ScriptRun, error) {
-	runs, err := scriptRuns(ctx, s.db, recordID)
+	runs, err := scriptRuns(ctx, s.conn(ctx), recordID)
 	if err != nil {
 		return nil, fmt.Errorf("reading the runs of record %s: %w", recordID, err)
 	}

@@ -24,7 +24,9 @@ export function useNodeExamples(node: Ref<NodeEditor | null>) {
       Collections.SaveExamples(id, responses.value),
       'collections.saveFailed'
     )
-    if (saved && node.value) node.value = { ...node.value, node: saved }
+    if (node.value?.node.id !== id) return
+    if (saved) node.value = { ...node.value, node: saved }
+    else pending = true
   }
 
   function saveExamples(list: ResponseExample[]) {

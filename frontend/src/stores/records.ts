@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref } from 'vue'
 import { CancelError } from '@wailsio/runtime/cancellable'
 import { useWorkspaceSnapshot } from '../composables/useWorkspaceSnapshot'
+import { useChangedEvent } from '../composables/useWailsEvent'
 import { readMissingBodies, type RecordBodies } from '../lib/requestRecord'
 import { RecordSource, type Record as RequestRecord } from '../../bindings/schemo/internal/domain'
 import { History } from '../../bindings/schemo/internal/request'
@@ -14,8 +15,9 @@ import { adoptRecord as adoptInTabs } from './content'
  *  strip's — read through it rather than kept a second time here. */
 export const useRecordsStore = defineStore('records', () => {
   const tabs = useTabsStore()
+  const workspaces = useWorkspacesStore()
 
-  const workspaceId = ref('')
+  const workspaceId = computed(() => workspaces.activeId)
   const snapshot = useWorkspaceSnapshot<RequestRecord[]>([])
   let pagination = new AbortController()
   const records = snapshot.state
@@ -38,7 +40,6 @@ export const useRecordsStore = defineStore('records', () => {
   async function load() {
     cancelOlder()
     const signal = snapshot.signal()
-    workspaceId.value = useWorkspacesStore().activeId || workspaceId.value
     const before = new Map(records.value.map((record) => [record.id, record]))
     const call = History.List(RecordSource.$zero, 0).then((list) => {
       const changed = new Map(records.value.filter((record) => before.get(record.id) !== record)
@@ -55,6 +56,9 @@ export const useRecordsStore = defineStore('records', () => {
     const present = new Set(list.map((record) => record.id))
     for (const id of Object.keys(bodies.value)) if (!present.has(id)) delete bodies.value[id]
   }
+
+  // A sync brought history, or it was cleared.
+  useChangedEvent(['record'], () => void load(), () => workspaces.activeId)
 
   const OLDER_PAGE = 50
 
@@ -89,7 +93,6 @@ export const useRecordsStore = defineStore('records', () => {
   function reset() {
     snapshot.reset()
     cancelOlder()
-    workspaceId.value = useWorkspacesStore().activeId
     olderExhausted.value = false
     bodies.value = {}
     sessionFilter.value = ''

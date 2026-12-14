@@ -24,7 +24,7 @@ func (s *Store) Publication(
 	ctx context.Context,
 	collectionID string,
 ) (domain.Publication, bool, error) {
-	held, err := scanPublication(s.db.QueryRowContext(ctx,
+	held, err := scanPublication(s.conn(ctx).QueryRowContext(ctx,
 		selectPublications+` WHERE collection_id = ?`, collectionID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Publication{}, false, nil
@@ -37,7 +37,7 @@ func (s *Store) Publication(
 
 // OfWorkspace is every page this device knows of in a workspace, newest first.
 func (s *Store) OfWorkspace(ctx context.Context, workspace string) ([]domain.Publication, error) {
-	held, err := queryAll(ctx, s.db, scanPublication, selectPublications+`
+	held, err := queryAll(ctx, s.conn(ctx), scanPublication, selectPublications+`
 	WHERE workspace_id = ?
 	ORDER BY updated_at DESC, collection_id`, workspace)
 	if err != nil {
@@ -49,7 +49,7 @@ func (s *Store) OfWorkspace(ctx context.Context, workspace string) ([]domain.Pub
 // AwaitingUnpublish is what a takedown never reached the server about, oldest first: a page taken
 // down off the network is one this device owes the server an answer for.
 func (s *Store) AwaitingUnpublish(ctx context.Context) ([]domain.Publication, error) {
-	held, err := queryAll(ctx, s.db, scanPublication, selectPublications+`
+	held, err := queryAll(ctx, s.conn(ctx), scanPublication, selectPublications+`
 	WHERE pending_unpublish = 1 AND publication_id <> ''
 	ORDER BY updated_at`)
 	if err != nil {
@@ -63,7 +63,7 @@ func (s *Store) SavePublication(ctx context.Context, held domain.Publication) er
 	if held.UpdatedAt == 0 {
 		held.UpdatedAt = now()
 	}
-	err := upsert(ctx, s.db, "publications", []column{
+	err := upsert(ctx, s.conn(ctx), "publications", []column{
 		{"collection_id", held.CollectionID},
 		{"workspace_id", held.WorkspaceID},
 		{"publication_id", held.ID},
@@ -106,7 +106,7 @@ func (s *Store) SavePublished(
 	if err != nil {
 		return fmt.Errorf("saving publication %s: %w", collectionID, err)
 	}
-	_, err = s.db.ExecContext(ctx, `
+	_, err = s.conn(ctx).ExecContext(ctx, `
 	UPDATE publications
 	SET outline = :outline, changes = :changes, options = :options, noted_hash = :hash
 	WHERE collection_id = :collection`,
@@ -117,15 +117,6 @@ func (s *Store) SavePublished(
 		sql.Named("collection", collectionID))
 	if err != nil {
 		return fmt.Errorf("saving publication %s: %w", collectionID, err)
-	}
-	return nil
-}
-
-// ForgetPublication drops the local record without taking the page down; not offered to users, as a
-// forgotten page would be republished at a new address.
-func (s *Store) ForgetPublication(ctx context.Context, collectionID string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM publications WHERE collection_id = ?`, collectionID); err != nil {
-		return fmt.Errorf("forgetting a publication: %w", err)
 	}
 	return nil
 }

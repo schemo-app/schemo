@@ -17,16 +17,11 @@ import (
 // enough to stay one row in the switcher.
 const maxWorkspaceName = 40
 
-// TopicChanged is published whenever the workspace on screen moves, so that every window redraws
-// around the same one.
-const TopicChanged = "workspace:changed"
-
 // Workspaces is the switcher: which workspaces exist, which one the window shows, and what a new one is
 // called. Every call answers with the whole set, which the window draws at once.
 type Workspaces struct {
-	store    *db.Store
-	ids      platform.IDGen
-	notifier domain.Notifier
+	store *db.Store
+	ids   platform.IDGen
 	// remote is the account's side of a workspace that lives there. Nothing here is on the path of
 	// making or naming a workspace: only ending one has to be said in both places, and only that asks.
 	remote Remote
@@ -37,12 +32,10 @@ type Workspaces struct {
 }
 
 func NewWorkspaces(
-	store *db.Store, ids platform.IDGen, notifier domain.Notifier, remote Remote,
-	linker Linker, inviter Inviter,
+	store *db.Store, ids platform.IDGen, remote Remote, linker Linker, inviter Inviter,
 ) *Workspaces {
 	return &Workspaces{
-		store: store, ids: ids, notifier: notifier, remote: remote,
-		linker: linker, inviter: inviter,
+		store: store, ids: ids, remote: remote, linker: linker, inviter: inviter,
 	}
 }
 
@@ -67,8 +60,6 @@ func (s *Workspaces) Start(ctx context.Context) error {
 	if err != nil || active == list[0].ID {
 		return err
 	}
-	// The event is not published: at this hour nothing is listening yet, and the window reads the
-	// snapshot on its way up rather than waiting to be told.
 	return s.store.SetActiveWorkspace(ctx, list[0].ID)
 }
 
@@ -101,7 +92,6 @@ func (s *Workspaces) Switch(ctx context.Context, id string) (domain.WorkspaceSta
 	if err := s.store.SetActiveWorkspace(ctx, target.ID); err != nil {
 		return domain.WorkspaceState{}, err
 	}
-	s.notifier.Publish(TopicChanged, Changed{Workspace: target})
 	return s.Snapshot(ctx)
 }
 
@@ -219,9 +209,6 @@ func (s *Workspaces) Update(
 	if err := s.store.SaveWorkspace(ctx, current); err != nil {
 		return domain.WorkspaceState{}, err
 	}
-	if active, err := s.store.ActiveWorkspace(ctx); err == nil && active == current.ID {
-		s.notifier.Publish(TopicChanged, Changed{Workspace: current})
-	}
 	return s.Snapshot(ctx)
 }
 
@@ -298,7 +285,6 @@ func (s *Workspaces) removeFromDevice(
 			if err := s.store.SetActiveWorkspace(ctx, remaining[0].ID); err != nil {
 				return domain.WorkspaceState{}, err
 			}
-			s.notifier.Publish(TopicChanged, Changed{Workspace: remaining[0]})
 		}
 	}
 	return s.Snapshot(ctx)
@@ -402,11 +388,6 @@ type Invitation struct {
 type InviteOutcome struct {
 	Email   string          `json:"email"`
 	Failure *domain.Failure `json:"failure,omitempty"`
-}
-
-// Changed is what a window receives when the workspace on screen moves.
-type Changed struct {
-	Workspace domain.Workspace `json:"workspace"`
 }
 
 // Tabs is the strip of the workspace on screen as the window left it. Tab drafts that no tab

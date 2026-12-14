@@ -424,7 +424,7 @@ func TestExportRoundTripsOAuthDigestAndAWS(t *testing.T) {
 
 	for name, want := range schemes {
 		got := node(t, back, name).Auth
-		if got == nil || got.Type != want.Type || !maps.Equal(got.Fields, want.Fields) {
+		if got == nil || got.Type != want.Type || !maps.Equal(got.Fields, want.Normalized().Fields) {
 			t.Errorf("%s = %+v, want %+v", name, got, want)
 		}
 	}

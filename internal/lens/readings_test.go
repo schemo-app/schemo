@@ -1,6 +1,7 @@
 package lens
 
 import (
+	"slices"
 	"testing"
 
 	"schemo/internal/domain"
@@ -144,5 +145,18 @@ func TestAnAddressAndAColourAreRead(t *testing.T) {
 	written := readOne(t, domain.NodeString, "2026-09-28T10:00:00+05:00")
 	if r := find(written, "datetime"); r == nil || rowOf(r, "time") != "2026-09-28T05:00:00.000Z" {
 		t.Errorf("datetime = %+v, want the moment in UTC", r)
+	}
+}
+
+func TestParametersOfAnAddressAreReadInOneOrder(t *testing.T) {
+	for range 20 {
+		reading := readURL("https://example.test/?c=3&a=1&b=2")
+		var names []string
+		for _, row := range reading.Rows[2:] {
+			names = append(names, row.Value)
+		}
+		if !slices.Equal(names, []string{"1", "2", "3"}) {
+			t.Fatalf("parameters = %v, want them sorted by name", names)
+		}
 	}
 }

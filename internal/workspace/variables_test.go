@@ -58,9 +58,15 @@ func variable(name string, value string) domain.Variable {
 
 func saveVariables(t *testing.T, collections *Collections, id string, variables ...domain.Variable) {
 	t.Helper()
-	if err := collections.Update(context.Background(), id, patchVariables(variables)); err != nil {
+	if err := ownVariables(collections, id, variables...); err != nil {
 		t.Fatalf("SaveVariables(%s): %v", id, err)
 	}
+}
+
+// ownVariables gives a collection variables of its own.
+func ownVariables(c *Collections, id string, variables ...domain.Variable) error {
+	return NewEnvironments(c.store, c.scope, c.ids).
+		SaveVariables(context.Background(), domain.EnvScope{Collection: id}, variables)
 }
 
 // A request is answered by the collection it sits in and by the collections above that one, and the
@@ -134,14 +140,13 @@ func TestVariablesOfALevelWithNothingAboveAreNone(t *testing.T) {
 // yet is one of the set and not a mistake to drop — the "+" of the editor makes exactly that row,
 // and dropping it would leave the button with nothing to show for itself.
 func TestSaveVariablesNumbersAndKeepsNameless(t *testing.T) {
-	ctx := context.Background()
 	v := setupVarsTree(t)
 
-	tree, err := v.collections.after(v.collections.Update(ctx, v.collectionID, patchVariables([]domain.Variable{
+	tree, err := v.collections.after(ownVariables(v.collections, v.collectionID,
 		variable("  baseUrl  ", "https://api"),
 		variable("   ", ""),
 		variable("page", "2"),
-	})))
+	))
 	if err != nil {
 		t.Fatalf("SaveVariables: %v", err)
 	}
@@ -158,9 +163,6 @@ func TestSaveVariablesNumbersAndKeepsNameless(t *testing.T) {
 	if saved.Variables[1].Name != "" || saved.Variables[1].Position != 2 {
 		t.Errorf("second = %+v, want the nameless row in its own place", saved.Variables[1])
 	}
-	if saved.Variables[1].ID == "" {
-		t.Errorf("second = %+v, want an id minted for it", saved.Variables[1])
-	}
 	if !saved.Variables[2].HasValue {
 		t.Errorf("third = %+v, want it to say there is a value", saved.Variables[2])
 	}
@@ -169,12 +171,11 @@ func TestSaveVariablesNumbersAndKeepsNameless(t *testing.T) {
 // A collection is what gets exported and handed on, so a secret has no place in one: the refusal is
 // the feature, not an accident of the storage.
 func TestSaveVariablesRefusesASecret(t *testing.T) {
-	ctx := context.Background()
 	v := setupVarsTree(t)
 
 	secret := variable("token", "s3cret")
 	secret.Kind = domain.VariableSecret
-	err := v.collections.Update(ctx, v.collectionID, patchVariables([]domain.Variable{secret}))
+	err := ownVariables(v.collections, v.collectionID, secret)
 	if !errors.Is(err, domain.ErrNotAllowed) {
 		t.Fatalf("SaveVariables(secret) = %v, want a refusal", err)
 	}

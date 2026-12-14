@@ -5,10 +5,10 @@ import { Transfer } from '../../bindings/schemo/internal/convert'
 import { useSyncStore } from '../stores/sync'
 import { refreshStreamPreviews, ownerOf } from '../stores/content'
 import { holdAnswer } from '../lib/earlyAnswers'
+import { callOrToast } from '../lib/calls'
+import { enterWorkspace } from '../lib/switchWorkspace'
 import { useSettings } from './useSettings'
 import { useCollectionsStore } from '../stores/collections'
-import { useCookiesStore } from '../stores/cookies'
-import { useEnvironmentsStore } from '../stores/environments'
 import { useCaptureStore } from '../stores/capture'
 import { useRecordsStore } from '../stores/records'
 import { useTransferStore } from '../stores/transfer'
@@ -24,18 +24,23 @@ export function useAppEvents(
   collections: ReturnType<typeof useCollectionsStore>,
   ready: MaybeRefOrGetter<boolean>
 ): void {
-  useWorkspaceEvents()
-  useSyncEvents(ready)
+  followWorkspace()
+  useSyncStatus(ready)
   useCaptureEvents()
   useRecordEvents(records, collections)
   useTransferEvents()
 }
 
-function useWorkspaceEvents(): void {
-  useWailsEvent('workspace:changed', () => void useWorkspacesStore().load())
+/** Enters the open workspace whenever it becomes another one: picked in the menu or the settings
+ *  window, or the next one after a workspace was deleted here or in the account. */
+function followWorkspace(): void {
+  watch(() => useWorkspacesStore().activeId, (_, before) => {
+    if (before) void callOrToast(enterWorkspace(), 'startup.readFailed')
+  }, { flush: 'sync' })
 }
 
-function followSync(arrived?: () => void, historyArrived?: () => void, enabled: MaybeRefOrGetter<boolean> = true) {
+/** Keeps the sync's state on screen and lets a round run when the window comes back. */
+export function useSyncStatus(enabled: MaybeRefOrGetter<boolean> = true): void {
   const sync = useSyncStore()
 
   watch(() => toValue(enabled), (ready) => {
@@ -43,15 +48,7 @@ function followSync(arrived?: () => void, historyArrived?: () => void, enabled: 
   }, { immediate: true })
 
   useWailsEvent('sync:changed', (event) => {
-    if (!toValue(enabled) || !event.data) return
-
-    const newContent = (event.data.contentAt ?? 0) > sync.contentAt
-    const newHistory = (event.data.historyAt ?? 0) > sync.historyAt
-
-    sync.set(event.data)
-
-    if (newContent) arrived?.()
-    if (newHistory) historyArrived?.()
+    if (toValue(enabled) && event.data) sync.set(event.data)
   })
 
   useEventListener(window, 'focus', () => { if (toValue(enabled)) sync.wake() })
@@ -60,42 +57,10 @@ function followSync(arrived?: () => void, historyArrived?: () => void, enabled: 
   })
 }
 
-export function useSyncStatus(): void {
-  followSync()
-}
-
-function useSyncEvents(enabled: MaybeRefOrGetter<boolean>): void {
-  const workspaces = useWorkspacesStore()
-  const stores = [
-    useCollectionsStore(),
-    useEnvironmentsStore(),
-    useCookiesStore(),
-    workspaces,
-  ]
-  const records = useRecordsStore()
-
-  useWailsEvent('mcp:data-changed', (event) => {
-    if (!toValue(enabled)) return
-    if (event.data === workspaces.activeId) {
-      stores.forEach((store) => void store.load())
-    } else {
-      void workspaces.load()
-    }
-  })
-
-  // Pulled collections, environments and cookies announce their own changes.
-  followSync(
-    () => void workspaces.load(),
-    () => void records.load(),
-    enabled,
-  )
-}
-
 /** Follows the browser extension: keeps the capture store in step with what it says, and hands it
  *  the settings it works by whenever a browser connects. */
 export function useCaptureEvents(): void {
   const capture = useCaptureStore()
-  const records = useRecordsStore()
 
   // An event that arrives before the first status read is newer than the read, and wins.
   let eventSeen = false
@@ -132,10 +97,6 @@ export function useCaptureEvents(): void {
   useWailsEvent('capture-disconnected', () => {
     eventSeen = true
     capture.disconnect()
-  })
-
-  useWailsEvent('open-tab', (event) => {
-    records.openSession(String(event.data))
   })
 }
 
@@ -177,14 +138,6 @@ function useRecordEvents(
     records.removeActive(id)
     if (owner) owner.draft.failSend(id)
     else holdAnswer(id, { failed: true })
-  })
-
-  useWailsEvent('history:cleared', (event) => {
-    if (records.workspaceId && event.data.workspaceId && event.data.workspaceId !== records.workspaceId) {
-      return
-    }
-    records.reset()
-    void records.load()
   })
 
   useWailsEvent('run:progress', (event) => {
