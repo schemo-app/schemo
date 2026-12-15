@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -168,8 +169,8 @@ func xpath(n *node) string {
 		parts = append(parts, xpathStep(at))
 	}
 	var b strings.Builder
-	for i := len(parts) - 1; i >= 0; i-- {
-		b.WriteString("/" + parts[i])
+	for _, part := range slices.Backward(parts) {
+		b.WriteString("/" + part)
 	}
 	return b.String()
 }

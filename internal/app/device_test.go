@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -193,8 +194,8 @@ func (e *published) Publish(topic string, payload any) {
 func (e *published) lastFailure() *domain.Failure {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for i := len(e.list) - 1; i >= 0; i-- {
-		if status, ok := e.list[i].Payload.(cloud.AccountStatus); ok {
+	for _, event := range slices.Backward(e.list) {
+		if status, ok := event.Payload.(cloud.AccountStatus); ok {
 			return status.Failure
 		}
 	}
@@ -205,9 +206,9 @@ func (e *published) lastFailure() *domain.Failure {
 func (e *published) last(topic string) any {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for i := len(e.list) - 1; i >= 0; i-- {
-		if e.list[i].Topic == topic {
-			return e.list[i].Payload
+	for _, event := range slices.Backward(e.list) {
+		if event.Topic == topic {
+			return event.Payload
 		}
 	}
 	return nil

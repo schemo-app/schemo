@@ -3,6 +3,7 @@ package lens
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/ettle/strcase"
@@ -200,8 +201,7 @@ func emitPython(t *typ, rootName string) string {
 	}
 	fmt.Fprintf(&b, "from typing import %s\n", uses)
 
-	for i := len(objects) - 1; i >= 0; i-- {
-		o := objects[i]
+	for _, o := range slices.Backward(objects) {
 		b.WriteString("\n\n")
 		if pythonClassOK(o) {
 			fmt.Fprintf(&b, "class %s(TypedDict):\n", o.name)
