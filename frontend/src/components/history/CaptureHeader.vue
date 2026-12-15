@@ -12,6 +12,7 @@ import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
 import Icon from '../ui/Icon.vue'
 import CaptureStatus from './CaptureStatus.vue'
+import RecordFilters from './RecordFilters.vue'
 import TabFavicon from './TabFavicon.vue'
 
 // The capture page's two bars: the search and quick filters with the recording controls, and the
@@ -64,18 +65,13 @@ function toggleSelected() {
 
 <template>
   <div class="cap-head">
-    <div class="cap-filters">
-      <label class="cap-search">
-        <Icon name="Search" :size="12" />
-        <input v-model="query" :aria-label="t('common.search')" :placeholder="t('history.filterPlaceholder')" spellcheck="false" autocorrect="off" autocapitalize="off" />
-      </label>
-      <button type="button" class="cap-chip cap-quick" :class="{ selected: errorsOnly, quiet: !errorCount && !errorsOnly }" :aria-pressed="errorsOnly" @click="errorsOnly = !errorsOnly">
-        <span class="cap-dot error"></span>{{ t('history.errors') }} <span class="text-text-tertiary">{{ errorCount }}</span>
-      </button>
-      <button type="button" class="cap-chip cap-quick" :class="{ selected: slowOnly, quiet: !slowCount && !slowOnly }" :aria-pressed="slowOnly" @click="slowOnly = !slowOnly">
-        <span class="cap-dot slow"></span>{{ t('history.slow') }} <span class="text-text-tertiary">{{ slowCount }}</span>
-      </button>
-    </div>
+    <RecordFilters
+      v-model:query="query"
+      v-model:errors-only="errorsOnly"
+      v-model:slow-only="slowOnly"
+      :error-count
+      :slow-count
+    />
     <div class="cap-actions">
       <CaptureStatus v-if="!capture.connected" :text="status" />
       <span class="cap-count" :title="status">{{ t('history.requestsN', { n: count }) }}</span>
@@ -181,41 +177,15 @@ function toggleSelected() {
   padding: 0.5rem 1.25rem;
 }
 
-.cap-filters,
 .cap-actions {
-  @apply flex items-center min-w-0 flex-wrap;
+  @apply flex items-center justify-end min-w-0 flex-wrap;
   gap: 0.625rem;
-}
-
-.cap-actions {
-  justify-content: flex-end;
 }
 
 @container (max-width: 48rem) {
   .cap-head {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-.cap-search {
-  @apply flex items-center min-w-0 text-text-tertiary;
-  flex: 0 1 17.5rem;
-  min-width: 8.75rem;
-  gap: 0.4375rem;
-  height: 1.875rem;
-  padding: 0 0.625rem;
-  border-radius: 0.4375rem;
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-
-.cap-search input {
-  @apply flex-1 min-w-0 border-0 bg-transparent text-text;
-  font: inherit;
-  outline: none;
-}
-
-.cap-search:focus-within {
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .cap-count {
@@ -232,16 +202,7 @@ function toggleSelected() {
   background: var(--bg-hover);
 }
 
-.cap-dot.slow {
-  background: var(--warn-dot);
-}
-
-.cap-quick.quiet {
-  opacity: 0.5;
-}
-
 .cap-dot.live,
-.cap-dot.error,
 .record-dot {
   background: var(--red);
 }

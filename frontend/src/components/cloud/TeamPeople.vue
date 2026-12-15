@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
-import Icon from '../ui/Icon.vue'
+import SearchField from '../ui/SearchField.vue'
 import InviteLine from './InviteLine.vue'
 import PeopleList from './PeopleList.vue'
 import PersonRow from './PersonRow.vue'
@@ -56,10 +56,7 @@ async function send(emails: string[], roleId: string, already: number) {
 
 <template>
   <div class="people">
-    <label class="search">
-      <Icon name="Search" :size="14" />
-      <input v-model="query" spellcheck="false" autocorrect="off" autocapitalize="off" :placeholder="t('workspaces.peopleSearch')" :aria-label="t('workspaces.peopleSearch')" />
-    </label>
+    <SearchField v-model="query" look="panel" :label="t('workspaces.peopleSearch')" />
 
     <PeopleList ref="list">
       <div v-if="loading" :title="t('workspaces.membersLoading')">
@@ -138,18 +135,6 @@ async function send(emails: string[], roleId: string, already: number) {
 .people {
   @apply flex-1 min-h-0 flex flex-col gap-3;
   padding: 16px 24px 20px;
-}
-
-.search {
-  @apply flex-none flex items-center gap-2 h-8 rounded-lg text-text-tertiary;
-  padding: 0 0.625rem;
-  background: var(--bg-panel);
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-
-.search input {
-  @apply flex-1 min-w-0 border-0 bg-transparent text-13 text-text outline-none p-0;
-  font-family: inherit;
 }
 
 .nobody {

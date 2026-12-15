@@ -3,10 +3,11 @@ package agent
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"sync"
 	"time"
+
+	"schemo/internal/domain"
 )
 
 // confirmTimeout bounds how long a send waits for the person. A window nobody is sitting at must
@@ -26,39 +27,31 @@ type ConfirmRequest struct {
 // confirmations holds sends awaiting an answer: the question goes out as an event and the answer comes
 // back on a channel, so nothing polls.
 type confirmations struct {
-	mu      sync.Mutex
-	pending map[string]chan bool
+	notifier domain.Notifier
+	mu       sync.Mutex
+	pending  map[string]chan bool
 }
 
-func newConfirmations() *confirmations {
-	return &confirmations{pending: map[string]chan bool{}}
+func newConfirmations(notifier domain.Notifier) *confirmations {
+	return &confirmations{notifier: notifier, pending: map[string]chan bool{}}
 }
 
 // ask publishes the question and waits for one of three answers: yes, no, or nobody said anything
 // in time. Each ends the wait, and the entry never outlives the call it was made for.
-func (c *confirmations) ask(
-	ctx context.Context,
-	ask ConfirmRequest,
-	publish func(ConfirmRequest),
-) (bool, error) {
-	raw := make([]byte, 8)
-	if _, err := rand.Read(raw); err != nil {
-		return false, err
-	}
-	id := hex.EncodeToString(raw)
-	ask.ID = id
+func (c *confirmations) ask(ctx context.Context, ask ConfirmRequest) (bool, error) {
+	ask.ID = rand.Text()
 
 	answer := make(chan bool, 1)
 	c.mu.Lock()
-	c.pending[id] = answer
+	c.pending[ask.ID] = answer
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
-		delete(c.pending, id)
+		delete(c.pending, ask.ID)
 		c.mu.Unlock()
 	}()
 
-	publish(ask)
+	c.notifier.Publish(TopicConfirm, ask)
 
 	select {
 	case allow := <-answer:

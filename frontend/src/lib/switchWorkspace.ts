@@ -7,13 +7,11 @@ import { useCookiesStore } from '../stores/cookies'
 import { usePublicationsStore } from '../stores/publications'
 import { flushAll, reloadScripts } from '../stores/content'
 
-/** Opens another workspace once unsaved work is settled. The window follows the open workspace by
- *  itself, whoever changed it (useAppEvents). */
+/** Opens another workspace; unsaved edits stay in the one being left. The window follows the open
+ *  workspace by itself, whoever changed it (useAppEvents). */
 export async function switchWorkspace(id: string): Promise<void> {
   const workspaces = useWorkspacesStore()
   if (id === workspaces.activeId) return
-  if (!(await useCollectionsStore().askUnsaved())) return
-  // Every tab's owed keystrokes go home before the workspace changes: the drafts are the workspace's.
   await flushAll()
   await workspaces.switch(id).catch(() => {})
 }

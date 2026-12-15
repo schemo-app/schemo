@@ -1,8 +1,8 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -215,7 +215,7 @@ func TestARootBlockOverridesTheEnvironmentForARequestInAFolder(t *testing.T) {
 		if err := device.Environments.Activate(ctx, env); err != nil {
 			t.Fatal(err)
 		}
-		opened, err := device.Drafts.OpenNode(ctx, node.ID)
+		opened, err := device.Drafts.Open(ctx, domain.DraftID(node.ID))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -258,7 +258,7 @@ func TestASavedRequestSendsWithASecretAndExportsWithoutIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	saved, err := device.Drafts.OpenNode(ctx, node.ID)
+	saved, err := device.Drafts.Open(ctx, domain.DraftID(node.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,10 +320,8 @@ func TestAnAgentNeverSeesASecretValue(t *testing.T) {
 	_ = listener.Close()
 	settings := domain.DefaultMCP()
 	settings.Enabled, settings.Port, settings.Token, settings.AllWorkspaces = true, port, "agent-token", true
-	if err := device.MCP.Apply(settings); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = device.MCP.Shutdown(context.Background()) })
+	device.MCP.Apply(settings)
+	t.Cleanup(func() { _ = device.MCP.ServiceShutdown() })
 
 	client := sdk.NewClient(&sdk.Implementation{Name: "agent", Version: "1"}, nil)
 	session, err := client.Connect(ctx, &sdk.StreamableClientTransport{
@@ -384,7 +382,7 @@ func TestACollectionRunSendsEveryRequestAndRecordsIt(t *testing.T) {
 		domain.EnvScope{Collection: first.CollectionID}, variables); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := device.Collections.CreateNode(ctx, workspace.RequestDraft{
+	if _, err := device.Collections.AddNode(ctx, domain.CollectionNode{
 		CollectionID: first.CollectionID, Name: "B", Method: "GET", URL: api.URL + "/b?v={{version}}",
 	}); err != nil {
 		t.Fatal(err)
@@ -429,7 +427,7 @@ func TestARunVariableStandsOverTheEnvironmentAndItsBlock(t *testing.T) {
 		&domain.Scripts{Post: `pm.variables.set('token', 'from-run');`}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := device.Collections.CreateNode(ctx, workspace.RequestDraft{
+	if _, err := device.Collections.AddNode(ctx, domain.CollectionNode{
 		CollectionID: login.CollectionID, Name: "Read", Method: "GET", URL: api.URL + "/read?token={{token}}",
 	}); err != nil {
 		t.Fatal(err)
@@ -461,5 +459,71 @@ func TestARunVariableStandsOverTheEnvironmentAndItsBlock(t *testing.T) {
 	}
 	if want := []string{"from-block", "from-run"}; !slices.Equal(got, want) {
 		t.Errorf("tokens sent = %q, want %q", got, want)
+	}
+}
+
+// Edits of a saved request wait beside it: they come back on the next open, go into a copy, leave the
+// request's own scripts alone, and end when they are saved or discarded.
+func TestUnsavedEditsOfASavedRequestAreKept(t *testing.T) {
+	device := newDevice(t)
+	ctx := t.Context()
+	draft := domain.NewDraft()
+	draft.URL = "https://api.example.com/items"
+	node, err := device.Drafts.SaveAsNewCollection(ctx, "Shop", "Items", draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := device.Store.SaveScripts(ctx, domain.WorkspacePersonalID, node.ID, &domain.Scripts{Pre: "own()"}); err != nil {
+		t.Fatal(err)
+	}
+	id := domain.DraftID(node.ID)
+	open := func() request.Editor {
+		t.Helper()
+		opened, err := device.Drafts.Open(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return opened
+	}
+	edit := func(url string) domain.Draft {
+		t.Helper()
+		edited := open().Draft
+		edited.URL = url
+		if err := device.Drafts.Save(ctx, domain.WorkspacePersonalID, edited); err != nil {
+			t.Fatal(err)
+		}
+		return edited
+	}
+
+	edit("https://api.example.com/edited")
+	if opened := open(); opened.Draft.URL != "https://api.example.com/edited" ||
+		opened.Saved.URL != draft.URL || opened.Node.URL != draft.URL {
+		t.Errorf("Open = %+v, want the edit and the request as it is saved", opened)
+	}
+	if scripts, err := device.Store.Scripts(ctx, domain.WorkspacePersonalID, node.ID); err != nil ||
+		scripts == nil || scripts.Pre != "own()" {
+		t.Errorf("Scripts = %+v, %v, want the request's own", scripts, err)
+	}
+	if err := device.Drafts.Copy(ctx, id, "tab:copy"); err != nil {
+		t.Fatal(err)
+	}
+	if copied, err := device.Drafts.Open(ctx, "tab:copy"); err != nil || copied.Draft.URL != "https://api.example.com/edited" {
+		t.Errorf("Copy = %+v, %v, want the edit in it", copied.Draft, err)
+	}
+
+	if err := device.Drafts.Discard(ctx, domain.WorkspacePersonalID, id); err != nil {
+		t.Fatal(err)
+	}
+	if opened := open(); opened.Draft.URL != draft.URL {
+		t.Errorf("after Discard = %q, want the request", opened.Draft.URL)
+	}
+	if _, err := device.Drafts.SaveNode(ctx, edit("https://api.example.com/saved")); err != nil {
+		t.Fatal(err)
+	}
+	if opened := open(); opened.Draft.URL != "https://api.example.com/saved" || opened.Saved.URL != opened.Draft.URL {
+		t.Errorf("after SaveNode = %+v, want the edit saved", opened)
+	}
+	if _, err := device.Store.Draft(ctx, domain.WorkspacePersonalID, id); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("the draft after SaveNode = %v, want it gone", err)
 	}
 }

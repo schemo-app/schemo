@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { Code } from '../../bindings/schemo/internal/domain'
 import { formatAgo, formatIn, t } from '../i18n'
-import { syncingOff, useSyncStore } from '../stores/sync'
+import { useSyncStore } from '../stores/sync'
 import { useWorkspacesStore } from '../stores/workspaces'
 import { metaLine } from '../lib/format'
 
@@ -13,8 +13,7 @@ export function useSyncSummary() {
   const sync = useSyncStore()
   const workspaces = useWorkspacesStore()
 
-  const off = computed(() => syncingOff(sync.workspaces))
-  const linkedWorkspaces = computed(() => sync.workspaces.filter((workspace) => workspace.remoteId !== ''))
+  const off = computed(() => sync.paused)
   const waiting = computed(() => sync.waitingCount)
 
   // Each reason a round comes to nothing, said as the thing it is about: "the server is not
@@ -122,7 +121,7 @@ export function useSyncSummary() {
     const parts: string[] = []
     const at = sync.status?.roundAt ?? 0
     if (at) parts.push(t('sync.lastExchange', { when: formatAgo(at) }))
-    if (linkedWorkspaces.value.length) parts.push(t('counts.workspaces', { n: linkedWorkspaces.value.length }))
+    if (sync.linked.length) parts.push(t('counts.workspaces', { n: sync.linked.length }))
     if (waiting.value) parts.push(t('sync.notSent', { n: waiting.value }))
     return metaLine(...parts)
   }
@@ -131,5 +130,5 @@ export function useSyncSummary() {
     if (conflict.value) void workspaces.switch(conflict.value.workspaceId)
   }
 
-  return { off, linkedWorkspaces, syncRow }
+  return { off, syncRow }
 }

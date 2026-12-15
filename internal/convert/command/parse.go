@@ -22,6 +22,7 @@ type pendingRequest struct {
 	url     string
 	entries []headerEntry
 	body    string
+	file    string
 	form    []domain.FormRow
 	kind    domain.BodyKind
 	auth    *domain.Auth
@@ -29,7 +30,7 @@ type pendingRequest struct {
 
 func (p pendingRequest) request() Request {
 	return Request{
-		Method: p.method, URL: p.url, Headers: foldHeaders(p.entries), Body: p.body,
+		Method: p.method, URL: p.url, Headers: foldHeaders(p.entries), Body: p.body, BodyFile: p.file,
 		BodyKind: p.kind, Form: p.form, Auth: p.auth,
 	}
 }
@@ -203,7 +204,8 @@ type curlArgs struct {
 	get          bool
 	entries      []headerEntry
 	data         []string
-	forms        []headerEntry
+	file         string
+	forms        []domain.FormRow
 	positionals  []string
 }
 
@@ -260,7 +262,15 @@ func (a *curlArgs) apply(flag string, value func() optString) Reason {
 		if v := value(); v.set && v.value != "" {
 			a.entries = append(a.entries, parseHeaderArg(v.value))
 		}
-	case "-d", "--data", "--data-raw", "--data-binary", "--data-ascii":
+	case "-d", "--data", "--data-binary", "--data-ascii":
+		if v := value(); v.set {
+			// `@path` reads the body from a file. Beside other data it stays the text it was written as.
+			if path, isFile := strings.CutPrefix(v.value, "@"); isFile && path != "" {
+				a.file = path
+			}
+			a.data = append(a.data, v.value)
+		}
+	case "--data-raw":
 		if v := value(); v.set {
 			a.data = append(a.data, v.value)
 		}
@@ -280,10 +290,12 @@ func (a *curlArgs) apply(flag string, value func() optString) Reason {
 	case "-I", "--head":
 		a.method = optString{value: "HEAD", set: true}
 	case "-T", "--upload-file":
-		// curl uploads a file with PUT. The path itself goes: this app sends a body, and a file
-		// on the pasting machine's disk is what a command line cannot carry over.
-		if v := value(); v.set && !a.method.set {
-			a.method = optString{value: "PUT", set: true}
+		// curl uploads a file with PUT.
+		if v := value(); v.set {
+			a.file = v.value
+			if !a.method.set {
+				a.method = optString{value: "PUT", set: true}
+			}
 		}
 	case "-G", "--get":
 		a.get = true
@@ -303,11 +315,14 @@ func (a *curlArgs) apply(flag string, value func() optString) Reason {
 	case "-F", "--form", "--form-string":
 		if v := value(); v.set {
 			name, field, _ := strings.Cut(v.value, "=")
-			// `-F 'file=@path'` is an upload this app has no way to reproduce.
-			if strings.HasPrefix(field, "@") || strings.HasPrefix(field, "<") {
-				return ReasonUnsupportedMultipart
+			row := domain.FormRow{Name: name, Value: field, Enabled: true}
+			// `name=@path` uploads a file and `name=<path` sends what it holds: either way the field
+			// takes the file, and what follows a `;` (its type, its name) is curl's to add.
+			if flag != "--form-string" && (strings.HasPrefix(field, "@") || strings.HasPrefix(field, "<")) {
+				path, _, _ := strings.Cut(field[1:], ";")
+				row = domain.FormRow{Name: name, Src: path, File: true, Enabled: true}
 			}
-			a.forms = append(a.forms, headerEntry{name: name, value: field})
+			a.forms = append(a.forms, row)
 		}
 	case "--digest":
 		a.digest = true
@@ -345,12 +360,10 @@ func (a curlArgs) request() (pendingRequest, Reason) {
 
 	body := strings.Join(a.data, "&")
 	formRows := []domain.FormRow{}
-	if body == "" && len(a.forms) > 0 {
+	if body == "" {
 		// A plain `-F name=value` is a multipart field, not a form-encoded body: the draft composes
 		// the multipart body from the rows, so the request goes out as the command meant it.
-		for _, f := range a.forms {
-			formRows = append(formRows, domain.FormRow{Name: f.name, Value: f.value, Enabled: true})
-		}
+		formRows = append(formRows, a.forms...)
 	}
 	if a.get {
 		// `-G` moves the data into the query string instead of sending it, and with it goes any
@@ -360,10 +373,16 @@ func (a curlArgs) request() (pendingRequest, Reason) {
 	}
 
 	kind, contentType := bodyShape(body, formRows)
+	file := ""
+	if a.file != "" && !a.get && len(formRows) == 0 && (body == "" || body == "@"+a.file) {
+		// A body that is one file is the file, sent with the type its name says.
+		body, file, kind, contentType = "", a.file, domain.BodyBinary, ""
+	}
 	result := pendingRequest{
 		url:     url,
 		entries: withContentType(entries, contentType),
 		body:    body,
+		file:    file,
 		form:    formRows,
 		kind:    kind,
 		auth:    auth,
@@ -371,7 +390,7 @@ func (a curlArgs) request() (pendingRequest, Reason) {
 	switch {
 	case a.method.set:
 		result.method = a.method.value
-	case (body != "" || len(formRows) > 0) && !a.get:
+	case (body != "" || file != "" || len(formRows) > 0) && !a.get:
 		result.method = "POST"
 	default:
 		result.method = "GET"

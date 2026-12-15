@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import Icon from '../ui/Icon.vue'
+import Icon from './Icon.vue'
 
+// The square mark of a row that is itself the checkbox (a button with role="checkbox"): only drawn,
+// since the row says whether it is checked.
 defineProps<{ on: boolean }>()
 </script>
 
 <template>
-  <span class="box" :class="{ on }">
+  <span class="box" :class="{ on }" aria-hidden="true">
     <Icon v-if="on" name="Check" :size="9" :stroke-width="4" />
   </span>
 </template>

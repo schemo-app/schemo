@@ -7,51 +7,33 @@ import (
 	"schemo/internal/domain"
 )
 
-// RecordRound updates workspace_sync record after completing a sync round. A workspace paused while the
-// round was going stays paused.
-func (s *Store) RecordRound(
-	ctx context.Context,
-	workspaceID string,
-	state domain.SyncState,
-	at int64,
-	failed domain.Code,
-	attempts int,
-) error {
-	query, args := insertRow("workspace_sync", []column{
+// Synced writes down when a workspace last exchanged everything it had to.
+func (s *Store) Synced(ctx context.Context, workspaceID string, at int64) error {
+	err := upsert(ctx, s.conn(ctx), "workspace_sync", []column{
 		{"workspace_id", workspaceID},
-		{"state", string(state)},
 		{"last_synced_at", at},
-		{"error", string(failed)},
-		{"attempts", attempts},
-	})
-	_, err := s.conn(ctx).ExecContext(ctx, query+`
-	ON CONFLICT(workspace_id) DO UPDATE SET
-		state = CASE
-			WHEN workspace_sync.state = 'paused' THEN workspace_sync.state
-			ELSE excluded.state
-		END,
-		last_synced_at = CASE
-			WHEN excluded.last_synced_at = 0 THEN workspace_sync.last_synced_at
-			ELSE excluded.last_synced_at
-		END,
-		error = excluded.error,
-		attempts = excluded.attempts`, args...)
+	}, "workspace_id")
 	if err != nil {
-		return fmt.Errorf("recording where %s stands: %w", workspaceID, err)
+		return fmt.Errorf("recording the round of %s: %w", workspaceID, err)
 	}
 	return nil
 }
 
-// SetState updates workspace sync state column in workspace_sync.
-func (s *Store) SetState(ctx context.Context, workspaceID string, state domain.SyncState) error {
-	err := upsert(ctx, s.conn(ctx), "workspace_sync", []column{
-		{"workspace_id", workspaceID},
-		{"state", string(state)},
-	}, "workspace_id")
-	if err != nil {
-		return fmt.Errorf("recording the state of %s: %w", workspaceID, err)
+// settingOn is a stored yes; a setting that is missing or empty is a no.
+const settingOn = "1"
+
+// SyncPaused reports whether a person stopped the sync of this device.
+func (s *Store) SyncPaused(ctx context.Context) (bool, error) {
+	value, _, err := s.Setting(ctx, domain.SettingSyncPaused)
+	return value == settingOn, err
+}
+
+func (s *Store) SetSyncPaused(ctx context.Context, paused bool) error {
+	value := ""
+	if paused {
+		value = settingOn
 	}
-	return nil
+	return s.SaveSetting(ctx, domain.SettingSyncPaused, value)
 }
 
 // Reset clears workspace queue state and triggers full re-synchronization.
@@ -136,7 +118,7 @@ func startOver(ctx context.Context, tx *writeTx, workspaceID string) error {
 	}
 	_, err := tx.ExecContext(ctx, `
 	UPDATE workspace_sync
-	SET last_sync_seq = 0, attempts = 0
+	SET last_sync_seq = 0
 	WHERE workspace_id = ?`, workspaceID)
 	return err
 }

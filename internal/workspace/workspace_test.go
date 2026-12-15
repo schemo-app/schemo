@@ -3,7 +3,6 @@ package workspace
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -838,12 +837,18 @@ func TestAWorkspaceTakesNoNameAnotherOneWears(t *testing.T) {
 	}
 }
 
-// The strip goes down whole and comes back as it was, and the drafts of tabs that are gone are
-// deleted when it is read: a run that ended before the window discarded them leaves nothing behind.
-func TestTheTabsComeBackAndOrphanDraftsGo(t *testing.T) {
+// The strip goes down whole and comes back as it was. A launch clears the drafts nothing can open
+// again; unsaved edits of a saved request stay, whether or not a tab shows it.
+func TestTheTabsComeBackAndStrayDraftsGo(t *testing.T) {
 	u, store := newWorkspaces(t)
 	ctx := t.Context()
-	for _, id := range []domain.DraftID{"tab:kept", "tab:orphan", "node-1"} {
+	if err := store.db.SaveCollection(ctx, domain.WorkspacePersonalID, domain.Collection{ID: "shop", Name: "Shop"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.SaveNode(ctx, domain.CollectionNode{ID: "edited", CollectionID: "shop", Name: "List", Method: "GET"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []domain.DraftID{"tab:kept", "tab:stray", "edited", "deleted"} {
 		if err := store.db.SaveDraft(ctx, domain.WorkspacePersonalID, domain.Draft{ID: id, Method: "GET"}); err != nil {
 			t.Fatal(err)
 		}
@@ -856,6 +861,9 @@ func TestTheTabsComeBackAndOrphanDraftsGo(t *testing.T) {
 		t.Fatalf("SaveTabs: %v", err)
 	}
 
+	if err := u.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
 	got, err := u.Tabs(ctx)
 	if err != nil {
 		t.Fatalf("Tabs: %v", err)
@@ -863,12 +871,10 @@ func TestTheTabsComeBackAndOrphanDraftsGo(t *testing.T) {
 	if got.Active != "b" || len(got.Tabs) != 2 || !got.Tabs[0].Pinned || got.Tabs[1].Kind != domain.TabKindHistory {
 		t.Errorf("tabs = %+v, want the strip as it was saved", got)
 	}
-	left, err := store.db.DraftIDs(ctx, domain.WorkspacePersonalID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(left) != 2 || slices.Contains(left, "tab:orphan") {
-		t.Errorf("drafts = %v, want the kept tab's and the node's", left)
+	for id, want := range map[domain.DraftID]bool{"tab:kept": true, "edited": true, "tab:stray": false, "deleted": false} {
+		if _, err := store.db.Draft(ctx, domain.WorkspacePersonalID, id); (err == nil) != want {
+			t.Errorf("draft %s after a launch = %v, want kept: %v", id, err, want)
+		}
 	}
 }
 

@@ -20,7 +20,7 @@ const load = await vite({
 }, {
     other(path) {
         if (!path.endsWith('.vue')) return
-        const real = ['/ImportDialog.vue', '/ImportSourceInput.vue', '/ImportWorkspacePicker.vue', '/FileDrop.vue']
+        const real = ['/ImportDialog.vue', '/ImportSourceInput.vue', '/ImportWorkspacePicker.vue', '/FileDrop.vue', '/TransferDrop.vue', '/TransferFile.vue']
         if (real.some((name) => path.endsWith(name))) return clientComponent(path)
         const name = path.split('/').at(-1).slice(0, -4)
         return `import { h } from 'vue'; export default { inheritAttrs: false,

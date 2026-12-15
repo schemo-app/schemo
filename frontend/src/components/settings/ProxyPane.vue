@@ -2,8 +2,10 @@
 import { computed, onMounted } from 'vue'
 import SettingsSection from './SettingsSection.vue'
 import ChipField from './ChipField.vue'
+import ChoiceCards from '../ui/ChoiceCards.vue'
 import Icon from '../ui/Icon.vue'
 import Input from '../ui/Input.vue'
+import RadioMark from '../ui/RadioMark.vue'
 import Button from '../ui/Button.vue'
 import Switch from '../ui/Switch.vue'
 import { ProxyMode, ProxyProtocol } from '../../../bindings/schemo/internal/domain'
@@ -54,22 +56,21 @@ const { probing, probe, destination, test, probeLine } = useProxyProbe()
   <div class="pane">
     <div class="modes-block">
       <span class="group-label">{{ t('settings.proxy.modeGroup') }}</span>
-      <div class="modes">
-        <button
-          v-for="one in modes"
-          :key="one.value"
-          type="button"
-          class="mode"
-          :class="{ on: mode === one.value }"
-          @click="write({ mode: one.value })"
-        >
-          <span class="radio" :class="{ on: mode === one.value }"></span>
+      <ChoiceCards
+        :model-value="mode"
+        :options="modes"
+        :columns="3"
+        :label="t('settings.proxy.modeGroup')"
+        @update:model-value="write({ mode: $event as ProxyMode })"
+      >
+        <template #default="{ option, on }">
+          <RadioMark :on />
           <span class="mode-lines">
-            <span class="mode-title">{{ one.title }}</span>
-            <span class="mode-note">{{ one.note }}</span>
+            <span class="mode-title">{{ option.title }}</span>
+            <span class="mode-note">{{ option.note }}</span>
           </span>
-        </button>
-      </div>
+        </template>
+      </ChoiceCards>
     </div>
 
     <div v-if="mode === ProxyMode.ProxySystem" class="env">
@@ -288,41 +289,6 @@ const { probing, probe, destination, test, probeLine } = useProxyProbe()
   background: transparent;
   border: 0;
   white-space: nowrap;
-}
-
-.modes {
-  @apply grid gap-2.5;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.mode {
-  @apply flex items-start gap-2.5 text-start cursor-pointer rounded-[0.625rem] bg-bg-panel;
-  font: inherit;
-  padding: 0.75rem 0.875rem;
-  border: 1px solid var(--border);
-}
-
-.mode:hover {
-  border-color: var(--border-strong);
-}
-
-.mode.on {
-  border-color: var(--accent);
-  background: var(--sel-card);
-  box-shadow: var(--ring-accent);
-}
-
-.radio {
-  @apply flex-none rounded-full mt-px;
-  width: 1rem;
-  height: 1rem;
-  box-sizing: border-box;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-panel);
-}
-
-.radio.on {
-  border: 5px solid var(--accent);
 }
 
 .mode-lines {

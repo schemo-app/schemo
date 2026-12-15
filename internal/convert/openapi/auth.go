@@ -1,6 +1,8 @@
 package openapi
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"schemo/internal/domain"
@@ -31,40 +33,40 @@ func (r *reader) documentAuth() *domain.Auth {
 	return r.scheme(r.doc.Security[0])
 }
 
+// scheme is the first scheme a requirement names, with the scopes it asks for. One this app has no
+// shape for is counted and left out rather than mapped wrongly.
 func (r *reader) scheme(requirement requirement) *domain.Auth {
-	name, ok := requirement.first()
+	names := slices.Sorted(maps.Keys(requirement))
+	if len(names) == 0 {
+		return nil
+	}
+	schemes := r.doc.Components.SecuritySchemes
+	if r.doc2 {
+		schemes = r.doc.SecurityDefinitions
+	}
+	declared, ok := schemes[names[0]]
 	if !ok {
 		return nil
 	}
-	schemes := r.doc.SwaggerDefs
-	if !r.doc2 && r.doc.Components != nil {
-		schemes = r.doc.Components.SecuritySchemes
+	if declared.Ref != "" {
+		ref := declared.Ref
+		if declared = (securityScheme{}); !r.refs.follow(ref, &declared) {
+			return nil
+		}
 	}
-	declared, ok := schemes[name]
-	if !ok {
-		return nil
-	}
-	return r.authOf(declared, requirement[name])
-}
-
-// authOf maps one declared scheme; unknown ones are counted and left out rather than mapped wrongly.
-// OAuth 2.0 takes the requirement's scopes.
-func (r *reader) authOf(declared map[string]any, scopes []string) *domain.Auth {
-	auth := r.schemeOf(declared, scopes)
+	auth := r.authOf(declared, requirement[names[0]])
 	if auth == nil {
 		r.out.LeftOut(domain.CodeSkippedAuthScheme, 1)
 	}
 	return auth
 }
 
-func (r *reader) schemeOf(declared map[string]any, scopes []string) *domain.Auth {
-	kind, _ := declared["type"].(string)
+func (r *reader) authOf(declared securityScheme, scopes []string) *domain.Auth {
 	// The spec spells the api-key scheme `apiKey`, and documents in the wild disagree about the case
 	// of the type: it is read without one.
-	switch strings.ToLower(kind) {
+	switch strings.ToLower(declared.Type) {
 	case "http":
-		scheme, _ := declared["scheme"].(string)
-		switch strings.ToLower(scheme) {
+		switch strings.ToLower(declared.Scheme) {
 		case "bearer":
 			r.declare("token", "", true)
 			return &domain.Auth{Type: domain.AuthBearer, Fields: map[string]string{
@@ -78,14 +80,13 @@ func (r *reader) schemeOf(declared map[string]any, scopes []string) *domain.Auth
 	case "basic":
 		return &domain.Auth{Type: domain.AuthBasic, Fields: map[string]string{}}
 	case "apikey":
-		key, _ := declared["name"].(string)
-		place, _ := declared["in"].(string)
+		place := declared.In
 		if place != domain.PlaceQuery {
 			place = domain.PlaceHeader
 		}
 		r.declare("apiKey", "", true)
 		return &domain.Auth{Type: domain.AuthAPIKey, Fields: map[string]string{
-			"key": key, "value": "{{apiKey}}", "place": place,
+			"key": declared.Name, "value": "{{apiKey}}", "place": place,
 		}}
 	case "oauth2":
 		return r.oauth2(declared, scopes)
@@ -97,40 +98,31 @@ func (r *reader) schemeOf(declared map[string]any, scopes []string) *domain.Auth
 	return nil
 }
 
-func (r *reader) oauth2(declared map[string]any, scopes []string) *domain.Auth {
-	if flows, ok := declared["flows"].(map[string]any); ok {
-		if code, ok := flows["authorizationCode"].(map[string]any); ok {
-			authUrl, _ := code["authorizationUrl"].(string)
-			tokenUrl, _ := code["tokenUrl"].(string)
-			return r.oauth2Auth(domain.GrantAuthorizationCode, authUrl, tokenUrl, scopes)
-		}
-		if implicit, ok := flows["implicit"].(map[string]any); ok {
-			authUrl, _ := implicit["authorizationUrl"].(string)
-			return r.oauth2Auth(domain.GrantImplicit, authUrl, "", scopes)
-		}
-		if password, ok := flows["password"].(map[string]any); ok {
-			tokenUrl, _ := password["tokenUrl"].(string)
-			return r.oauth2Auth(domain.GrantPassword, "", tokenUrl, scopes)
-		}
-		if credentials, ok := flows["clientCredentials"].(map[string]any); ok {
-			tokenUrl, _ := credentials["tokenUrl"].(string)
-			return r.oauth2Auth(domain.GrantClientCredentials, "", tokenUrl, scopes)
+// oauth2 reads the first grant the scheme offers: under flows (3.x), or the one flow 2.0 names.
+func (r *reader) oauth2(declared securityScheme, scopes []string) *domain.Auth {
+	if flows := declared.Flows; flows != nil {
+		switch {
+		case flows.AuthorizationCode != nil:
+			return r.oauth2Auth(domain.GrantAuthorizationCode,
+				flows.AuthorizationCode.AuthorizationURL, flows.AuthorizationCode.TokenURL, scopes)
+		case flows.Implicit != nil:
+			return r.oauth2Auth(domain.GrantImplicit, flows.Implicit.AuthorizationURL, "", scopes)
+		case flows.Password != nil:
+			return r.oauth2Auth(domain.GrantPassword, "", flows.Password.TokenURL, scopes)
+		case flows.ClientCredentials != nil:
+			return r.oauth2Auth(domain.GrantClientCredentials, "", flows.ClientCredentials.TokenURL, scopes)
 		}
 		return r.oauth2Auth(domain.GrantAuthorizationCode, "", "", scopes)
 	}
-
-	authUrl, _ := declared["authorizationUrl"].(string)
-	tokenUrl, _ := declared["tokenUrl"].(string)
-	switch flow, _ := declared["flow"].(string); flow {
+	switch declared.Flow {
 	case domain.GrantImplicit:
-		return r.oauth2Auth(domain.GrantImplicit, authUrl, "", scopes)
+		return r.oauth2Auth(domain.GrantImplicit, declared.AuthorizationURL, "", scopes)
 	case domain.GrantPassword:
-		return r.oauth2Auth(domain.GrantPassword, "", tokenUrl, scopes)
+		return r.oauth2Auth(domain.GrantPassword, "", declared.TokenURL, scopes)
 	case "application":
-		return r.oauth2Auth(domain.GrantClientCredentials, "", tokenUrl, scopes)
-	default:
-		return r.oauth2Auth(domain.GrantAuthorizationCode, authUrl, tokenUrl, scopes)
+		return r.oauth2Auth(domain.GrantClientCredentials, "", declared.TokenURL, scopes)
 	}
+	return r.oauth2Auth(domain.GrantAuthorizationCode, declared.AuthorizationURL, declared.TokenURL, scopes)
 }
 
 // oauth2Auth is an OAuth 2.0 scheme whose client pair points at variables, like the bearer token.

@@ -3,15 +3,17 @@ import { computed, ref } from 'vue'
 import { Browser } from '@wailsio/runtime'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSection from './SettingsSection.vue'
+import SettingsStatus from './SettingsStatus.vue'
+import SettingsSwitch from './SettingsSwitch.vue'
 import Segment from '../ui/Segment.vue'
 import ChipField from './ChipField.vue'
 import Button from '../ui/Button.vue'
-import Switch from '../ui/Switch.vue'
 import Icon from '../ui/Icon.vue'
 import type { CaptureFilters } from '../../../bindings/schemo/internal/domain'
 import { useFailure } from '../../composables/useFailure'
 import { useSetting, useSettings } from '../../composables/useSettings'
 import { t } from '../../i18n'
+import { captureRules } from '../../lib/captureFilters'
 import { EXTENSION_STORES } from '../../lib/extensions'
 import { useExtensionStatus } from '../../composables/useExtensionStatus'
 import { metaLine } from '../../lib/format'
@@ -90,12 +92,7 @@ function setHosts(hosts: string[]): void {
   <div class="pane">
     <!-- Where the extension stands: a dot, and what it is. The ways to get it are offered here and
          only here — an extension nobody has is a thing to install, not to connect. -->
-    <div class="status">
-      <span class="dot" :class="{ live: isConnected }"></span>
-      <span class="status-text">
-        <span class="status-title">{{ statusTitle }}</span>
-        <span class="status-note">{{ statusNote }}</span>
-      </span>
+    <SettingsStatus :title="statusTitle" :note="statusNote" :lamp="isConnected ? 'live' : 'off'">
       <span v-if="!isConnected" class="get">
         <Button
           v-for="store in EXTENSION_STORES"
@@ -108,23 +105,21 @@ function setHosts(hosts: string[]): void {
           <Icon name="ArrowUpRight" :size="10" :stroke-width="2.2" />
         </Button>
       </span>
-    </div>
+    </SettingsStatus>
 
     <SettingsSection :label="t('extension.connection')">
-      <SettingsRow :title="t('extension.autoConnect')" :note="t('extension.autoConnectNote')">
-        <Switch
-          :model-value="extension.autoConnect"
-          :aria-label="t('extension.autoConnect')"
-          @update:model-value="setAutoConnect(!!$event)"
-        />
-      </SettingsRow>
-      <SettingsRow :title="t('extension.rememberTabs')" :note="t('extension.rememberTabsNote')">
-        <Switch
-          :model-value="extension.rememberTabs"
-          :aria-label="t('extension.rememberTabs')"
-          @update:model-value="setRememberTabs(!!$event)"
-        />
-      </SettingsRow>
+      <SettingsSwitch
+        :title="t('extension.autoConnect')"
+        :note="t('extension.autoConnectNote')"
+        :model-value="extension.autoConnect"
+        @update:model-value="setAutoConnect($event)"
+      />
+      <SettingsSwitch
+        :title="t('extension.rememberTabs')"
+        :note="t('extension.rememberTabsNote')"
+        :model-value="extension.rememberTabs"
+        @update:model-value="setRememberTabs($event)"
+      />
     </SettingsSection>
 
     <SettingsSection :label="t('extension.filters')">
@@ -149,27 +144,14 @@ function setHosts(hosts: string[]): void {
           @change="setHosts"
         />
       </div>
-      <SettingsRow :title="t('extension.skipStatic')" :note="t('extension.skipStaticNote')">
-        <Switch
-          :model-value="filters.static"
-          :aria-label="t('extension.skipStatic')"
-          @update:model-value="saveFilters({ static: !!$event })"
-        />
-      </SettingsRow>
-      <SettingsRow :title="t('extension.skipAnalytics')" :note="t('extension.skipAnalyticsNote')">
-        <Switch
-          :model-value="filters.analytics"
-          :aria-label="t('extension.skipAnalytics')"
-          @update:model-value="saveFilters({ analytics: !!$event })"
-        />
-      </SettingsRow>
-      <SettingsRow :title="t('extension.onlyJson')" :note="t('extension.onlyJsonNote')">
-        <Switch
-          :model-value="filters.json"
-          :aria-label="t('extension.onlyJson')"
-          @update:model-value="saveFilters({ json: !!$event })"
-        />
-      </SettingsRow>
+      <SettingsSwitch
+        v-for="rule in captureRules()"
+        :key="rule.key"
+        :title="rule.title"
+        :note="rule.note"
+        :model-value="filters[rule.key]"
+        @update:model-value="saveFilters({ [rule.key]: $event })"
+      />
     </SettingsSection>
 
     <p v-if="failure" class="bad">{{ failure }}</p>
@@ -186,35 +168,6 @@ function setHosts(hosts: string[]): void {
 
 .bad {
   @apply m-0 text-13 text-red;
-}
-
-.status {
-  @apply flex items-center gap-3 border border-border rounded-[0.625rem];
-  padding: 0.875rem 1rem;
-}
-
-.dot {
-  @apply flex-none block rounded-full;
-  width: 0.5rem;
-  height: 0.5rem;
-  background: var(--text-tertiary);
-}
-
-.dot.live {
-  background: var(--green-text);
-}
-
-.status-text {
-  @apply flex-1 min-w-0 flex flex-col;
-  gap: 0.125rem;
-}
-
-.status-title {
-  @apply text-14 font-semibold;
-}
-
-.status-note {
-  @apply text-12 text-text-tertiary truncate;
 }
 
 .get {

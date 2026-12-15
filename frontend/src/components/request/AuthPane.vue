@@ -57,7 +57,6 @@ const tokenState = computed(() => {
       v-if="scheme?.fields?.length"
       :scheme
       :auth="source.auth"
-      scale="rows"
       @update="setField"
     />
 

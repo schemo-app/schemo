@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import ConfirmSheet from '../ui/ConfirmSheet.vue'
+import Confirm from '../ui/Confirm.vue'
 import { useSheetLines } from '../../composables/useSheetLines'
 import { useSheetNotice } from '../../composables/useSheetNotice'
 import { History } from '../../../bindings/schemo/internal/request'
@@ -30,9 +30,9 @@ async function clear() {
 </script>
 
 <template>
-  <ConfirmSheet
+  <Confirm
     :title="t('settings.clearHistory')"
-    :sub="t('settings.clearHistorySub')"
+    :description="t('settings.clearHistorySub')"
     :rows
     :action="t('settings.clearAction')"
     @close="emit('close')"

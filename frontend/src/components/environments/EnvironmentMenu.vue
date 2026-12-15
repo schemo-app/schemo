@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { DropdownMenuGroup } from 'reka-ui'
+import { DropdownMenuGroup, DropdownMenuRadioGroup } from 'reka-ui'
 import NoMatches from '../ui/NoMatches.vue'
 import Icon from '../ui/Icon.vue'
-import Input from '../ui/Input.vue'
+import SearchField from '../ui/SearchField.vue'
 import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
+import DropdownMenuChoice from '../ui/DropdownMenuChoice.vue'
 import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
 import DropdownMenuSeparator from '../ui/DropdownMenuSeparator.vue'
 import { useEnvironmentsStore } from '../../stores/environments'
@@ -32,30 +33,27 @@ const listed = computed(() => {
 
 <template>
   <DropdownMenuContent class="environment-menu" @close-auto-focus="query = ''">
-    <div v-if="searchable" class="search" @keydown.stop>
-      <Icon name="Search" :size="12" />
-      <Input v-model="query" variant="bare" size="sm" :placeholder="t('common.search')" />
-    </div>
-    <DropdownMenuItem class="option" @select="emit('select', null)">
-      <span class="dot none"></span>
-      <span class="label">{{ noneLabel }}</span>
-      <span class="check"><Icon v-if="!selected" name="Check" :size="12" /></span>
-    </DropdownMenuItem>
-    <DropdownMenuSeparator />
-    <DropdownMenuGroup class="options">
-      <DropdownMenuItem v-for="env in listed" :key="env.id" class="option" @select="emit('select', env.id)">
-        <span class="dot" :style="{ background: dotOf(env.color ?? '') }"></span>
-        <span class="label">{{ env.name }}</span>
-        <Icon v-if="env.readonly" name="Lock" :size="12" class="lock" />
-        <span class="check"><Icon v-if="env.id === selected" name="Check" :size="12" /></span>
-      </DropdownMenuItem>
-      <NoMatches v-if="query.trim() && !listed.length" v-model="query" class="empty" @keydown.stop />
-    </DropdownMenuGroup>
+    <SearchField v-if="searchable" v-model="query" class="search" :label="t('common.search')" @keydown.stop />
+    <DropdownMenuRadioGroup :model-value="selected ?? ''">
+      <DropdownMenuChoice value="" @select="emit('select', null)">
+        <template #lead><span class="dot none"></span></template>
+        {{ noneLabel }}
+      </DropdownMenuChoice>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup class="options">
+        <DropdownMenuChoice v-for="env in listed" :key="env.id" :value="env.id" @select="emit('select', env.id)">
+          <template #lead><span class="dot" :style="{ background: dotOf(env.color ?? '') }"></span></template>
+          {{ env.name }}
+          <template v-if="env.readonly" #hint><Icon name="Lock" :size="12" class="lock" /></template>
+        </DropdownMenuChoice>
+        <NoMatches v-if="query.trim() && !listed.length" v-model="query" class="empty" @keydown.stop />
+      </DropdownMenuGroup>
+    </DropdownMenuRadioGroup>
     <template v-if="manage">
       <DropdownMenuSeparator />
-      <DropdownMenuItem class="option" @select="environments.openSheet()">
-        <span class="label">{{ t('environments.manage') }}</span>
-        <span class="hint">{{ editHint }}</span>
+      <DropdownMenuItem @select="environments.openSheet()">
+        <span class="menu-label-text">{{ t('environments.manage') }}</span>
+        <span class="menu-key">{{ editHint }}</span>
       </DropdownMenuItem>
     </template>
   </DropdownMenuContent>
@@ -73,14 +71,6 @@ const listed = computed(() => {
   overflow: hidden;
 }
 
-.option {
-  gap: 9px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 7px;
-  font-size: var(--text-13);
-}
-
 .dot {
   flex: none;
   width: 7px;
@@ -92,21 +82,6 @@ const listed = computed(() => {
   box-shadow: inset 0 0 0 1.5px var(--text-tertiary);
 }
 
-.label {
-  @apply fade-end;
-  flex: 1;
-  min-width: 0;
-}
-
-.check {
-  display: flex;
-  justify-content: center;
-  flex: none;
-  width: 14px;
-  color: var(--text-secondary);
-}
-
-.hint,
 .lock {
   flex: none;
   font-size: var(--text-12);
@@ -121,21 +96,8 @@ const listed = computed(() => {
 }
 
 .search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
   margin-bottom: 4px;
-  padding: 0 9px;
-  border-radius: 7px;
   background: var(--bg-inset);
-  box-shadow: inset 0 0 0 1px var(--border);
-  color: var(--text-tertiary);
-}
-
-.search :deep(input) {
-  width: 100%;
-  min-width: 0;
 }
 
 .empty {

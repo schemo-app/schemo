@@ -75,7 +75,7 @@ export const useTabsStore = defineStore('tabs', () => {
     const saved = { workspace, tabs: change.tabs, active: change.active }
     writes = writes
       .then(() => runOrToast(Workspaces.SaveTabs(saved), 'errors.tabsFailed'))
-      .then(() => Promise.all(change.dropped.map((id) => Drafts.Discard(id).catch(() => {}))))
+      .then(() => Promise.all(change.dropped.map((id) => Drafts.Discard(saved.workspace, id).catch(() => {}))))
   }
 
   async function load() {
@@ -161,7 +161,7 @@ export const useTabsStore = defineStore('tabs', () => {
     await open({ kind: TabKind.TabKindCollections, ref: id, newTab: keep, background })
   }
 
-  /** Opens a saved request to edit: the node's draft is the thing, so a plain click is a preview. */
+  /** Opens a saved request to edit, with the edits left in it; a plain click is a preview. */
   async function openNode(id: string, keep = false, background = false) {
     await open({ kind: TabKind.TabKindRequest, ref: id, draftId: id as DraftID, newTab: keep, background })
   }
@@ -171,7 +171,7 @@ export const useTabsStore = defineStore('tabs', () => {
     const tab = activeTab.value
     if (tab?.ref !== id || tab.kind !== TabKind.TabKindRequest) return
     const instance = await warmContent(tab)
-    if (activeId.value !== tab.id || instance.kind !== TabKind.TabKindRequest || instance.node.value?.node.id !== id) return
+    if (activeId.value !== tab.id || instance.kind !== TabKind.TabKindRequest || instance.node.value?.id !== id) return
     instance.draft.setUrl(url)
   }
 

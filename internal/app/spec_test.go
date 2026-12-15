@@ -149,7 +149,7 @@ func TestAMemberUpdatesWithTheImportersHistory(t *testing.T) {
 	if err := owner.Collections.Delete(ctx, requestNamed(t, owner, collection.ID, "Upload file").ID); err != nil {
 		t.Fatal(err)
 	}
-	editor, err := owner.Drafts.OpenNode(ctx, requestNamed(t, owner, collection.ID, "List products").ID)
+	editor, err := owner.Drafts.Open(ctx, domain.DraftID(requestNamed(t, owner, collection.ID, "List products").ID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestSavingARequestUnchangedIsNoEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	walkRequests(before, func(node domain.CollectionNode) {
-		editor, err := d.Drafts.OpenNode(ctx, node.ID)
+		editor, err := d.Drafts.Open(ctx, domain.DraftID(node.ID))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -321,7 +321,7 @@ func TestARegeneratedDescriptionUpdatesAroundThePersonsWork(t *testing.T) {
 	}
 
 	// The person adds a header and sets a value in the editor, and keeps a secret in Staging.
-	editor, err := d.Drafts.OpenNode(ctx, requestNamed(t, d, collection.ID, "List products").ID)
+	editor, err := d.Drafts.Open(ctx, domain.DraftID(requestNamed(t, d, collection.ID, "List products").ID))
 	if err != nil {
 		t.Fatal(err)
 	}

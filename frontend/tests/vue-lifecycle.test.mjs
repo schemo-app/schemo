@@ -128,14 +128,21 @@ const components = Object.fromEntries(await Promise.all(componentNames.map(async
   name, (await load(`/src/components/${componentPaths[name]}/${name}.vue`)).default,
 ])))
 const { default: TreeRowMenu } = await load('/src/components/collections/TreeRowMenu.vue?menu')
+function stubDrafts() {
+  Object.assign(ports.services.Draft, {
+    Preview: async () => ({ missing: [], projected: [], auto: [] }),
+    Save: async () => {},
+    Discard: async () => {},
+  })
+}
 afterEach(() => {
   content.keepOnly([])
   ports.notices.length = 0
   ports.isMac = true
   for (const service of Object.values(ports.services)) for (const key of Object.keys(service)) delete service[key]
-  ports.services.Draft.Preview = async () => ({ missing: [], projected: [], auto: [] })
+  stubDrafts()
 })
-ports.services.Draft.Preview = async () => ({ missing: [], projected: [], auto: [] })
+stubDrafts()
 
 function deferred() {
   let resolve
@@ -213,7 +220,7 @@ for (const [action, format] of [['onCopyAddress', 'url'], ['onCopyCurl', 'curl']
     const draft = {id: 'saved', method: 'GET', url: 'https://example.test', body: ''}
     const reads = []
     const written = []
-    ports.services.Draft.OpenNode = id => { reads.push(id); return opened.promise }
+    ports.services.Draft.Open = id => { reads.push(id); return opened.promise }
     ports.services.Draft.CopyAs = (value, choice) => {
       assert.deepEqual(value, draft)
       assert.equal(choice, format)
@@ -233,13 +240,13 @@ for (const [action, format] of [['onCopyAddress', 'url'], ['onCopyCurl', 'curl']
 }
 
 test('copying an open request uses its latest edits even when the tab ID differs from the request ID', async context => {
-  ports.services.Draft.OpenNode = () => CancellablePromise.resolve({
+  ports.services.Draft.Open = () => CancellablePromise.resolve({
     node: {id: 'saved', name: 'Saved'}, draft: {id: 'saved', method: 'GET', url: 'https://example.test', body: ''},
   })
   const instance = await content.warmContent({id: 'tab-id', kind: TabKind.TabKindRequest, ref: 'saved'})
   instance.draft.setUrl('https://edited.test')
   const item = requestMenu(context)
-  ports.services.Draft.OpenNode = () => assert.fail('An open draft must keep its unsaved edits')
+  ports.services.Draft.Open = () => assert.fail('An open draft must keep its unsaved edits')
   ports.services.Draft.CopyAs = draft => {
     assert.equal(draft.url, 'https://edited.test')
     return CancellablePromise.resolve({text: draft.url})
@@ -253,7 +260,7 @@ test('copying an open request uses its latest edits even when the tab ID differs
 test('a workspace switch during a copy leaves the clipboard unchanged', async context => {
   const item = requestMenu(context)
   const opened = deferred()
-  ports.services.Draft.OpenNode = () => opened.promise
+  ports.services.Draft.Open = () => opened.promise
   ports.services.Draft.CopyAs = () => assert.fail('The old workspace must not be formatted')
   ports.clipboard = () => assert.fail('The old workspace must not reach the clipboard')
   const copying = item.onCopyCurl()
@@ -690,13 +697,13 @@ test('saving a draft as a collection request replaces the editor that owned the 
 })
 
 test('only a tab that holds a request is asked about its draft', async () => {
-  ports.services.Draft.OpenNode = async id => ({ node: { id, responses: [] }, draft: { id, url: 'kept', body: '' } })
+  ports.services.Draft.Open = async id => ({ node: { id, responses: [] }, draft: { id, url: 'kept', body: '' } })
   await content.warmContent({ id: 'page', kind: TabKind.TabKindHistory })
   await content.warmContent({ id: 'editor', kind: TabKind.TabKindRequest, ref: 'kept-node' })
 
   assert.equal(content.requestOf('page'), null)
   assert.equal(content.requestOf('never opened'), null)
-  assert.equal(content.requestOf('editor').node.value.node.id, 'kept-node')
+  assert.equal(content.requestOf('editor').node.value.id, 'kept-node')
   assert.equal(content.draftById('kept-node').url, 'kept')
   assert.equal(content.draftById('absent'), null)
   assert.deepEqual(content.editorsOf(new Set(['kept-node', 'absent'])), [content.requestOf('editor')])
@@ -708,20 +715,20 @@ test('only a tab that holds a request is asked about its draft', async () => {
 
 test('closing a tab discards late reads and disposes its Vue watchers', async () => {
   const reading = deferred()
-  ports.services.Draft.OpenNode = () => reading.promise
+  ports.services.Draft.Open = () => reading.promise
   const warming = content.warmContent({ id: 'closing', kind: TabKind.TabKindRequest, ref: 'saved' })
   const instance = content.contentOf('closing')
   content.dropContent('closing')
   reading.resolve({ node: { responses: [{ id: 'late' }] }, draft: { id: 'saved', url: 'late', body: '' } })
   await warming
   assert.equal(instance.node.value, null)
-  instance.node.value = { node: { responses: [{ id: 'orphan' }] } }
+  instance.node.value = { responses: [{ id: 'orphan' }] }
   await nextTick()
   assert.deepEqual(instance.responses.value, [])
 })
 
 test('newer history responses cannot be overwritten by an older read', async () => {
-  ports.services.Draft.Open = () => CancellablePromise.resolve({ id: 'draft', url: '', body: '' })
+  ports.services.Draft.Open = () => CancellablePromise.resolve({ workspace: 'workspace', draft: { id: 'draft', url: '', body: '' } })
   const instance = await content.warmContent({ id: 'request', kind: TabKind.TabKindRequest, draftId: 'draft' })
   const older = deferred()
   ports.services.Records.Record = id => id === 'old' ? older.promise : CancellablePromise.resolve({
@@ -736,7 +743,7 @@ test('newer history responses cannot be overwritten by an older read', async () 
 })
 
 test('all callers wait until the active tab has finished loading its response', async () => {
-  ports.services.Draft.Open = () => CancellablePromise.resolve({ id: 'draft', url: '', body: '' })
+  ports.services.Draft.Open = () => CancellablePromise.resolve({ workspace: 'workspace', draft: { id: 'draft', url: '', body: '' } })
   const reading = deferred()
   ports.services.Records.Record = () => reading.promise
   const tab = { id: 'request', kind: TabKind.TabKindRequest, draftId: 'draft', record: 'record' }
@@ -753,7 +760,7 @@ test('all callers wait until the active tab has finished loading its response', 
 
 test('a failed save in the unsaved dialog refuses closing the tab', async (context) => {
   context.mock.timers.enable({ apis: ['setTimeout'] })
-  ports.services.Draft.OpenNode = () => CancellablePromise.resolve({
+  ports.services.Draft.Open = () => CancellablePromise.resolve({
     node: { id: 'saved', name: 'Saved' }, draft: { id: 'saved', url: '', body: '' },
   })
   ports.services.Draft.SaveNode = () => CancellablePromise.reject(new Error('write failed'))
@@ -762,12 +769,33 @@ test('a failed save in the unsaved dialog refuses closing the tab', async (conte
   const leaving = content.askUnsaved('request')
   await content.answerUnsaved('save')
   assert.equal(await leaving, false)
-  assert.equal(instance.dirty.value, true)
+  assert.equal(instance.unsaved.value, true)
+})
+
+test("a saved request closed without saving goes back to what is saved", async () => {
+  const request = url => ({ id: 'saved', url, body: '' })
+  let kept = request('https://kept.test')
+  ports.services.Draft.Open = async () => ({
+    workspace: 'workspace', node: { id: 'saved', name: 'Saved' }, saved: request('https://saved.test'),
+    draft: kept ?? request('https://saved.test'),
+  })
+  ports.services.Draft.Discard = async (workspace, id) => {
+    assert.deepEqual([workspace, id], ['workspace', 'saved'])
+    kept = null
+  }
+  const instance = await content.warmContent({ id: 'request', kind: TabKind.TabKindRequest, ref: 'saved' })
+  assert.equal(instance.draft.url.value, 'https://kept.test')
+  const leaving = content.askUnsaved('request')
+  await content.answerUnsaved('discard')
+  assert.equal(await leaving, true)
+  assert.equal(kept, null)
+  assert.equal(instance.draft.url.value, 'https://saved.test')
+  assert.equal(instance.unsaved.value, false)
 })
 
 test('another close cannot replace an unanswered dialog, and dropping the tab cancels it', async (context) => {
   context.mock.timers.enable({ apis: ['setTimeout'] })
-  ports.services.Draft.OpenNode = () => CancellablePromise.resolve({
+  ports.services.Draft.Open = () => CancellablePromise.resolve({
     node: { id: 'saved', name: 'Saved' }, draft: { id: 'saved', url: '', body: '' },
   })
   const instance = await content.warmContent({ id: 'request', kind: TabKind.TabKindRequest, ref: 'saved' })
@@ -781,7 +809,7 @@ test('another close cannot replace an unanswered dialog, and dropping the tab ca
 
 test('a new request is asked about once it has an address, and a preview never is', async (context) => {
   context.mock.timers.enable({ apis: ['setTimeout'] })
-  ports.services.Draft.Open = id => CancellablePromise.resolve({ id, url: '', body: '' })
+  ports.services.Draft.Open = id => CancellablePromise.resolve({ workspace: 'workspace', draft: { id, url: '', body: '' } })
   const draft = await content.warmContent({
     id: 'new', kind: TabKind.TabKindRequest, draftId: 'draft-new', preview: false,
   })
@@ -807,7 +835,7 @@ test('a new request is asked about once it has an address, and a preview never i
 
 test('a node saved while its tab closes is not adopted by the closed tab', async (context) => {
   context.mock.timers.enable({ apis: ['setTimeout'] })
-  ports.services.Draft.OpenNode = () => CancellablePromise.resolve({
+  ports.services.Draft.Open = () => CancellablePromise.resolve({
     node: { id: 'saved' }, draft: { id: 'saved', url: '', body: '' },
   })
   const writing = deferred()
@@ -818,7 +846,7 @@ test('a node saved while its tab closes is not adopted by the closed tab', async
   content.dropContent('request')
   writing.resolve({ node: { id: 'saved' }, draft: { id: 'saved', url: 'https://edited.test', body: '' } })
   assert.equal(await saving, false)
-  assert.equal(instance.node.value.draft.url, '')
+  assert.equal(instance.draft.url.value, '')
 })
 
 test('collection changes cancel old reads instead of rendering their rows', async (context) => {

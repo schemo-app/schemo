@@ -30,8 +30,8 @@ func TestUnavailableSecureStorageKeepsOnlyAnInMemorySession(t *testing.T) {
 		t.Fatal("refresh token was stored in the metadata database")
 	}
 	expired(account)
-	if caller, err := account.Caller(t.Context()); err != nil || caller.Access != "access-2" {
-		t.Fatalf("memory session cannot refresh: %+v, %v", caller, err)
+	if access, err := tokenOf(t.Context(), account); err != nil || access != "access-2" {
+		t.Fatalf("memory session cannot refresh: %q, %v", access, err)
 	}
 	restarted := NewAccount(store.db, unavailableCredentials{}, server, browser, notifier)
 	status, err = restarted.Status(t.Context())
@@ -44,9 +44,9 @@ func TestStoredCredentialRestoresAfterRestart(t *testing.T) {
 	account, store, server, browser, notifier := newAccount(t)
 	signedIn(t, account)
 	restarted := NewAccount(store.db, store, server, browser, notifier)
-	caller, err := restarted.Caller(t.Context())
-	if err != nil || caller.Access != "access-2" {
-		t.Fatalf("restored session: %+v, %v", caller, err)
+	access, err := tokenOf(t.Context(), restarted)
+	if err != nil || access != "access-2" {
+		t.Fatalf("restored session: %q, %v", access, err)
 	}
 }
 
@@ -58,7 +58,7 @@ func TestServerChangeClearsTheOldSession(t *testing.T) {
 	if err != nil || status.SignedIn || token != "" {
 		t.Fatalf("server change retained the old session: %+v, %v", status, err)
 	}
-	if _, err := account.Caller(t.Context()); domain.CodeOf(err) != domain.CodeNotSignedIn {
+	if _, err := tokenOf(t.Context(), account); domain.CodeOf(err) != domain.CodeNotSignedIn {
 		t.Fatalf("old token can be sent to the new server: %v", err)
 	}
 }
@@ -71,9 +71,9 @@ func TestRefreshCannotRestoreASessionAfterLogout(t *testing.T) {
 		expired(account)
 		release := make(chan struct{})
 		remote := &heldRefresh{AccountServer: server, release: release, tokens: tokens("late-access", "late-refresh")}
-		account.server = watched{AccountServer: remote, account: account}
+		account.server = remote
 		done := make(chan error, 1)
-		go func() { _, err := account.Caller(context.Background()); done <- err }()
+		go func() { _, err := tokenOf(context.Background(), account); done <- err }()
 		synctest.Wait()
 		if _, err := account.SignOut(t.Context(), false); err != nil {
 			t.Fatal(err)
@@ -83,7 +83,7 @@ func TestRefreshCannotRestoreASessionAfterLogout(t *testing.T) {
 			t.Fatalf("old refresh returned a usable token: %v", err)
 		}
 		row, token := store.saved()
-		if row.SignedIn() || token != "" || account.cachedAccessToken(row) != "" {
+		if row.SignedIn() || token != "" || account.current.Load() != nil {
 			t.Fatal("late refresh restored a signed-out session")
 		}
 	})
@@ -91,13 +91,13 @@ func TestRefreshCannotRestoreASessionAfterLogout(t *testing.T) {
 
 func TestOldSignInCannotCommitAfterANewFlow(t *testing.T) {
 	account, store, _, _, _ := newAccount(t)
-	oldRevision := account.currentRevision()
-	account.cancelPendingSignIn()
-	err := account.keepSignedInAccount(t.Context(), "https://api.example.com", domain.Tokens{
+	old := &signIn{}
+	account.setPending(old)
+	account.setPending(&signIn{})
+	if account.finishSignIn(t.Context(), old, domain.Account{UserID: "late", SessionID: "late"}, domain.Tokens{
 		Access: "late", Refresh: "late-refresh", ExpiresAt: time.Now().Add(time.Hour),
-	}, oldRevision)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("old flow was not rejected: %v", err)
+	}, nil) {
+		t.Fatal("old flow was not rejected")
 	}
 	row, token := store.saved()
 	if row.SignedIn() || token != "" {

@@ -51,7 +51,7 @@ func TestEmbeddedSchemaApplies(t *testing.T) {
 func TestProtocolUpgradeKeepsExistingRecords(t *testing.T) {
 	ctx := t.Context()
 	store := newMigratedStore(t)
-	_, err := store.DB().ExecContext(ctx, `
+	_, err := store.DB().ExecContext(ctx, version6+`
 		ALTER TABLE records DROP COLUMN protocol_json;
         ALTER TABLE records DROP COLUMN sender_id;
 		ALTER TABLE publications DROP COLUMN noted_hash;
@@ -189,8 +189,8 @@ func TestEmbeddedSchemaCascadesAWorkspace(t *testing.T) {
 		{"an entry the workspace owes the server", `INSERT INTO sync_queue
 			(id, workspace_id, entity_type, entity_id, action, operation_id, created_at)
 			VALUES ('q-2', ?, 'collection', 'col-2', 'create', 'op-2', 2)`, []any{ws}},
-		{"where the workspace stands", `INSERT INTO workspace_sync (workspace_id, state, last_sync_seq)
-			VALUES (?, 'synced', 7)`, []any{ws}},
+		{"where the workspace stands", `INSERT INTO workspace_sync (workspace_id, last_sync_seq)
+			VALUES (?, 7)`, []any{ws}},
 	}
 	for _, s := range seed {
 		if _, err := store.DB().ExecContext(ctx, s.sql, s.args...); err != nil {
@@ -315,13 +315,49 @@ func TestTheOutboxHoldsOneWaitingEntryPerRow(t *testing.T) {
 	}
 }
 
+// version6 puts back what version 7 took out of the schema.
+const version6 = `
+	ALTER TABLE workspace_sync ADD COLUMN state TEXT NOT NULL DEFAULT 'local';
+	ALTER TABLE workspace_sync ADD COLUMN error TEXT NOT NULL DEFAULT '';
+	ALTER TABLE workspace_sync ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0);`
+
+func TestPauseUpgradeKeepsThePauseAndTheCursors(t *testing.T) {
+	for state, want := range map[string]bool{"paused": true, "synced": false} {
+		store := newMigratedStore(t)
+		ctx := t.Context()
+		if _, err := store.DB().ExecContext(ctx, version6+`
+			INSERT INTO workspace_sync (workspace_id, state, last_sync_seq) VALUES (?, ?, 7);
+			PRAGMA user_version = 6`, ws, state); err != nil {
+			t.Fatal(err)
+		}
+		if moved, err := store.Migrate(ctx); moved != "" || err != nil {
+			t.Fatalf("Migrate = %q, %v", moved, err)
+		}
+		if paused, err := store.SyncPaused(ctx); err != nil || paused != want {
+			t.Errorf("SyncPaused after upgrading a %s workspace = %v, %v; want %v", state, paused, err, want)
+		}
+		if held := onlyWorkspace(t, store); held.Cursor != 7 {
+			t.Errorf("cursor after upgrade = %d, want it kept", held.Cursor)
+		}
+	}
+}
+
+func onlyWorkspace(t *testing.T, store *Store) domain.SyncWorkspace {
+	t.Helper()
+	workspaces, err := store.SyncWorkspaces(t.Context())
+	if err != nil || len(workspaces) != 1 {
+		t.Fatalf("SyncWorkspaces = %+v, %v; want one", workspaces, err)
+	}
+	return workspaces[0]
+}
+
 func TestSenderUpgradeKeepsExistingHistory(t *testing.T) {
 	store := newMigratedStore(t)
 	ctx := t.Context()
 	if err := store.SaveRecord(ctx, ws, sampleRecord("old-sender", domain.SourceManual)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(ctx, `ALTER TABLE records DROP COLUMN sender_id; ALTER TABLE publications DROP COLUMN noted_hash; PRAGMA user_version = 3`); err != nil {
+	if _, err := store.DB().ExecContext(ctx, version6+`ALTER TABLE records DROP COLUMN sender_id; ALTER TABLE publications DROP COLUMN noted_hash; PRAGMA user_version = 3`); err != nil {
 		t.Fatal(err)
 	}
 	if moved, err := store.Migrate(ctx); moved != "" || err != nil {
@@ -343,7 +379,7 @@ func TestBodyUpgradeTellsBinaryBodiesFromTheirContent(t *testing.T) {
 	if err := store.SaveRecord(ctx, ws, saved); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(ctx, `
+	if _, err := store.DB().ExecContext(ctx, version6+`
 		CREATE TABLE version4 (
 		    record_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
 		    side TEXT NOT NULL,
@@ -385,7 +421,7 @@ func TestNotedHashUpgradeKeepsPublicationsAndRereadsThem(t *testing.T) {
 		ID: "publication-1", ContentHash: "digest-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(ctx, `ALTER TABLE publications DROP COLUMN noted_hash; PRAGMA user_version = 5`); err != nil {
+	if _, err := store.DB().ExecContext(ctx, version6+`ALTER TABLE publications DROP COLUMN noted_hash; PRAGMA user_version = 5`); err != nil {
 		t.Fatal(err)
 	}
 	if moved, err := store.Migrate(ctx); moved != "" || err != nil {

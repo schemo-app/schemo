@@ -62,6 +62,9 @@ func IsPersonal(id string) bool { return id == WorkspacePersonalID }
 // SettingAccountContext defines the key storing the active account context string.
 const SettingAccountContext = "sync.account"
 
+// SettingSyncPaused keeps whether a person stopped the sync of this device.
+const SettingSyncPaused = "sync.paused"
+
 // SettingAccountUser defines the key prefix storing user account ID associations.
 const SettingAccountUser = "sync.user:"
 
@@ -150,8 +153,7 @@ func (k TabKind) Page() bool {
 // TabDraftPrefix names the drafts the window mints for its request tabs.
 const TabDraftPrefix = "tab:"
 
-// IsTabDraft reports whether a draft belongs to the strip, and is therefore written down: a
-// collection node's draft is a proposal until it is saved, and a tab's is what a restart restores.
+// IsTabDraft reports whether a draft is a tab's own rather than the unsaved edits of a saved request.
 func IsTabDraft(id DraftID) bool {
 	return strings.HasPrefix(string(id), TabDraftPrefix)
 }

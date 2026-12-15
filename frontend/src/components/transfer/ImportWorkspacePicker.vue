@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import type { ImportFlow } from '../../composables/useImportFlow'
-import TransferCheck from './TransferCheck.vue'
+import CheckMark from '../ui/CheckMark.vue'
 import TransferField from './TransferField.vue'
 
 // Importing from another workspace: which workspace, and which of its collections.
@@ -28,7 +28,7 @@ const { workspace, workspaceOptions, picked, pickWorkspace, toggle } = flow
         :aria-checked="!!picked[one.id]"
         @click="toggle(one.id)"
       >
-        <TransferCheck :on="!!picked[one.id]" />
+        <CheckMark :on="!!picked[one.id]" />
         <span class="cname">{{ one.name }}</span>
         <span class="ccount">{{ t('counts.requests', one.requests) }}</span>
       </button>

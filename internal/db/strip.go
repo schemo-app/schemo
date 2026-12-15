@@ -42,17 +42,3 @@ func (s *Store) SaveStrip(ctx context.Context, strip domain.Strip) error {
 			Workspace: strip.Workspace, Data: data})
 	})
 }
-
-// DraftIDs is every draft a workspace keeps.
-func (s *Store) DraftIDs(ctx context.Context, workspaceID string) ([]domain.DraftID, error) {
-	rows, err := listEntities(ctx, s.conn(ctx), workspaceID, kinds(kindDraft), "")
-	if err != nil {
-		return nil, err
-	}
-	out := make([]domain.DraftID, 0, len(rows))
-	prefix := len(draftKey(workspaceID, ""))
-	for _, row := range rows {
-		out = append(out, domain.DraftID(row.ID[prefix:]))
-	}
-	return out, nil
-}

@@ -2,12 +2,13 @@
 import { useTemplateRef } from 'vue'
 import { useFocus } from '@vueuse/core'
 import Icon from '../ui/Icon.vue'
-import FileDrop from '../ui/FileDrop.vue'
 import Segment from '../ui/Segment.vue'
 import DialogButton from '../ui/DialogButton.vue'
 import Modal from '../ui/Modal.vue'
 import Spinner from '../ui/Spinner.vue'
 import SpecChanges from './SpecChanges.vue'
+import TransferDrop from './TransferDrop.vue'
+import TransferFile from './TransferFile.vue'
 import { useSpecReview } from '../../composables/useSpecReview'
 import { fileName } from '../../lib/format'
 import { t } from '../../i18n'
@@ -36,18 +37,13 @@ useFocus(field, { initialValue: true })
         :value="via"
         @pick="via = $event as 'file' | 'url'"
       />
-      <FileDrop
+      <TransferDrop
         v-if="via === 'file'"
-        as="button"
-        type="button"
-        class="drop"
+        :hint="t('transfer.accept.openapi')"
         :disabled="!open || transfer.busy"
         @files="dropFile"
-        @click="pickFile"
-      >
-        <span>{{ t('transfer.drop') }} <span class="drop-pick">{{ t('transfer.choose') }}</span></span>
-        <span class="drop-hint">{{ t('transfer.accept.openapi') }}</span>
-      </FileDrop>
+        @pick="pickFile"
+      />
       <input
         v-else
         ref="field"
@@ -67,18 +63,13 @@ useFocus(field, { initialValue: true })
     </div>
 
     <template v-else>
-      <div class="file">
-        <Icon
-          :name="review.source.kind === SpecKind.SpecURL ? 'Link' : 'FileText'"
-          :size="16"
-          class="file-icon"
-        />
-        <div class="file-text">
-          <span class="file-name">{{ fileName(review.source.location) }}</span>
-          <span class="file-meta" :title="review.source.location">{{ review.source.location }}</span>
-        </div>
-        <button type="button" class="replace" @click="chooseSource">{{ t('transfer.replace') }}</button>
-      </div>
+      <TransferFile
+        :icon="review.source.kind === SpecKind.SpecURL ? 'Link' : 'FileText'"
+        :name="fileName(review.source.location)"
+        :meta="review.source.location"
+        replaceable
+        @replace="chooseSource"
+      />
 
       <SpecChanges
         v-if="rows.length"
@@ -119,25 +110,6 @@ useFocus(field, { initialValue: true })
 <style scoped>
 @reference "../../style.css";
 
-.drop {
-  @apply flex flex-col flex-none items-center justify-center text-center;
-  height: 8.75rem;
-  gap: 0.25rem;
-  border-radius: 0.625rem;
-  border: 1px dashed var(--border);
-  background: var(--bg-panel);
-  cursor: default;
-}
-
-.drop-pick {
-  color: var(--accent);
-}
-
-.drop-hint {
-  color: var(--text-tertiary);
-  font-size: var(--text-12);
-}
-
 /* A note stands in the buttons' row, as in the app's other forms. */
 .foot-note {
   @apply flex flex-1 items-center self-center min-w-0;
@@ -162,48 +134,6 @@ useFocus(field, { initialValue: true })
 
 .url:focus {
   box-shadow: var(--ring-accent-inset);
-}
-
-.file {
-  @apply flex flex-none items-center;
-  gap: 0.6875rem;
-  padding: 0.625rem 0.3125rem 0.625rem 0.75rem;
-  border-radius: 0.625rem;
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-
-.file-icon {
-  @apply flex-none;
-  color: var(--text-secondary);
-}
-
-.file-text {
-  @apply flex flex-col flex-1 min-w-0;
-  gap: 0.0625rem;
-}
-
-.file-name {
-  @apply font-medium truncate;
-}
-
-.file-meta {
-  @apply truncate;
-  color: var(--text-tertiary);
-  font-size: var(--text-12);
-}
-
-.replace {
-  @apply flex-none border-0 cursor-pointer;
-  height: 1.625rem;
-  padding: 0 0.5rem;
-  border-radius: 0.375rem;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-}
-
-.replace:hover {
-  background: var(--bg-hover);
 }
 
 .note {

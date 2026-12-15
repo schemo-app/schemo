@@ -17,10 +17,10 @@ export {
 export type {
     BinaryPreview,
     Copy,
+    Editor,
     GraphQLField,
     GraphQLGroup,
     GraphQLSchema,
-    NodeEditor,
     Paste,
     Preview,
     RPCMethod,
@@ -28,6 +28,5 @@ export type {
     RequestFailed,
     RequestFinished,
     RunProgress,
-    Seed,
     StreamSnapshot
 } from "./models.js";

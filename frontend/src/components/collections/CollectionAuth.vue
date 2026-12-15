@@ -73,7 +73,6 @@ function onField(key: string, value: string) {
       v-if="scheme?.fields?.length"
       :scheme
       :auth="draft"
-      scale="rows"
       @update="onField"
       @commit="save"
     />

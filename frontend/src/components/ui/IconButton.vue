@@ -8,7 +8,7 @@ import Tooltip from './Tooltip.vue'
 // size is centred on a half CSS pixel and the strokes are resampled.
 const { variant = 'subtle', size = 'md' } = defineProps<{
   variant?: 'outline' | 'bare' | 'subtle' | 'danger'
-  size?: 'sm' | 'md' | 'lg' | 'xl' | 'bar' | 'tab'
+  size?: 'sm' | 'md' | 'lg' | 'bar' | 'tab'
   hint?: string
   disabled?: boolean
 }>()
@@ -84,12 +84,6 @@ const hintArmed = useHoverArrival(hintEl)
   width: 2rem;
   height: 2rem;
   border-radius: 0.5rem;
-}
-
-.icon-btn--xl {
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: 0.4375rem;
 }
 
 .icon-btn--bar {

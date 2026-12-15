@@ -677,16 +677,22 @@ func TestABinaryBodyTravelsBothWays(t *testing.T) {
 	}
 }
 
-// The three text kinds leave as raw, because Postman has nowhere to record which of them a body
-// was. Writing a language this reader does not honour would be a promise the next import breaks.
-func TestAJsonBodyLeavesAsRaw(t *testing.T) {
+// The three text kinds leave as raw, JSON and XML with the language Postman records them by, and
+// come back as the kind they were.
+func TestAJsonBodyLeavesAsRawInItsLanguage(t *testing.T) {
 	node := domain.CollectionNode{
 		Name: "Create", Method: "POST",
 		URL: "https://api.example.com/products", Body: `{"a": 1}`, BodyKind: domain.BodyJSON,
 	}
 	body := exportedBody(node)
-	if body == nil || body.Mode != "raw" || body.Raw != `{"a": 1}` {
-		t.Errorf("body = %+v, want raw text", body)
+	if body == nil || body.Mode != "raw" || body.Raw != `{"a": 1}` || body.Options == nil ||
+		body.Options.Raw.Language != "json" {
+		t.Errorf("body = %+v, want raw text in JSON", body)
+	}
+	var back domain.CollectionNode
+	applyBody(&back, body)
+	if back.BodyKind != domain.BodyJSON || back.Body != node.Body {
+		t.Errorf("read back = %+v, want the JSON body", back)
 	}
 
 	// A request with nothing in it has no body at all, not an empty one.

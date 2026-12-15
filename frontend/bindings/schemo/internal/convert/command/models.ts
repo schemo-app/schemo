@@ -100,7 +100,6 @@ export enum Reason {
     ReasonNoURL = "no-url",
     ReasonBadQuotes = "bad-quotes",
     ReasonLeftover = "leftover",
-    ReasonUnsupportedMultipart = "unsupported-multipart",
 };
 
 /**

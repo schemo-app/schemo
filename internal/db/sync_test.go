@@ -76,7 +76,7 @@ func TestAWorkspaceIsLocalUntilItIsLinked(t *testing.T) {
 	if len(workspaces) != 1 {
 		t.Fatalf("workspaces = %+v, want the one the schema writes", workspaces)
 	}
-	if workspaces[0].RemoteID != "" || workspaces[0].State != domain.SyncLocal {
+	if workspaces[0].RemoteID != "" {
 		t.Errorf("workspace = %+v, want a local one with nowhere to go", workspaces[0])
 	}
 
@@ -299,7 +299,7 @@ func TestAMirroredWorkspaceIsOneOfTheAccountsAndOwesNothing(t *testing.T) {
 		if workspace.ID != id {
 			continue
 		}
-		if workspace.State != domain.SyncLocal || workspace.Cursor != 0 {
+		if workspace.SyncedAt != 0 || workspace.Cursor != 0 {
 			t.Errorf("workspace = %+v, want it read from the beginning", workspace)
 		}
 		if len(owed(t, store, workspace)) != 0 {

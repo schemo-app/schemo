@@ -17,7 +17,7 @@ import (
 	"schemo/internal/domain"
 )
 
-func (e *Engine) webSocket(ctx context.Context, spec Spec, policy transportPolicy, started time.Time) *domain.Response {
+func (e *Engine) webSocket(ctx context.Context, spec Request, policy transportPolicy, started time.Time) *domain.Response {
 	response := &domain.Response{}
 	defer func() { response.DurationUs = time.Since(started).Microseconds() }()
 
@@ -47,8 +47,7 @@ func (e *Engine) webSocket(ctx context.Context, spec Spec, policy transportPolic
 	if handshake != nil {
 		response.Status, response.StatusText = handshake.StatusCode, handshake.Status
 		response.Headers = headerPairs(handshake.Header)
-		if spec.Jar != nil && policy.cfg.Requests.Cookies {
-			hops := hopJar{jar: spec.Jar, workspace: spec.Workspace, ctx: ctx}
+		if hops := e.hops(ctx, spec, policy.cfg); hops != nil {
 			hops.write(webSocketHTTPURL(raw), response.Headers)
 			response.CookieWrites = hops.writes
 		}

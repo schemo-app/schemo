@@ -683,3 +683,79 @@ func TestABodyHasTheFieldsBesideAllOf(t *testing.T) {
 		t.Errorf("body = %s, want the fields of both", body)
 	}
 }
+
+// An example is read as written: a number past what a float holds stays the number it was, and the
+// keys stay in the order the document gives them.
+func TestAnExampleKeepsItsNumbersAndItsOrder(t *testing.T) {
+	doc, err := Import([]byte(`{"openapi":"3.0.0","info":{"title":"x"},"paths":{"/a":{"post":{
+		"requestBody":{"content":{"application/json":{"example":{"zeta":9007199254740993,"alpha":1}}}},
+		"responses":{"200":{"description":"ok"}}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := doc.Collections[0].Items[0].Body; body != `{"zeta":9007199254740993,"alpha":1}` {
+		t.Errorf("body = %s, want the example as written", body)
+	}
+}
+
+// A body goes out as the type the document names: where the kind alone would send another type or
+// none, the request carries a Content-Type row.
+func TestABodyKeepsTheTypeTheDocumentNames(t *testing.T) {
+	for mime, want := range map[string]domain.BodyKind{
+		"application/vnd.api+json":          domain.BodyJSON,
+		"application/x-www-form-urlencoded": domain.BodyRaw,
+		"text/csv":                          domain.BodyRaw,
+	} {
+		doc, err := Import([]byte(`{"openapi":"3.0.0","info":{"title":"x"},"paths":{"/a":{"post":{
+			"requestBody":{"content":{"` + mime + `":{"example":"a=1"}}},
+			"responses":{"200":{"description":"ok"}}}}}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		node := doc.Collections[0].Items[0]
+		if node.BodyKind != want || len(node.Headers) != 1 || node.Headers[0].Value != mime {
+			t.Errorf("%s: kind %q, headers %+v, want %q with the type as a row", mime, node.BodyKind, node.Headers, want)
+		}
+	}
+}
+
+// A Swagger 2.0 form is sent as the type the operation consumes.
+func TestASwaggerFormIsSentAsWhatTheOperationConsumes(t *testing.T) {
+	doc, err := Import([]byte(`{"swagger":"2.0","info":{"title":"x"},"consumes":["application/x-www-form-urlencoded"],
+		"paths":{"/a":{"post":{"parameters":[{"name":"sku","in":"formData","type":"string","required":true,"default":"7"}],
+		"responses":{"200":{"description":"ok"}}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := doc.Collections[0].Items[0]
+	if node.BodyKind != domain.BodyRaw || node.Body != "sku=7" || len(node.Form) != 0 ||
+		len(node.Headers) != 1 || node.Headers[0].Value != domain.MediaForm {
+		t.Errorf("request = %+v, want the urlencoded text with its type", node)
+	}
+}
+
+// What a document declares once and points at — a parameter, a body, an answer, an example — is
+// read where it is pointed at, and an operation under `trace` is a request like any other.
+func TestImportReadsWhatAReferenceNames(t *testing.T) {
+	doc, err := Import([]byte(`{"openapi":"3.0.0","info":{"title":"x"},
+		"paths":{"/a":{"trace":{
+			"parameters":[{"$ref":"#/components/parameters/Page"}],
+			"requestBody":{"$ref":"#/components/requestBodies/Item"},
+			"responses":{"200":{"$ref":"#/components/responses/Done"}}}}},
+		"components":{
+			"parameters":{"Page":{"name":"page","in":"query","required":true,"example":3}},
+			"requestBodies":{"Item":{"content":{"application/json":{"examples":{"one":{"$ref":"#/components/examples/One"}}}}}},
+			"examples":{"One":{"value":{"id":1}}},
+			"responses":{"Done":{"description":"Done"}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := doc.Collections[0].Items[0]
+	if node.Method != "TRACE" || node.URL != "{{baseUrl}}/a?page=3" || node.Body != `{"id":1}` ||
+		len(node.Responses) != 1 || node.Responses[0].Name != "Done" {
+		t.Errorf("request = %+v, want what the references name", node)
+	}
+	if len(doc.Skipped) != 0 {
+		t.Errorf("skips = %+v, want nothing skipped", doc.Skipped)
+	}
+}

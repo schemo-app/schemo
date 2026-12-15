@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { PopoverRoot as Popover, PopoverTrigger } from 'reka-ui'
 import NoMatches from '../ui/NoMatches.vue'
 import Icon from '../ui/Icon.vue'
+import SearchField from '../ui/SearchField.vue'
 import PopoverContent from '../ui/PopoverContent.vue'
 import { t } from '../../i18n'
 
@@ -47,10 +48,7 @@ function pick(id: string) {
       </button>
     </PopoverTrigger>
     <PopoverContent v-if="open" class="pub-switch" align="start" :side-offset="6">
-      <label class="find">
-        <Icon name="Search" :size="12" />
-        <input v-model="query" :placeholder="t('publications.findCollection')" autofocus />
-      </label>
+      <SearchField v-model="query" class="find" :label="t('publications.findCollection')" autofocus />
       <div class="rows">
         <button v-for="row in shown" :key="row.id" type="button" class="row" :class="{ active: row.id === current?.id }"
           @click="pick(row.id)">
@@ -125,19 +123,7 @@ function pick(id: string) {
 }
 
 .find {
-  @apply flex items-center flex-none text-text-tertiary;
-  height: 1.875rem;
   margin: 2px 2px 6px;
-  padding: 0 0.625rem;
-  gap: 0.4375rem;
-  border-radius: 0.4375rem;
-  box-shadow: inset 0 0 0 1px var(--border-strong);
-  box-sizing: border-box;
-}
-
-.find input {
-  @apply flex-1 min-w-0 border-0 outline-none bg-transparent text-text;
-  font: inherit;
 }
 
 .rows {

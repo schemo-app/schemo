@@ -20,10 +20,9 @@ const (
 type Reason string
 
 const (
-	ReasonNoURL                Reason = "no-url"
-	ReasonBadQuotes            Reason = "bad-quotes"
-	ReasonLeftover             Reason = "leftover"
-	ReasonUnsupportedMultipart Reason = "unsupported-multipart"
+	ReasonNoURL     Reason = "no-url"
+	ReasonBadQuotes Reason = "bad-quotes"
+	ReasonLeftover  Reason = "leftover"
 )
 
 // Request is a request as the format sees it: a draft's seed without the environment.

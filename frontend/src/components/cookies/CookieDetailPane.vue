@@ -85,14 +85,6 @@ function pickWrites(value: string) {
 }
 
 
-.field {
-  @apply flex flex-col gap-2 min-w-0;
-}
-
-.field-label {
-  @apply section-label;
-}
-
 .writes {
   @apply max-w-full;
   width: 260px;

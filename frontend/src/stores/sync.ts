@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { Sync, type SyncStatus } from '../../bindings/schemo/internal/cloud'
 import type { QueuedChange, SyncCounts, SyncWorkspace } from '../../bindings/schemo/internal/domain'
-import { SyncState } from '../../bindings/schemo/internal/domain'
 import { formatAgo, t } from '../i18n'
 import { metaLine } from '../lib/format'
 
@@ -10,6 +9,7 @@ export const useSyncStore = defineStore('sync', () => {
   const status = ref<SyncStatus | null>(null)
 
   const workspaces = computed(() => status.value?.workspaces ?? [])
+  const paused = computed(() => status.value?.paused ?? false)
   const linked = computed(() => workspaces.value.filter((one) => one.remoteId !== ''))
   const counts = computed<Record<string, SyncCounts | undefined>>(() => status.value?.counts ?? {})
 
@@ -36,6 +36,7 @@ export const useSyncStore = defineStore('sync', () => {
   return {
     status,
     workspaces,
+    paused,
     linked,
     counts,
     waitingCount,
@@ -49,19 +50,11 @@ export const useSyncStore = defineStore('sync', () => {
   }
 })
 
-export function syncingOff(workspaces: SyncWorkspace[]): boolean {
-  const linked = workspaces.filter((one) => one.remoteId !== '')
-  return linked.length > 0 && linked.every((one) => one.state === SyncState.SyncPaused)
-}
-
-export function syncLine(workspaces: SyncWorkspace[], activeId: string, waiting = 0): string {
+export function syncLine(workspaces: SyncWorkspace[], activeId: string, paused: boolean, waiting = 0): string {
   const linked = workspaces.filter((one) => one.remoteId !== '')
   const held = linked.find((one) => one.id === activeId) ?? linked[0]
   const pending = waiting ? t('sync.notSent', { n: waiting }) : ''
-  if (!held || (held.state !== SyncState.SyncPaused && !held.syncedAt)) return pending || t('sync.local')
-
-  const state = held.state === SyncState.SyncPaused
-    ? t('sync.paused')
-    : t('sync.synced', { when: formatAgo(held.syncedAt) })
-  return metaLine(state, pending)
+  if (paused) return metaLine(t('sync.paused'), pending)
+  if (!held?.syncedAt) return pending || t('sync.local')
+  return metaLine(t('sync.synced', { when: formatAgo(held.syncedAt) }), pending)
 }

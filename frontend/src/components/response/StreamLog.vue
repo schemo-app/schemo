@@ -11,6 +11,7 @@ import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
 import Icon from '../ui/Icon.vue'
 import RequestShortcuts from '../request/RequestShortcuts.vue'
+import ResponseSearch from './ResponseSearch.vue'
 
 const { protocol, record, attemptId, loading } = defineProps<{
   protocol: Protocol
@@ -21,7 +22,7 @@ const { protocol, record, attemptId, loading } = defineProps<{
 const emit = defineEmits<{ disconnect: [] }>()
 const query = ref('')
 const searching = ref(false)
-const searchInput = useTemplateRef<HTMLInputElement>('searchInput')
+const searchInput = useTemplateRef<InstanceType<typeof ResponseSearch>>('searchInput')
 const direction = ref('')
 const selected = ref<StreamMessage | null>(null)
 const cleared = ref('')
@@ -87,7 +88,7 @@ async function toggleSearch() {
   }
   searching.value = true
   await nextTick()
-  searchInput.value?.focus()
+  searchInput.value?.input?.focus()
 }
 
 function clearLog() {
@@ -146,18 +147,16 @@ function pick(message: StreamMessage) {
       </div>
     </div>
 
-    <div v-if="searching" class="stream-search">
-      <Icon name="Search" :size="12" />
-      <input
-        ref="searchInput" v-model="query" spellcheck="false" autocorrect="off" autocapitalize="off" :aria-label="t('request.protocol.logSearch')"
-        :placeholder="stream ? t(stream.search) : ''"
-        @keydown.esc.stop="closeSearch"
-      />
-      <span v-if="searchCount" :class="{ 'stream-error': !rows.length }">{{ searchCount }}</span>
-      <IconButton variant="bare" size="sm" :aria-label="t('common.close')" @click="closeSearch">
-        <Icon name="X" :size="12" />
-      </IconButton>
-    </div>
+    <ResponseSearch
+      v-if="searching"
+      ref="searchInput"
+      v-model="query"
+      :placeholder="stream ? t(stream.search) : t('request.protocol.logSearch')"
+      :count="searchCount"
+      :missed="!rows.length"
+      @keydown.esc.stop="closeSearch"
+      @close="closeSearch"
+    />
 
     <p v-if="current?.error" class="stream-notice stream-error" role="alert">{{ current.error }}</p>
     <p v-else-if="current && !current.active && !count && stream?.outgoing" class="stream-notice">{{ current.statusText }}</p>
@@ -306,19 +305,6 @@ function pick(message: StreamMessage) {
 .stream-filters ~ .stream-tools,
 .stream-count ~ .stream-tools {
   margin-inline-start: 0;
-}
-
-.stream-search {
-  @apply flex flex-none items-center text-12 text-text-tertiary;
-  min-height: 2.375rem;
-  gap: 0.5rem;
-  padding: 0 0.75rem 0 1rem;
-  background: var(--raise);
-  border-bottom: 1px solid var(--line2);
-}
-
-.stream-search input {
-  @apply flex-1 min-w-0 border-0 bg-transparent outline-none font-mono text-13 text-text;
 }
 
 .stream-notice,

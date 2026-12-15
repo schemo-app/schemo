@@ -79,28 +79,6 @@ export interface Query {
 }
 
 /**
- * RequestDraft is a new row's place and what is known of it; a whole request is saved in one step so
- * a failure cannot leave a node without an address.
- */
-export interface RequestDraft {
-    "protocol"?: domain$0.Protocol;
-    "options"?: domain$0.ProtocolOptions | null;
-    "collectionId": string;
-    "name": string;
-    "description"?: string;
-    "method"?: string;
-    "url"?: string;
-    "params"?: domain$0.Row[] | null;
-    "headers"?: domain$0.Row[] | null;
-    "pathParams"?: domain$0.Row[] | null;
-    "body"?: string;
-    "bodyKind"?: domain$0.BodyKind;
-    "form"?: domain$0.FormRow[] | null;
-    "bodyFile"?: string;
-    "auth"?: domain$0.Auth | null;
-}
-
-/**
  * VariablePatch changes an individual value without resending its entire scope.
  */
 export interface VariablePatch {

@@ -5,6 +5,7 @@ package convert
 
 import (
 	"schemo/internal/cloud"
+	"schemo/internal/convert/command"
 	"schemo/internal/convert/har"
 	"schemo/internal/convert/insomnia"
 	"schemo/internal/convert/openapi"
@@ -13,9 +14,8 @@ import (
 	"schemo/internal/domain"
 )
 
-// read hands the bytes to the reader of the format the source named, and a paste of commands to the
-// draft feature — a command is a request in another notation, and that notation is its own.
-func (s *Transfer) read(format Format, data []byte) (domain.Document, error) {
+// read hands the bytes to the reader of the format the source named.
+func read(format Format, data []byte) (domain.Document, error) {
 	switch format {
 	case FormatSchemo:
 		return schemofile.Read(data)
@@ -30,13 +30,7 @@ func (s *Transfer) read(format Format, data []byte) (domain.Document, error) {
 	case FormatHAR:
 		return har.Import(data)
 	case FormatCurl:
-		nodes, err := s.commands.Read(string(data))
-		if err != nil {
-			return domain.Document{}, err
-		}
-		return domain.Document{
-			Collections: []domain.Collection{{Items: nodes}},
-		}, nil
+		return command.Import(data)
 	}
 	return domain.Document{}, domain.Refuse(domain.CodeUnknownFormat, domain.ErrNotAllowed,
 		domain.Args{"format": string(format)})

@@ -117,7 +117,7 @@ type workspaceAsk struct {
 	kind domain.WorkspaceKind
 }
 
-func (f *fakeSyncServer) Workspaces(context.Context, domain.Caller) (domain.AccountWorkspaces, error) {
+func (f *fakeSyncServer) Workspaces(context.Context) (domain.AccountWorkspaces, error) {
 	if f.onWorkspaces != nil {
 		f.onWorkspaces()
 	}
@@ -129,7 +129,6 @@ func (f *fakeSyncServer) Workspaces(context.Context, domain.Caller) (domain.Acco
 // says which workspace comes back gets `made` instead.
 func (f *fakeSyncServer) Create(
 	_ context.Context,
-	_ domain.Caller,
 	orgID, id, name, colour string,
 	kind domain.WorkspaceKind,
 ) (domain.RemoteWorkspace, error) {
@@ -156,7 +155,7 @@ func namedOnce(t *testing.T, what string, named []string, want string) {
 	}
 }
 
-func (f *fakeSyncServer) Limits(context.Context, domain.Caller) (domain.Limits, error) {
+func (f *fakeSyncServer) Limits(context.Context) (domain.Limits, error) {
 	if f.limitsErr != nil {
 		return domain.Limits{}, f.limitsErr
 	}
@@ -169,7 +168,6 @@ func (f *fakeSyncServer) Limits(context.Context, domain.Caller) (domain.Limits, 
 
 func (f *fakeSyncServer) Push(
 	ctx context.Context,
-	_ domain.Caller,
 	workspaceID string,
 	entities []domain.Pushed,
 ) ([]domain.Verdict, error) {
@@ -199,7 +197,6 @@ func (f *fakeSyncServer) Push(
 // ListRecords answers the page a test put in `list`, and remembers what it was asked.
 func (f *fakeSyncServer) ListRecords(
 	_ context.Context,
-	_ domain.Caller,
 	workspaceID string,
 	from, to int64,
 	limit int,
@@ -215,7 +212,6 @@ func (f *fakeSyncServer) ListRecords(
 
 func (f *fakeSyncServer) Fetched(
 	_ context.Context,
-	_ domain.Caller,
 	workspaceID, recordID string,
 ) (domain.RecordFetched, error) {
 	f.namedFetched = append(f.namedFetched, workspaceID+"/"+recordID)
@@ -227,7 +223,6 @@ func (f *fakeSyncServer) Fetched(
 
 func (f *fakeSyncServer) PullRecords(
 	_ context.Context,
-	_ domain.Caller,
 	workspaceID string,
 	afterSeq int64,
 	_ int,
@@ -247,7 +242,6 @@ func (f *fakeSyncServer) PullRecords(
 
 func (f *fakeSyncServer) Pull(
 	_ context.Context,
-	_ domain.Caller,
 	workspaceID string,
 	_ int64,
 	_ int,
@@ -264,7 +258,6 @@ func (f *fakeSyncServer) Pull(
 
 func (f *fakeSyncServer) Sent(
 	_ context.Context,
-	_ domain.Caller,
 	workspaceID string,
 	records, runs []domain.Pushed,
 ) ([]domain.RecordVerdict, []domain.RecordVerdict, error) {
@@ -293,7 +286,6 @@ func (f *fakeSyncServer) Sent(
 // the test's, and clear the failure the test is about to read.
 func (f *fakeSyncServer) Connect(
 	ctx context.Context,
-	_ domain.Caller,
 	_ []domain.WorkspaceCursor,
 	_ func(domain.Signal) error,
 ) error {
@@ -303,7 +295,6 @@ func (f *fakeSyncServer) Connect(
 
 func (f *fakeSyncServer) Retract(
 	_ context.Context,
-	_ domain.Caller,
 	workspaceID string,
 	ids []string,
 ) (int, error) {
@@ -317,21 +308,14 @@ type syncSession struct {
 	refusal error
 }
 
-func (s syncSession) Caller(context.Context) (domain.Caller, error) {
+// Session is who this device is signed in as, which for most tests is the one account they hold.
+// `meUser` is a constant so that the name a workspace is linked under and the name a round compares
+// against are one value.
+func (s syncSession) Session(ctx context.Context) (context.Context, domain.Account, error) {
 	if s.refusal != nil {
-		return domain.Caller{}, s.refusal
+		return ctx, domain.Account{}, s.refusal
 	}
-	return domain.Caller{Address: "https://server.test", Access: "token", SessionID: "device-1"}, nil
-}
-
-// Me is who this device is signed in as, which for most tests is the one account they hold. The two
-// halves are the ones `Caller` answers with, and `meUser` is a constant so that the name a workspace
-// is linked under and the name a round compares against are one value.
-func (s syncSession) Me(context.Context) (domain.Account, error) {
-	if s.refusal != nil {
-		return domain.Account{}, s.refusal
-	}
-	return domain.Account{UserID: meUser, Email: "me@acme.com"}, nil
+	return ctx, domain.Account{Server: "https://server.test", UserID: meUser, Email: "me@acme.com"}, nil
 }
 
 // A notifier that remembers what it was told, so that a test can assert that a window was told.
@@ -398,7 +382,7 @@ func pageWith(cursor int64, kind domain.EntityType, id string) domain.Page {
 // synced once.
 func teamWorkspace() domain.SyncWorkspace {
 	return domain.SyncWorkspace{
-		ID: workspaceA, Name: "Team", RemoteID: remote, State: domain.SyncSynced, RemoteAccount: accountOf(),
+		ID: workspaceA, Name: "Team", RemoteID: remote, RemoteAccount: accountOf(),
 	}
 }
 
@@ -442,8 +426,8 @@ func keep(t *testing.T, store *db.Store, w domain.SyncWorkspace) {
 		must(t, store.Link(ctx, w.ID,
 			domain.RemoteWorkspace{ID: w.RemoteID, Name: w.Name, Kind: kind}, w.RemoteAccount))
 	}
-	if w.State != "" || w.SyncedAt != 0 {
-		must(t, store.RecordRound(ctx, w.ID, cmp.Or(w.State, domain.SyncLocal), w.SyncedAt, "", 0))
+	if w.SyncedAt != 0 {
+		must(t, store.Synced(ctx, w.ID, w.SyncedAt))
 	}
 	if w.Cursor != 0 {
 		_, err := store.ApplyPage(ctx, w.ID, nil, w.Cursor)
@@ -952,7 +936,7 @@ func TestAPageIsAppliedWithTheCursorItCameWith(t *testing.T) {
 		t.Errorf("collection found %v at cursor %d, want the change and the cursor it answered",
 			found, held.Cursor)
 	}
-	if held.State != domain.SyncSynced || held.SyncedAt == 0 {
+	if held.SyncedAt == 0 {
 		t.Errorf("workspace = %+v, want it left synced", held)
 	}
 }
@@ -1395,24 +1379,13 @@ func TestAWorkspaceOfAnotherAccountIsNotDeleted(t *testing.T) {
 	if _, found := workspaceHere(t, store, workspaceA); !found {
 		t.Error("another account's workspace was deleted")
 	}
-	// And it is not drawn as gone either: what the account that is signed in answers says nothing
-	// about it.
-	status, err := engine.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status: %v", err)
-	}
-	for _, workspace := range status.Workspaces {
-		if workspace.ID == workspaceA && workspace.Gone {
-			t.Errorf("workspaces = %+v, want another account's workspace not marked gone", status.Workspaces)
-		}
-	}
 }
 
 // What another account's hidden workspace owes is not counted as waiting: no round of this account
 // sends it, so a status line saying it waits would never change.
 func TestAnotherAccountsQueueIsNotCountedAsWaiting(t *testing.T) {
 	engine, store, _, _ := bareEngine(t, teamWorkspace(), domain.SyncWorkspace{
-		ID: "space-before", Name: "Before", RemoteID: "remote-before", State: domain.SyncSynced,
+		ID: "space-before", Name: "Before", RemoteID: "remote-before",
 		RemoteAccount: domain.AccountKey("http://localhost:8080", "me@acme.com"),
 	})
 	must(t, store.SetContext(t.Context(), accountOf()))
@@ -1455,35 +1428,6 @@ func TestAWorkspaceThatComesBackIsExchangedWithAgain(t *testing.T) {
 
 	if !slices.Contains(server.namedPull, remote) {
 		t.Error("a workspace the account has again was left alone")
-	}
-}
-
-func TestNothingIsGoneBeforeTheAccountHasAnswered(t *testing.T) {
-	engine, _, _, _ := newEngine(t)
-
-	// Nobody has asked yet, so no workspace is missing from an answer that was never given.
-	status, err := engine.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status: %v", err)
-	}
-	for _, workspace := range status.Workspaces {
-		if workspace.Gone {
-			t.Errorf("workspace %q is gone before the account has been asked", workspace.Name)
-		}
-	}
-}
-
-func TestNothingLeavesTheMachineWhileEverythingIsPaused(t *testing.T) {
-	w := teamWorkspace()
-	w.State = domain.SyncPaused
-	engine, _, server, _ := bareEngine(t, w, domain.SyncWorkspace{ID: "here", Name: "Mine"})
-	server.remote = append(server.remote, domain.RemoteWorkspace{ID: "theirs", Name: "Payments"})
-
-	round(t, engine)
-
-	// The switch means nothing leaves, and making a workspace in the account is something leaving.
-	if len(server.asked) != 0 || server.pulls != 0 {
-		t.Errorf("asked = %+v, pulls = %d, want a pause respected", server.asked, server.pulls)
 	}
 }
 
@@ -1587,8 +1531,8 @@ func TestAWorkspaceIsNotRecordedAsSyncedWhenItsPushFailed(t *testing.T) {
 
 	// "Synced two minutes ago" beside a list of nineteen that have not gone is exactly the sentence
 	// the rest of this package is written to avoid. A half round is not a round.
-	if held, _ := workspaceHere(t, store, workspaceA); held.SyncedAt != 0 || held.Failed != domain.CodeServerUnreachable {
-		t.Errorf("workspace = %+v, want no sync recorded and the failure kept", held)
+	if held, _ := workspaceHere(t, store, workspaceA); held.SyncedAt != 0 {
+		t.Errorf("workspace = %+v, want no sync recorded", held)
 	}
 }
 
@@ -1605,7 +1549,7 @@ func TestTheFailureAWindowHearsIsTheOneThatHappenedFirst(t *testing.T) {
 	}
 }
 
-func TestAStoppedEngineIsNotRunningAndSaysSo(t *testing.T) {
+func TestAnEngineIsStoppedTwiceWithoutAnError(t *testing.T) {
 	engine, _, _, _ := newEngine(t)
 
 	if err := engine.Start(context.Background()); err != nil {
@@ -1616,14 +1560,6 @@ func TestAStoppedEngineIsNotRunningAndSaysSo(t *testing.T) {
 		defer cancel()
 		_ = engine.Stop(ctx)
 	}()
-
-	status, err := engine.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status: %v", err)
-	}
-	if !status.Running {
-		t.Error("a started engine says it is not running")
-	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -1729,60 +1665,6 @@ func TestALongRoundPublishesItsCountersAtAMeasuredPace(t *testing.T) {
 	statuses := notifier.published()
 	if last := statuses[len(statuses)-1]; last.Round || last.Pulled != 52*200 {
 		t.Errorf("the last status = %+v, want the round over with every page counted", last)
-	}
-}
-
-func TestPausingStopsEveryWorkspaceThatWasSyncing(t *testing.T) {
-	engine, store, server, _ := newEngine(t)
-
-	if _, err := engine.Pause(context.Background()); err != nil {
-		t.Fatalf("Pause: %v", err)
-	}
-	if held, _ := workspaceHere(t, store, workspaceA); held.State != domain.SyncPaused {
-		t.Errorf("state = %q, want every linked workspace paused", held.State)
-	}
-
-	// And a paused workspace is left alone by the round that follows: what a person turned off must not be
-	// pushed by the timer a moment later.
-	saveCollection(t, store, workspaceA, "col-1")
-	round(t, engine)
-	if len(server.pushed) != 0 || server.pulls != 0 {
-		t.Error("a paused workspace was exchanged with anyway")
-	}
-}
-
-func TestResumingPutsBackOnlyWhatWasSyncing(t *testing.T) {
-	synced := teamWorkspace()
-	synced.State, synced.SyncedAt = domain.SyncPaused, 1_700_000_000_000
-	engine, store, _, _ := bareEngine(t, synced, domain.SyncWorkspace{
-		ID: "never", Name: "Fresh", RemoteID: "remote-fresh", RemoteAccount: accountOf(),
-		State: domain.SyncPaused,
-	})
-
-	if _, err := engine.Resume(context.Background()); err != nil {
-		t.Fatalf("Resume: %v", err)
-	}
-
-	// A workspace that had synced before goes back to being synced; one that never has goes back to being
-	// local, because it is.
-	for id, want := range map[string]domain.SyncState{workspaceA: domain.SyncSynced, "never": domain.SyncLocal} {
-		if held, _ := workspaceHere(t, store, id); held.State != want {
-			t.Errorf("%s is %q, want %q", id, held.State, want)
-		}
-	}
-}
-
-func TestAWorkspaceNobodyLinkedIsNotPaused(t *testing.T) {
-	engine, store, _, _ := newEngine(t)
-	keep(t, store, domain.SyncWorkspace{ID: "unlinked", Name: "Nowhere"})
-
-	if _, err := engine.Pause(context.Background()); err != nil {
-		t.Fatalf("Pause: %v", err)
-	}
-	// There is nothing to pause about a workspace with nowhere to go, and saying so would be a state
-	// nobody could see the point of.
-	if held, _ := workspaceHere(t, store, "unlinked"); held.State == domain.SyncPaused {
-		t.Error("a workspace with nowhere to go was paused")
 	}
 }
 
@@ -1944,7 +1826,7 @@ func twoWorkspaces(t *testing.T) (*Sync, *db.Store, *fakeSyncServer) {
 	engine, store, server, _ := newEngine(t)
 	keep(t, store, domain.SyncWorkspace{
 		ID: "space-b", Name: "Second", Kind: domain.WorkspaceTeam, RemoteID: "remote-b",
-		State: domain.SyncSynced, RemoteAccount: accountOf(),
+		RemoteAccount: accountOf(),
 	})
 	server.remote = append(server.remote, domain.RemoteWorkspace{
 		ID: "remote-b", Name: "Second", Kind: domain.WorkspaceTeam,
@@ -2183,8 +2065,8 @@ func TestAnEmptyHistoryIsNotReadAsASnapshotByEveryRound(t *testing.T) {
 func TestADifferentAccountSigningInLetsGoOfWhatNothingIsOwedFrom(t *testing.T) {
 	before := domain.AccountKey("https://server.test", "the-one@before.test")
 	engine, store, server, _ := bareEngine(t,
-		domain.SyncWorkspace{ID: "synced", Name: "A", RemoteID: "shared", RemoteAccount: before, State: domain.SyncSynced},
-		domain.SyncWorkspace{ID: "owes", Name: "B", RemoteID: "theirs-2", RemoteAccount: before, State: domain.SyncSynced},
+		domain.SyncWorkspace{ID: "synced", Name: "A", RemoteID: "shared", RemoteAccount: before},
+		domain.SyncWorkspace{ID: "owes", Name: "B", RemoteID: "theirs-2", RemoteAccount: before},
 		domain.SyncWorkspace{ID: "local", Name: "C"},
 	)
 	must(t, store.SetContext(t.Context(), before))
@@ -2226,7 +2108,7 @@ func TestTheSameAccountSigningInAgainLetsGoOfNothing(t *testing.T) {
 func TestAWorkspaceOfAnotherPersonIsLeftAlone(t *testing.T) {
 	theirs := domain.AccountKey("https://server.test", "somebody@acme.com")
 	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{
-		ID: domain.WorkspacePersonalID, RemoteID: "theirs", RemoteAccount: theirs, State: domain.SyncSynced,
+		ID: domain.WorkspacePersonalID, RemoteID: "theirs", RemoteAccount: theirs,
 	})
 	must(t, store.SetContext(t.Context(), theirs))
 	saveCollection(t, store, domain.WorkspacePersonalID, "col-1")
@@ -2332,7 +2214,7 @@ func seenOf(t *testing.T, store *db.Store) string {
 // The same address under a new id is the same person: workspaces are taken back, not deleted.
 func TestTheSameAddressUnderAnotherIdIsTheSamePersonAndTheirWorkspacesAreTakenBack(t *testing.T) {
 	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{
-		ID: domain.WorkspacePersonalID, RemoteID: "lost", RemoteAccount: accountOf(), State: domain.SyncSynced,
+		ID: domain.WorkspacePersonalID, RemoteID: "lost", RemoteAccount: accountOf(),
 	})
 	must(t, store.Remember(t.Context(), accountOf(), "id-the-server-forgot"))
 	must(t, store.SetContext(t.Context(), accountOf()))
@@ -2381,7 +2263,7 @@ func TestTheFirstSignInOfAnAddressOnlyRemembersItsRow(t *testing.T) {
 // A hidden account's workspaces are rebound when its person returns.
 func TestAWorkspaceOfAnAccountMadeAgainWhileAnotherWasHereIsTakenBackOnReturn(t *testing.T) {
 	engine, store, server, _ := bareEngine(t, domain.SyncWorkspace{
-		ID: "pending", Name: "Not sent", RemoteID: "lost", RemoteAccount: accountOf(), State: domain.SyncSynced,
+		ID: "pending", Name: "Not sent", RemoteID: "lost", RemoteAccount: accountOf(),
 	})
 	must(t, store.SetContext(t.Context(), domain.AccountKey("https://server.test", "the-one@before.test")))
 	must(t, store.Remember(t.Context(), accountOf(), "id-before-the-reset"))
@@ -2420,8 +2302,11 @@ func TestAPauseDuringARoundHolds(t *testing.T) {
 	close(server.hold)
 	<-ended
 
-	if held, _ := workspaceHere(t, store, workspaceA); held.State != domain.SyncPaused {
-		t.Errorf("state = %q, want the pause kept", held.State)
+	if status, err := engine.Status(t.Context()); err != nil || !status.Paused {
+		t.Errorf("paused = %v, %v; want the pause kept", status.Paused, err)
+	}
+	if server.pulls > 1 {
+		t.Errorf("pulls = %d, want no workspace begun after the pause", server.pulls)
 	}
 }
 
@@ -2437,5 +2322,60 @@ func TestARoundSendsEveryBatchItOwes(t *testing.T) {
 	round(t, engine)
 	if len(server.records) != 3 {
 		t.Errorf("sent %v, want each record in a batch of its own", server.records)
+	}
+}
+
+// A pause is the whole device's: nothing is pushed or pulled, nothing is made in the account and
+// nothing is taken from it, until somebody says otherwise.
+func TestNothingLeavesThisDeviceWhileTheSyncIsPaused(t *testing.T) {
+	engine, store, server, _ := newEngine(t)
+	keep(t, store, domain.SyncWorkspace{ID: "here", Name: "Mine"})
+	saveCollection(t, store, workspaceA, "col-1")
+	server.remote = append(server.remote, domain.RemoteWorkspace{ID: "theirs", Name: "Payments"})
+
+	if status, err := engine.Pause(t.Context()); err != nil || !status.Paused {
+		t.Fatalf("Pause = %v, %v", status.Paused, err)
+	}
+	round(t, engine)
+	if len(server.asked) != 0 || len(server.pushed) != 0 || server.pulls != 0 || copiesOf(t, store, "theirs") != 0 {
+		t.Errorf("made %+v, pushed %v, pulled %d; want a pause respected", server.asked, server.pushed, server.pulls)
+	}
+
+	if status, err := engine.Resume(t.Context()); err != nil || status.Paused {
+		t.Fatalf("Resume = %v, %v", status.Paused, err)
+	}
+	round(t, engine)
+	if len(server.asked) != 1 || len(server.pushed) == 0 || server.pulls == 0 || copiesOf(t, store, "theirs") != 1 {
+		t.Errorf("made %+v, pushed %v, pulled %d; want the sync going again", server.asked, server.pushed, server.pulls)
+	}
+}
+
+// Making a team workspace needs the account's copy of it, and is not a word about the pause.
+func TestAWorkspaceMadeInTheAccountWhilePausedLeavesThePause(t *testing.T) {
+	engine, store, server, _ := newEngine(t)
+	keep(t, store, domain.SyncWorkspace{ID: "here", Name: "Payments"})
+	if _, err := engine.Pause(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.LinkNow(t.Context(), "here"); err != nil {
+		t.Fatalf("LinkNow: %v", err)
+	}
+	if status := round(t, engine); !status.Paused || server.pulls != 0 {
+		t.Errorf("paused = %v with %d pulls, want the pause kept", status.Paused, server.pulls)
+	}
+}
+
+// Another account may be on another server, which takes batches of another size.
+func TestTheLimitsAreAskedAgainForAnotherAccount(t *testing.T) {
+	engine, _, server, _ := newEngine(t)
+	for account, want := range map[string]int64{"one": 100, "two": 200} {
+		server.limits = domain.Limits{MaxPushBytes: want}
+		if got, err := engine.serverLimits(t.Context(), account); err != nil || got.MaxPushBytes != want {
+			t.Errorf("limits of account %s = %+v, %v; want %d bytes a batch", account, got, err, want)
+		}
+		server.limits = domain.Limits{MaxPushBytes: 1}
+		if got, _ := engine.serverLimits(t.Context(), account); got.MaxPushBytes != want {
+			t.Errorf("limits of account %s were asked for again", account)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -79,6 +80,27 @@ type CollectionNode struct {
 	CreatedAt  int64         `json:"createdAt"`
 	UpdatedAt  int64         `json:"updatedAt"`
 	Operation  string        `json:"-"`
+}
+
+// SetBody gives a request the body a file sends under a content type: the kind that composes it,
+// and a Content-Type row where the kind alone would send another type or none. A row the file
+// already wrote is the request's own and stays as it is.
+func (n *CollectionNode) SetBody(contentType, text string) {
+	media := MediaTypeOf(contentType)
+	n.Body, n.BodyKind = text, BodyRaw
+	sent := ""
+	switch {
+	case IsJSONMedia(media):
+		n.BodyKind, sent = BodyJSON, MediaJSON
+	case IsXMLMedia(media):
+		n.BodyKind, sent = BodyXML, MediaXML
+	}
+	if media == "" || media == sent || slices.ContainsFunc(n.Headers, func(row Row) bool {
+		return strings.EqualFold(strings.TrimSpace(row.Name), "Content-Type")
+	}) {
+		return
+	}
+	n.Headers = append(n.Headers, Row{Name: "Content-Type", Value: contentType, Enabled: true})
 }
 
 // ResponseExample is one saved answer: what it is called, the status it carried, its headers and

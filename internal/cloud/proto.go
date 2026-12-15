@@ -10,7 +10,6 @@ import (
 
 	historyv1 "github.com/schemo-app/proto/go/history/v1"
 	syncv1 "github.com/schemo-app/proto/go/sync/v1"
-	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -18,17 +17,14 @@ import (
 // Push sends a batch of edits and answers one verdict per entity.
 func (c *Client) Push(
 	ctx context.Context,
-	caller domain.Caller,
 	workspaceID string,
 	entities []domain.Pushed,
 ) ([]domain.Verdict, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*syncv1.PushResponse, error) {
-			return syncv1.NewSyncServiceClient(conn).Push(ctx, syncv1.PushRequest_builder{
-				WorkspaceId: workspaceID,
-				Entities:    pushable(entities),
-			}.Build())
-		})
+	answer, err := callServer(c, ctx, syncv1.NewSyncServiceClient, syncv1.SyncServiceClient.Push,
+		syncv1.PushRequest_builder{
+			WorkspaceId: workspaceID,
+			Entities:    pushable(entities),
+		}.Build())
 	if err != nil {
 		return nil, err
 	}
@@ -43,19 +39,16 @@ func (c *Client) Push(
 // Pull reads the changes above a cursor.
 func (c *Client) Pull(
 	ctx context.Context,
-	caller domain.Caller,
 	workspaceID string,
 	cursor int64,
 	limit int,
 ) (domain.Page, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*syncv1.PullResponse, error) {
-			return syncv1.NewSyncServiceClient(conn).Pull(ctx, syncv1.PullRequest_builder{
-				WorkspaceId: workspaceID,
-				AfterSeq:    cursor,
-				Limit:       int32(limit),
-			}.Build())
-		})
+	answer, err := callServer(c, ctx, syncv1.NewSyncServiceClient, syncv1.SyncServiceClient.Pull,
+		syncv1.PullRequest_builder{
+			WorkspaceId: workspaceID,
+			AfterSeq:    cursor,
+			Limit:       int32(limit),
+		}.Build())
 	if err != nil {
 		return domain.Page{}, err
 	}
@@ -226,20 +219,16 @@ func millis(at *timestamppb.Timestamp) int64 {
 // PullRecords fetches a page of history metadata changes for a workspace after a sequence number.
 func (c *Client) PullRecords(
 	ctx context.Context,
-	caller domain.Caller,
 	workspaceID string,
 	afterSeq int64,
 	limit int,
 ) (domain.RecordPage, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*historyv1.PullRecordsResponse, error) {
-			return historyv1.NewHistoryServiceClient(conn).PullRecords(ctx,
-				historyv1.PullRecordsRequest_builder{
-					WorkspaceId: workspaceID,
-					AfterSeq:    afterSeq,
-					Limit:       int32(limit),
-				}.Build())
-		})
+	answer, err := callServer(c, ctx, historyv1.NewHistoryServiceClient, historyv1.HistoryServiceClient.PullRecords,
+		historyv1.PullRecordsRequest_builder{
+			WorkspaceId: workspaceID,
+			AfterSeq:    afterSeq,
+			Limit:       int32(limit),
+		}.Build())
 	if err != nil {
 		return domain.RecordPage{}, err
 	}
@@ -272,7 +261,6 @@ func (c *Client) PullRecords(
 // ListRecords retrieves a paginated list of history records within a timestamp range.
 func (c *Client) ListRecords(
 	ctx context.Context,
-	caller domain.Caller,
 	workspaceID string,
 	from, to int64,
 	limit int,
@@ -282,10 +270,8 @@ func (c *Client) ListRecords(
 		WorkspaceId: workspaceID, PageToken: token, PageSize: int32(limit),
 		From: toTimestamp(from), To: toTimestamp(to),
 	}
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*historyv1.ListResponse, error) {
-			return historyv1.NewHistoryServiceClient(conn).List(ctx, request.Build())
-		})
+	answer, err := callServer(c, ctx, historyv1.NewHistoryServiceClient, historyv1.HistoryServiceClient.List,
+		request.Build())
 	if err != nil {
 		return domain.RecordList{}, err
 	}
@@ -301,7 +287,6 @@ func (c *Client) ListRecords(
 // cannot read is refused rather than skipped, so nothing disappears unnoticed.
 func (c *Client) Sent(
 	ctx context.Context,
-	caller domain.Caller,
 	workspaceID string,
 	records, runs []domain.Pushed,
 ) ([]domain.RecordVerdict, []domain.RecordVerdict, error) {
@@ -323,15 +308,12 @@ func (c *Client) Sent(
 		held = append(held, one)
 	}
 
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*historyv1.AppendResponse, error) {
-			return historyv1.NewHistoryServiceClient(conn).Append(ctx,
-				historyv1.AppendRequest_builder{
-					WorkspaceId: workspaceID,
-					Records:     entries,
-					Runs:        held,
-				}.Build())
-		})
+	answer, err := callServer(c, ctx, historyv1.NewHistoryServiceClient, historyv1.HistoryServiceClient.Append,
+		historyv1.AppendRequest_builder{
+			WorkspaceId: workspaceID,
+			Records:     entries,
+			Runs:        held,
+		}.Build())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -355,18 +337,14 @@ func verdictsOf(results []*historyv1.AppendResult) []domain.RecordVerdict {
 // Retract requests deletion of specific history records from the server by their IDs.
 func (c *Client) Retract(
 	ctx context.Context,
-	caller domain.Caller,
 	workspaceID string,
 	ids []string,
 ) (int, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*historyv1.DeleteResponse, error) {
-			return historyv1.NewHistoryServiceClient(conn).Delete(ctx,
-				historyv1.DeleteRequest_builder{
-					WorkspaceId: workspaceID,
-					RecordIds:   ids,
-				}.Build())
-		})
+	answer, err := callServer(c, ctx, historyv1.NewHistoryServiceClient, historyv1.HistoryServiceClient.Delete,
+		historyv1.DeleteRequest_builder{
+			WorkspaceId: workspaceID,
+			RecordIds:   ids,
+		}.Build())
 	if err != nil {
 		return 0, err
 	}
@@ -418,18 +396,14 @@ func runIn(run *historyv1.Run) domain.CollectionRun {
 // Fetched retrieves inline HTTP request and response payload bodies for a specific record.
 func (c *Client) Fetched(
 	ctx context.Context,
-	caller domain.Caller,
 	workspaceID, recordID string,
 ) (domain.RecordFetched, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*historyv1.GetResponse, error) {
-			return historyv1.NewHistoryServiceClient(conn).Get(ctx,
-				historyv1.GetRequest_builder{
-					WorkspaceId:   workspaceID,
-					RecordId:      recordID,
-					IncludeBodies: true,
-				}.Build())
-		})
+	answer, err := callServer(c, ctx, historyv1.NewHistoryServiceClient, historyv1.HistoryServiceClient.Get,
+		historyv1.GetRequest_builder{
+			WorkspaceId:   workspaceID,
+			RecordId:      recordID,
+			IncludeBodies: true,
+		}.Build())
 	if err != nil {
 		return domain.RecordFetched{}, err
 	}
@@ -454,7 +428,7 @@ func (c *Client) Fetched(
 
 	// A run the server no longer holds does not fail the record.
 	if runID := answer.GetRecord().GetRunId(); runID != "" {
-		run, err := c.run(ctx, caller, workspaceID, runID)
+		run, err := c.run(ctx, workspaceID, runID)
 		switch {
 		case err == nil:
 			fetched.Run = &run
@@ -468,14 +442,10 @@ func (c *Client) Fetched(
 // run reads one collection run and the rows it produced.
 func (c *Client) run(
 	ctx context.Context,
-	caller domain.Caller,
 	workspaceID, runID string,
 ) (domain.CollectionRun, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*historyv1.GetRunResponse, error) {
-			return historyv1.NewHistoryServiceClient(conn).GetRun(ctx,
-				historyv1.GetRunRequest_builder{WorkspaceId: workspaceID, RunId: runID}.Build())
-		})
+	answer, err := callServer(c, ctx, historyv1.NewHistoryServiceClient, historyv1.HistoryServiceClient.GetRun,
+		historyv1.GetRunRequest_builder{WorkspaceId: workspaceID, RunId: runID}.Build())
 	if err != nil {
 		return domain.CollectionRun{}, err
 	}

@@ -133,18 +133,17 @@ type shownPage struct {
 	document []byte
 }
 
-func (s *fakePublicationServer) Details(_ context.Context, _ domain.Caller, _ string, period domain.ActivityPeriod) (domain.PublicationDetails, error) {
+func (s *fakePublicationServer) Details(_ context.Context, _ string, period domain.ActivityPeriod) (domain.PublicationDetails, error) {
 	s.periods = append(s.periods, period)
 	return s.details, s.err
 }
 
-func (s *fakePublicationServer) Restore(context.Context, domain.Caller, string, int) (domain.Publication, []byte, error) {
+func (s *fakePublicationServer) Restore(context.Context, string, int) (domain.Publication, []byte, error) {
 	return s.answered, s.restoredDocument, s.err
 }
 
 func (s *fakePublicationServer) Publish(
 	_ context.Context,
-	_ domain.Caller,
 	draft domain.PublicationDraft,
 ) (domain.Publication, error) {
 	if s.err != nil {
@@ -168,7 +167,7 @@ func (s *fakePublicationServer) Publish(
 	return out, nil
 }
 
-func (s *fakePublicationServer) Unpublish(_ context.Context, _ domain.Caller, publicationID string) error {
+func (s *fakePublicationServer) Unpublish(_ context.Context, publicationID string) error {
 	if s.err != nil {
 		return s.err
 	}
@@ -176,7 +175,7 @@ func (s *fakePublicationServer) Unpublish(_ context.Context, _ domain.Caller, pu
 	return nil
 }
 
-func (s *fakePublicationServer) Document(_ context.Context, _ domain.Caller, id string) (domain.Publication, []byte, error) {
+func (s *fakePublicationServer) Document(_ context.Context, id string) (domain.Publication, []byte, error) {
 	s.read = append(s.read, id)
 	shown, held := s.shown[id]
 	if !held {
@@ -187,7 +186,6 @@ func (s *fakePublicationServer) Document(_ context.Context, _ domain.Caller, id 
 
 func (s *fakePublicationServer) Published(
 	_ context.Context,
-	_ domain.Caller,
 	workspace string,
 ) ([]domain.Publication, error) {
 	if s.err != nil {
@@ -263,18 +261,11 @@ func (e fakeEnvironments) State(context.Context) (domain.EnvState, error) {
 	return e.state, e.err
 }
 
-// publicationCaller is the account: a caller, or the refusal of one when nobody is signed in.
-type publicationCaller struct{ err error }
+// publicationCaller is who is signed in.
+type publicationCaller struct{}
 
-func (s publicationCaller) Me(context.Context) (domain.Account, error) {
-	return domain.Account{Server: "https://api.example.com", UserID: "user"}, s.err
-}
-
-func (s publicationCaller) Caller(context.Context) (domain.Caller, error) {
-	if s.err != nil {
-		return domain.Caller{}, s.err
-	}
-	return domain.Caller{Address: "https://api.example.com"}, nil
+func (publicationCaller) Me(context.Context) (domain.Account, error) {
+	return domain.Account{Server: "https://api.example.com", UserID: "user"}, nil
 }
 
 // published is the collection every scenario here publishes unless it says otherwise: one request
@@ -302,7 +293,7 @@ func production() domain.EnvState {
 	}
 }
 
-func newPublications(store *fixture, server PublicationServer, session domain.Principal) *Publications {
+func newPublications(store *fixture, server PublicationServer, session Principal) *Publications {
 	publications := NewPublications(store.db, fakeCollections{tree: published()}, fakeEnvironments{state: production()},
 		server, session, nil)
 	publications.now = func() time.Time { return time.UnixMilli(1_700_000_000_000) }
@@ -508,17 +499,13 @@ func TestASignedOutDevicePlaysBackNothing(t *testing.T) {
 	store := newStore(t, domain.Publication{
 		CollectionID: "collection-1", ID: "publication-1", PendingUnpublish: true,
 	})
-	server := &fakePublicationServer{}
-	refusal := domain.Refuse(domain.CodeNotSignedIn, nil, nil)
-	publications := newPublications(store, server, publicationCaller{err: refusal})
+	server := &fakePublicationServer{err: domain.Refuse(domain.CodeNotSignedIn, nil, nil)}
+	publications := newPublications(store, server, publicationCaller{})
 
 	if err := publications.Replay(context.Background()); err != nil {
 		t.Fatalf("Replay: %v", err)
 	}
 
-	if len(server.taken) != 0 {
-		t.Errorf("taken = %v, want nothing sent without a session", server.taken)
-	}
 	held, _ := store.find("collection-1")
 	if !held.PendingUnpublish {
 		t.Error("the takedown was dropped by a device that is only signed out")
@@ -653,9 +640,8 @@ func TestARefreshWithNoSessionAnswersWhatThisDeviceHolds(t *testing.T) {
 		CollectionID: "collection-1", WorkspaceID: "space-1", ID: "publication-1",
 		Status: domain.PublicationActive,
 	})
-	server := &fakePublicationServer{}
-	signedOut := domain.Refuse(domain.CodeNotSignedIn, nil, nil)
-	publications := newPublications(store, server, publicationCaller{err: signedOut})
+	server := &fakePublicationServer{err: domain.Refuse(domain.CodeNotSignedIn, nil, nil)}
+	publications := newPublications(store, server, publicationCaller{})
 
 	held, err := publications.Refresh(context.Background(), "space-1")
 	if err != nil {
@@ -664,10 +650,6 @@ func TestARefreshWithNoSessionAnswersWhatThisDeviceHolds(t *testing.T) {
 
 	if len(held) != 1 {
 		t.Errorf("held %d pages, want the one this device knows of", len(held))
-	}
-	if len(server.read) != 0 || len(server.listed) != 0 {
-		t.Errorf("read %v and listed %v, want nothing sent without a session",
-			server.read, server.listed)
 	}
 }
 

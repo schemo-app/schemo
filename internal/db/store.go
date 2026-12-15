@@ -89,7 +89,7 @@ func (s *Store) Open(ctx context.Context) error {
 //go:embed schema.sql
 var schema string
 
-const schemaVersion = 6
+const schemaVersion = 7
 
 // ErrNewerSchema is a database written by a newer build. It is left alone: moving it aside would
 // hide everything in it that has not reached the server, and that build reads it again.
@@ -144,6 +144,14 @@ var upgrades = map[int]func(context.Context, *sql.Tx) error{
 		return markBinaryBodies(ctx, tx)
 	},
 	5: execUpgrade(`ALTER TABLE publications ADD COLUMN noted_hash TEXT NOT NULL DEFAULT ''`),
+	// The pause was a state of every workspace before it became one setting.
+	6: execUpgrade(`
+	INSERT INTO settings (key, value, updated_at)
+	SELECT 'sync.paused', '1', 0
+	WHERE EXISTS (SELECT 1 FROM workspace_sync WHERE state = 'paused');
+	ALTER TABLE workspace_sync DROP COLUMN state;
+	ALTER TABLE workspace_sync DROP COLUMN error;
+	ALTER TABLE workspace_sync DROP COLUMN attempts`),
 }
 
 func (s *Store) upgrade(ctx context.Context, version int) error {

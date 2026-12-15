@@ -26,15 +26,10 @@ const load = await vite({
             export default {props:['selected'], emits:['select'], setup(props,{emit}) {
                 return () => h('environment-menu', {...props, onSelect:id=>emit('select',id)})
             }};`
-        if (path.endsWith('/ui/Modal.vue')) return `
+        if (path.endsWith('/ui/Confirm.vue')) return `
             import {h} from 'vue';
-            export default {props:['title','open','variant'], emits:['close'], setup(props,{emit,slots}) {
-                return () => h('modal', {...props, onClose:()=>emit('close')}, [slots.default?.(),slots.foot?.()])
-            }};`
-        if (path.endsWith('/ui/DialogButton.vue')) return `
-            import {h} from 'vue';
-            export default {props:{danger:Boolean}, setup(props,{attrs,slots}) {
-                return () => h('dialog-button', {...attrs, danger:props.danger}, slots.default?.())
+            export default {props:['title','action'], emits:['close','confirm'], setup(props,{emit}) {
+                return () => h('confirm', {...props, onClose:()=>emit('close'), onConfirm:()=>emit('confirm')})
             }};`
         if (path.endsWith('.vue')) return 'export default {render(){return null}}'
     },
@@ -197,19 +192,19 @@ test('a duplicate destination asks before replacing and cancellation preserves b
     view.nodes('environment-menu',row)[0].props.onSelect('local')
     release()
     await settle()
-    assert.equal(view.nodes('modal').length,1)
+    assert.equal(view.nodes('confirm').length,1)
     assert.equal(view.writes.some(write=>write.move),false)
     assert.equal(view.environment.collections.catalog[0].value,'local-token')
     assert.equal(view.collections.tree[0].variables.at(-1).value,'new-token')
-    view.nodes('modal')[0].props.onClose()
+    view.nodes('confirm')[0].props.onClose()
     await settle()
-    assert.equal(view.nodes('modal').length,0)
+    assert.equal(view.nodes('confirm').length,0)
     assert.equal(view.rows().length,3)
     view.nodes('environment-menu',view.rows().at(-1))[0].props.onSelect('local')
     await settle()
-    view.nodes('dialog-button').find(node=>node.props.danger).props.onClick()
+    view.nodes('confirm')[0].props.onConfirm()
     await settle()
-    assert.equal(view.nodes('modal').length,0)
+    assert.equal(view.nodes('confirm').length,0)
     assert.deepEqual(view.collections.tree[0].variables,[variable('base','host','default.test')])
     assert.deepEqual(view.environment.collections.catalog,[variable('moved','token','new-token')])
     assert.equal(view.writes.filter(write=>write.move).length,1)
@@ -221,9 +216,9 @@ test('moving into All also requires confirmation when that name already exists',
     await settle()
     view.nodes('environment-menu',view.rows()[1])[0].props.onSelect(null)
     await settle()
-    assert.equal(view.nodes('modal').length,1)
+    assert.equal(view.nodes('confirm').length,1)
     assert.equal(view.writes.length,0)
-    view.nodes('dialog-button').find(node=>node.props.danger).props.onClick()
+    view.nodes('confirm')[0].props.onConfirm()
     await settle()
     assert.deepEqual(view.collections.tree[0].variables,[variable('moved','host','local.test')])
     assert.deepEqual(view.environment.collections.catalog,[])

@@ -37,15 +37,6 @@ func (s *Collections) Above(ctx context.Context, id domain.DraftID) (Above, erro
 	}, nil
 }
 
-// A nil auth stays nil — a level nobody touched; "None" with no answers behind it is stored as
-// nothing, so the level still inherits.
-func storedAuth(auth *domain.Auth) *domain.Auth {
-	if auth == nil {
-		return nil
-	}
-	return auth.Stored()
-}
-
 // findCollection is domain.Find for callers that a request's id would not do for.
 func findCollection(tree []domain.Collection, id string) (domain.Place, bool) {
 	at, ok := domain.Find(tree, id)

@@ -187,7 +187,7 @@ export const useTransferStore = defineStore('transfer', () => {
       const left = requestIds(collections.tree)
       await Promise.all(
         editors
-          .filter((editor) => !editor.unsaved.value && left.has(editor.node.value?.node.id ?? ''))
+          .filter((editor) => !editor.unsaved.value && left.has(editor.node.value?.id ?? ''))
           .map((editor) => editor.discardNode())
       )
       if (summary.added + summary.updated + summary.removed) toast.show(t('spec.updated'))

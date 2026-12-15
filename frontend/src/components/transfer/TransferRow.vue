@@ -3,13 +3,13 @@ import Icon, { type IconName } from '../ui/Icon.vue'
 import logoUrl from '../../assets/logo.svg'
 
 // A line of a transfer's list: a tile with the format's mark, its name, and what it says of itself.
-// What stands at the end — the tick of the chosen one — is the caller's. A list with nothing to choose
-// leaves `active` out, and the line is then a plain button.
-const { active = undefined } = defineProps<{ mark: IconName | 'logo'; name: string; hint: string; active?: boolean }>()
+// What stands at the end — the tick of the chosen one — is the caller's, and so is saying which one is
+// chosen: a list to choose from puts its rows in a radio group and marks the chosen one `active`.
+defineProps<{ mark: IconName | 'logo'; name: string; hint: string; active?: boolean }>()
 </script>
 
 <template>
-  <button type="button" class="row" :class="{ active }" :aria-pressed="active">
+  <button type="button" class="row" :class="{ active }">
     <span class="tile">
       <img v-if="mark === 'logo'" class="logo" :src="logoUrl" alt="" draggable="false" />
       <Icon v-else :name="mark" :size="20" />

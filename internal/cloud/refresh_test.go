@@ -39,14 +39,14 @@ func TestConcurrentCallersShareOneRefresh(t *testing.T) {
 		remote := &heldRefresh{AccountServer: server, release: release, tokens: domain.Tokens{
 			Access: "shared-access", Refresh: "shared-refresh", ExpiresAt: account.now().Add(time.Hour),
 		}}
-		account.server = watched{AccountServer: remote, account: account}
+		account.server = remote
 		const callers = 8
-		results := make([]domain.Caller, callers)
+		results := make([]string, callers)
 		errors := make([]error, callers)
 		var group sync.WaitGroup
 		for i := range callers {
 			group.Go(func() {
-				results[i], errors[i] = account.Caller(context.Background())
+				results[i], errors[i] = tokenOf(context.Background(), account)
 			})
 		}
 		synctest.Wait()
@@ -57,15 +57,15 @@ func TestConcurrentCallersShareOneRefresh(t *testing.T) {
 			t.Fatalf("concurrent callers submitted %d refreshes", calls)
 		}
 		for i, result := range results {
-			if errors[i] != nil || result.Access != "shared-access" {
-				t.Fatalf("caller %d: %+v, %v", i, result, errors[i])
+			if errors[i] != nil || result != "shared-access" {
+				t.Fatalf("caller %d: %q, %v", i, result, errors[i])
 			}
 		}
 		_, saved := store.saved()
 		if saved != "shared-refresh" {
 			t.Fatalf("rotated refresh token was not persisted: %q", saved)
 		}
-		if _, err := account.Caller(context.Background()); err != nil || remote.calls.Load() != 1 {
+		if _, err := tokenOf(context.Background(), account); err != nil || remote.calls.Load() != 1 {
 			t.Fatalf("cached access token triggered another refresh: %v", err)
 		}
 	})
@@ -81,13 +81,13 @@ func TestACancelledCallerStopsWaitingForASharedRefresh(t *testing.T) {
 		remote := &heldRefresh{AccountServer: server, release: release, tokens: domain.Tokens{
 			Access: "shared-access", Refresh: "shared-refresh", ExpiresAt: account.now().Add(time.Hour),
 		}}
-		account.server = watched{AccountServer: remote, account: account}
+		account.server = remote
 		var firstErr, cancelledErr error
 		var group sync.WaitGroup
-		group.Go(func() { _, firstErr = account.Caller(context.Background()) })
+		group.Go(func() { _, firstErr = tokenOf(context.Background(), account) })
 		synctest.Wait()
 		ctx, cancel := context.WithCancel(context.Background())
-		group.Go(func() { _, cancelledErr = account.Caller(ctx) })
+		group.Go(func() { _, cancelledErr = tokenOf(ctx, account) })
 		synctest.Wait()
 		cancel()
 		synctest.Wait()
@@ -118,7 +118,7 @@ func (k *slowKeyring) Set(account domain.Account, token string) error {
 func TestTheCachedTokenIsReadWhileARefreshHoldsTheLock(t *testing.T) {
 	account, keyring, server, _, _ := newAccount(t)
 	signedIn(t, account)
-	stored, _ := keyring.saved()
+	held := account.current.Load()
 	slow := &slowKeyring{fakeKeyring: keyring, entered: make(chan struct{}), release: make(chan struct{})}
 	account.credentials = slow
 	// Released on the way out as well, so a test that failed while the refresh was held does not hang.
@@ -129,7 +129,7 @@ func TestTheCachedTokenIsReadWhileARefreshHoldsTheLock(t *testing.T) {
 
 	refreshed := make(chan error, 1)
 	go func() {
-		_, err := account.Caller(context.Background())
+		_, err := tokenOf(context.Background(), account)
 		refreshed <- err
 	}()
 	<-slow.entered
@@ -137,7 +137,7 @@ func TestTheCachedTokenIsReadWhileARefreshHoldsTheLock(t *testing.T) {
 	var readers sync.WaitGroup
 	for range 8 {
 		readers.Go(func() {
-			if got := account.cachedAccessToken(stored); got != "" {
+			if got := held.fresh(account.now()); got != "" {
 				t.Errorf("cached token = %q before the refresh finished, want none", got)
 			}
 		})
@@ -157,7 +157,7 @@ func TestTheCachedTokenIsReadWhileARefreshHoldsTheLock(t *testing.T) {
 	if err := <-refreshed; err != nil {
 		t.Fatalf("Caller: %v", err)
 	}
-	if got := account.cachedAccessToken(stored); got != "access-2" {
+	if got := held.fresh(account.now()); got != "access-2" {
 		t.Errorf("cached token = %q after the refresh, want the new one", got)
 	}
 }
@@ -173,11 +173,11 @@ func TestASignOutDuringARefreshKeepsNothingTheRefreshBrings(t *testing.T) {
 		remote := &heldRefresh{AccountServer: server, release: release, tokens: domain.Tokens{
 			Access: "late-access", Refresh: "late-refresh", ExpiresAt: account.now().Add(time.Hour),
 		}}
-		account.server = watched{AccountServer: remote, account: account}
+		account.server = remote
 
 		var callerErr error
 		var group sync.WaitGroup
-		group.Go(func() { _, callerErr = account.Caller(context.Background()) })
+		group.Go(func() { _, callerErr = tokenOf(context.Background(), account) })
 		synctest.Wait()
 
 		if _, err := account.SignOut(context.Background(), false); err != nil {
@@ -189,8 +189,8 @@ func TestASignOutDuringARefreshKeepsNothingTheRefreshBrings(t *testing.T) {
 		if domain.CodeOf(callerErr) != domain.CodeNotSignedIn {
 			t.Errorf("the caller got %v, want nobody signed in", callerErr)
 		}
-		if held := account.access.Load(); held != nil {
-			t.Errorf("kept %+v after the sign-out, want no token", held)
+		if held := account.current.Load(); held != nil {
+			t.Errorf("kept %+v after the sign-out, want no session", held.account)
 		}
 		if saved, token := keyring.saved(); saved.UserID != "" || token != "" {
 			t.Errorf("kept %+v with token %q, want the account gone", saved, token)
@@ -209,24 +209,61 @@ func TestARefusalDuringARefreshJoinsIt(t *testing.T) {
 		remote := &heldRefresh{AccountServer: server, release: release, tokens: domain.Tokens{
 			Access: "shared-access", Refresh: "shared-refresh", ExpiresAt: account.now().Add(time.Hour),
 		}}
-		account.server = watched{AccountServer: remote, account: account}
+		account.server = remote
 
-		var caller domain.Caller
+		var access string
 		var callerErr error
 		var group sync.WaitGroup
-		group.Go(func() { caller, callerErr = account.Caller(context.Background()) })
+		group.Go(func() { access, callerErr = tokenOf(context.Background(), account) })
 		synctest.Wait()
-		group.Go(func() { account.Refused(context.Background(), "session-1") })
+		group.Go(func() {
+			account.current.Load().refused("access-1")
+			_, _ = tokenOf(context.Background(), account)
+		})
 		synctest.Wait()
 		close(release)
 		group.Wait()
 
-		if callerErr != nil || caller.Access != "shared-access" || remote.calls.Load() != 1 {
-			t.Errorf("caller %+v, %v after %d refreshes, want one shared refresh", caller, callerErr,
+		if callerErr != nil || access != "shared-access" || remote.calls.Load() != 1 {
+			t.Errorf("token %q, %v after %d refreshes, want one shared refresh", access, callerErr,
 				remote.calls.Load())
 		}
 		if saved, token := keyring.saved(); saved.UserID == "" || token != "shared-refresh" {
 			t.Errorf("kept %+v with token %q, want the account kept with the new token", saved, token)
+		}
+	})
+}
+
+// The call that asked for a renewal may be given up while it is on the wire. The server has rotated the
+// refresh token by then, so the answer is kept for the next call.
+func TestARenewalOutlivesTheCallThatAskedForIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		account, keyring, server, _, _ := newAccount(t)
+		signedIn(t, account)
+		synctest.Wait()
+		expired(account)
+		release := make(chan struct{})
+		remote := &heldRefresh{AccountServer: server, release: release, tokens: domain.Tokens{
+			Access: "kept-access", Refresh: "kept-refresh", ExpiresAt: account.now().Add(time.Hour),
+		}}
+		account.server = remote
+
+		ctx, cancel := context.WithCancel(context.Background())
+		gone := make(chan error, 1)
+		go func() { _, err := tokenOf(ctx, account); gone <- err }()
+		synctest.Wait()
+		cancel()
+		if err := <-gone; !errors.Is(err, context.Canceled) {
+			t.Fatalf("the cancelled call ended in %v", err)
+		}
+		close(release)
+		synctest.Wait()
+
+		if _, token := keyring.saved(); token != "kept-refresh" {
+			t.Errorf("kept %q, want the refresh token the server moved on to", token)
+		}
+		if access, err := tokenOf(context.Background(), account); err != nil || access != "kept-access" || remote.calls.Load() != 1 {
+			t.Errorf("token %q, %v after %d refreshes, want the one renewal used", access, err, remote.calls.Load())
 		}
 	})
 }

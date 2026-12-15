@@ -54,7 +54,7 @@ func TestGraphQLDraftAndHistoryKeepTheOperation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved, err := device.Drafts.OpenNode(ctx, node.ID)
+	saved, err := device.Drafts.Open(ctx, domain.DraftID(node.ID))
 	if err != nil || saved.Draft.Protocol != draft.Protocol || saved.Draft.Options == nil ||
 		saved.Draft.Options.Variables != draft.Options.Variables {
 		t.Fatalf("saved draft = %+v, %v", saved.Draft, err)
@@ -68,8 +68,8 @@ func TestGraphQLDraftAndHistoryKeepTheOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	replay, err := device.Drafts.Open(ctx, "tab:replay")
-	if err != nil || replay.Body != draft.Body || replay.Protocol != draft.Protocol ||
-		replay.Options == nil || replay.Options.Variables != draft.Options.Variables {
+	if err != nil || replay.Draft.Body != draft.Body || replay.Draft.Protocol != draft.Protocol ||
+		replay.Draft.Options == nil || replay.Draft.Options.Variables != draft.Options.Variables {
 		t.Fatalf("reopened draft = %+v, %v", replay, err)
 	}
 	stored, err := device.History.Record(ctx, record.ID)
@@ -278,12 +278,12 @@ func TestSchemaSourcesSurviveSaving(t *testing.T) {
 		{Kind: domain.SchemaSourceFolder, Path: `C:\api\proto`, Skipped: []string{"v1/old.proto"},
 			Files: []domain.SchemaFile{{Name: "v1/billing.proto", Methods: 2}}},
 	}}
-	if err := device.Drafts.Save(ctx, draft); err != nil {
+	if err := device.Drafts.Save(ctx, domain.WorkspacePersonalID, draft); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := device.Drafts.Open(ctx, draft.ID)
-	if err != nil || reopened.Options == nil || !reflect.DeepEqual(reopened.Options.SchemaSources, draft.Options.SchemaSources) {
-		t.Fatalf("tab draft = %+v, %v", reopened.Options, err)
+	if err != nil || reopened.Draft.Options == nil || !reflect.DeepEqual(reopened.Draft.Options.SchemaSources, draft.Options.SchemaSources) {
+		t.Fatalf("tab draft = %+v, %v", reopened.Draft.Options, err)
 	}
 	collection, err := device.Collections.CreateCollection(ctx, "API", "", "")
 	if err != nil {
@@ -293,7 +293,7 @@ func TestSchemaSourcesSurviveSaving(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved, err := device.Drafts.OpenNode(ctx, node.ID)
+	saved, err := device.Drafts.Open(ctx, domain.DraftID(node.ID))
 	if err != nil || saved.Draft.Options == nil || !reflect.DeepEqual(saved.Draft.Options.SchemaSources, draft.Options.SchemaSources) {
 		t.Fatalf("saved node = %+v, %v", saved.Draft.Options, err)
 	}

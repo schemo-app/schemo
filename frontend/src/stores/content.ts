@@ -1,6 +1,6 @@
 import { computed, effectScope, reactive, ref, shallowReactive, type ComputedRef, type Ref } from 'vue'
-import { TabKind, type Draft, type DraftID, type Record as RequestRecord, type ResponseExample, type Tab } from '../../bindings/schemo/internal/domain'
-import { Drafts, type NodeEditor } from '../../bindings/schemo/internal/request'
+import { TabKind, type CollectionNode, type Draft, type DraftID, type Record as RequestRecord, type ResponseExample, type Tab } from '../../bindings/schemo/internal/domain'
+import { Drafts } from '../../bindings/schemo/internal/request'
 import type { RequestSource } from '../lib/requestSource'
 import { freshResponseView, type ResponseViewState } from '../lib/responseView'
 import { t } from '../i18n'
@@ -22,10 +22,9 @@ export interface TabInstance {
  *  editing are the draft's own. */
 export interface RequestInstance extends TabInstance {
   kind: typeof TabKind.TabKindRequest
-  node: Ref<NodeEditor | null>
+  node: Ref<CollectionNode | null>
   draft: ReturnType<typeof useDraft>
   responseView: Ref<ResponseViewState>
-  dirty: ComputedRef<boolean>
   saveNode(): Promise<boolean>
   discardNode(): Promise<boolean>
   unsaved: ComputedRef<boolean>
@@ -78,7 +77,7 @@ export function draftById(id: DraftID): Draft | null {
 
 /** The open tabs editing one of these saved requests. */
 export function editorsOf(ids: ReadonlySet<string>): RequestInstance[] {
-  return [...openRequests()].filter(({ node }) => node.value && ids.has(node.value.node.id))
+  return [...openRequests()].filter(({ node }) => node.value && ids.has(node.value.id))
 }
 
 /** The instance that owns a send — the one that claimed it, and the one the answer belongs to. */
@@ -162,7 +161,7 @@ export function keepOnly(ids: string[]) {
   }
 }
 
-/** Writes every draft's owed keystrokes home — the window is hiding, or the workspace is changing. */
+/** Writes down every draft's last keystrokes: the window is hiding, or the workspace is changing. */
 export async function flushAll() {
   for (const { draft } of openRequests()) await draft.flush()
 }
@@ -201,10 +200,10 @@ export async function reloadScripts() {
 export function askUnsaved(tabId: string): Promise<boolean> {
   const instance = requestOf(tabId)
   if (!instance?.unsaved.value) return Promise.resolve(true)
-  const bound = instance.node.value !== null
-  const name = bound ? instance.node.value?.node.name || t('collections.unnamedRequest') : ''
+  const node = instance.node.value
+  const name = node ? node.name || t('collections.unnamedRequest') : ''
   if (leavePending.value) return Promise.resolve(false)
-  return new Promise((resolve) => (leavePending.value = { name, tabId, draft: !bound, resolve }))
+  return new Promise((resolve) => (leavePending.value = { name, tabId, draft: !node, resolve }))
 }
 
 export async function answerUnsaved(action: 'save' | 'discard' | 'cancel') {
@@ -214,7 +213,6 @@ export async function answerUnsaved(action: 'save' | 'discard' | 'cancel') {
   if (action === 'cancel') return pending.resolve(false)
   const instance = requestOf(pending.tabId)
   if (!pending.draft && instance?.node.value) {
-    // "Don't save" throws the edit away: the node is opened anew from what is in the tree.
     pending.resolve(action === 'save' ? await instance.saveNode() : await instance.discardNode())
     return
   }
@@ -227,21 +225,21 @@ export async function answerUnsaved(action: 'save' | 'discard' | 'cancel') {
  *  answers that are the tab's rather than the draft's. */
 export function paneSource(instance: RequestInstance) {
   // What the pane has no business with: the buffer's own plumbing and the send's bookkeeping.
-  const { load, abandon, sentIds, claim, finishSend, startSeed, chain, current, ...draft } = instance.draft
+  const { load, settle, discard, abandon, sentIds, claim, finishSend, follow, chain, current, ...draft } = instance.draft
 
   return reactive({
     ...draft,
     draftSnapshot: () => current.value,
     draftId: computed(() => current.value?.id ?? null),
-    nodeId: computed(() => instance.node.value?.node.id ?? null),
+    nodeId: computed(() => instance.node.value?.id ?? null),
     // Bound to a saved request: it can inherit auth, and it is saved in place rather than as new.
     bound: computed(() => instance.node.value !== null),
-    bodyFields: computed(() => instance.node.value?.node.bodyFields ?? []),
+    bodyFields: computed(() => instance.node.value?.bodyFields ?? []),
     responses: instance.responses,
     saveExamples: instance.saveExamples,
     flushExamples: instance.flushExamples,
     saveNode: instance.saveNode,
-    dirty: instance.dirty,
+    dirty: instance.draft.changed,
     record: instance.response,
     responseView: instance.responseView,
     setResponseView: (partial: Partial<ResponseViewState>) => {
@@ -252,26 +250,29 @@ export function paneSource(instance: RequestInstance) {
 
 function requestInstance(tab: Tab): RequestInstance {
   let closed = false
-  const node = ref<NodeEditor | null>(null)
+  const node = ref<CollectionNode | null>(null)
 
   const shown = useShownRecord(() => closed)
   // Every request tab starts with a read, except a blank one Go has just made.
   const reading = ref(!bornEmpty.delete(tab.id))
   const responseView = ref<ResponseViewState>(freshResponseView())
-  const bound = () => Boolean(tab.ref)
+  // A saved request's draft goes by the request's own id.
+  const id = () => (tab.ref || tab.draftId) as DraftID
 
   const draft = useDraft({
-    persisted: () => !bound(),
     finished: shown.show,
-    scriptsLevel: () => (bound() ? (tab.ref ?? null) : String(tab.draftId)),
+    scriptsLevel: id,
   })
 
   const { responses, saveExamples, flushExamples } = useNodeExamples(node)
 
-  // The node the tab edits, as the tree has it now, and the draft it opens with.
-  function adopt(opened: NodeEditor) {
-    node.value = opened
-    draft.load(opened.draft)
+  async function read(): Promise<boolean> {
+    const call = Drafts.Open(id())
+    const opened = await callOrToast(call, tab.ref ? 'collections.readFailed' : 'request.readFailed')
+    if (!opened || closed) return false
+    node.value = opened.node ?? null
+    draft.load(opened)
+    return true
   }
 
   // One reading even under two askers — the strip warms the tab and the pane opens it in the same
@@ -284,15 +285,7 @@ function requestInstance(tab: Tab): RequestInstance {
     if (opening) return opening
     opening = (async () => {
       try {
-        if (bound()) {
-          const opened = await callOrToast(Drafts.OpenNode(tab.ref ?? ''), 'collections.readFailed')
-          if (opened && !closed) adopt(opened)
-          return
-        }
-        const id = tab.draftId
-        if (!id) return
-        const loaded = await callOrToast(Drafts.Open(id), 'request.readFailed')
-        if (loaded && !closed) draft.load(loaded)
+        if (id()) await read()
       } finally {
         opening = null
       }
@@ -302,25 +295,25 @@ function requestInstance(tab: Tab): RequestInstance {
 
   // Saving is its own gesture: sending a bound request does not write it into the collection.
   async function saveNode() {
+    // A draft write still under way would bring back the edits this save ends.
+    await draft.flush()
     const edited = draft.current.value
     if (!node.value || !edited || closed) return false
     const saved = await callOrToast(Drafts.SaveNode(edited), 'collections.saveFailed')
     if (!saved || closed) return false
-    adopt({ ...saved, draft: { ...saved.draft, inactiveProtocols: edited.inactiveProtocols } })
+    node.value = saved.node ?? null
+    draft.settle(saved, edited)
     return true
   }
 
+  /** Goes back to the request as it is saved, without the edits. */
   async function discardNode() {
-    if (closed) return false
-    const opened = await callOrToast(Drafts.OpenNode(tab.ref ?? ''), 'collections.readFailed')
-    if (!opened || closed) return false
-    adopt(opened)
-    return true
+    if (closed || !(await draft.discard())) return false
+    return read()
   }
 
-  const dirty = computed(() => draft.changed.value)
   const unsaved = computed(() =>
-    dirty.value && (node.value !== null || (!tab.preview && !!draft.current.value?.url))
+    draft.changed.value && (node.value !== null || (!tab.preview && !!draft.current.value?.url))
   )
   const instance: RequestInstance = {
     kind: TabKind.TabKindRequest,
@@ -331,7 +324,6 @@ function requestInstance(tab: Tab): RequestInstance {
     discardNode,
     unsaved,
     record: shown.record,
-    dirty,
     warm: open,
     async ensure() {
       // Taken before the tab opens, so that a record shown meanwhile is not overwritten by this one.

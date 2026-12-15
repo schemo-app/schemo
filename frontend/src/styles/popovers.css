@@ -73,19 +73,6 @@
   max-height: min(30rem, var(--reka-popover-content-available-height));
 }
 
-.navigation-popover-search {
-  @apply flex items-center flex-none text-text-tertiary;
-  height: 2.375rem;
-  gap: 0.5rem;
-  padding: 0 0.75rem;
-  box-shadow: inset 0 -1px 0 var(--border);
-}
-
-.navigation-popover-search input {
-  @apply flex-1 min-w-0 border-0 bg-transparent outline-none text-text;
-  font: inherit;
-}
-
 .navigation-popover-count {
   flex: none;
   font-size: var(--text-12);

@@ -102,7 +102,7 @@ const allViews = computed(() =>
     const active = tab.id === tabs.activeId
     const carrying = !!carried.value
     const over = hovered.value === tab.id && !carrying
-    const dirty = request?.dirty.value ?? false
+    const dirty = request?.draft.changed.value ?? false
     const fixed = isCompactTab(tab)
     const slot = fixed ? undefined : row.slotOf(tab.id)
     const tiny = !!slot?.tiny
@@ -114,7 +114,7 @@ const allViews = computed(() =>
       active,
       dirty,
       draft,
-      node: node?.node ?? null,
+      node,
       ...view,
       pinEnd: fixed && !isCompactTab(ordered.value[position + 1] ?? { pinned: false, kind: TabKind.TabKindRequest }),
       pill: over && !active,

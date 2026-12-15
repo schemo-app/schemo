@@ -39,11 +39,15 @@ func NewWorkspaces(
 	}
 }
 
-// Start points the app at the last workspace, or the oldest when "reopen the last workspace" is off.
-// It runs once at launch, so a switch later is not undone.
+// Start points the app at the last workspace, or the oldest when "reopen the last workspace" is off,
+// and clears what the last run left behind. It runs once at launch, so a switch later is not undone
+// and no draft is being made meanwhile.
 //
 //wails:ignore
 func (s *Workspaces) Start(ctx context.Context) error {
+	if err := s.store.DropStrayDrafts(ctx); err != nil {
+		return err
+	}
 	reopen, err := s.store.ReopenLast(ctx)
 	if err != nil {
 		return err
@@ -390,33 +394,13 @@ type InviteOutcome struct {
 	Failure *domain.Failure `json:"failure,omitempty"`
 }
 
-// Tabs is the strip of the workspace on screen as the window left it. Tab drafts that no tab
-// names any more (a run that ended before the window discarded them) are deleted on the way.
+// Tabs is the strip of the workspace on screen as the window left it.
 func (s *Workspaces) Tabs(ctx context.Context) (domain.Strip, error) {
 	active, err := s.store.ActiveWorkspace(ctx)
 	if err != nil {
 		return domain.Strip{}, err
 	}
-	strip, err := s.store.Strip(ctx, active)
-	if err != nil {
-		return domain.Strip{}, err
-	}
-	named := map[domain.DraftID]bool{}
-	for _, tab := range strip.Tabs {
-		named[tab.DraftID] = true
-	}
-	drafts, err := s.store.DraftIDs(ctx, active)
-	if err != nil {
-		return domain.Strip{}, err
-	}
-	for _, id := range drafts {
-		if domain.IsTabDraft(id) && !named[id] {
-			if err := s.store.DeleteDraft(ctx, active, id); err != nil {
-				return domain.Strip{}, err
-			}
-		}
-	}
-	return strip, nil
+	return s.store.Strip(ctx, active)
 }
 
 // SaveTabs stores the strip of the workspace it names. The workspace travels with the strip

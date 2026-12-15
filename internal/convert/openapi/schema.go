@@ -1,369 +1,459 @@
 package openapi
 
 import (
+	"bytes"
 	"cmp"
-	"maps"
+	"encoding/json"
 	"slices"
 	"strings"
 
 	"schemo/internal/domain"
 )
 
-// What a schema's field list may hold: deep enough for any body a person reads, and bounded for
-// schemas that lead back into themselves.
+// What a walk through schemas may reach: deep enough for any body a person reads, and bounded for
+// schemas that lead into each other.
 const (
-	maxFieldDepth = 6
-	maxFields     = 500
+	maxDepth  = 6
+	maxFields = 500
+	// maxValues bounds a body built from a schema whose fields all lead to more fields.
+	maxValues = 2000
 )
 
-// schemaOf reads what a schema declares about one value. A schema made of parts (allOf), or of
-// a type and null (3.1 type lists, anyOf/oneOf with null), is read as the one value it describes.
-func schemaOf(schema map[string]any, required bool) domain.Schema {
-	schema = flatten(schema)
-	out := domain.Schema{Required: required}
-	if schema == nil {
-		return out
-	}
-	out.Type, out.Nullable = typeOf(schema)
-	out.Format = text(schema["format"])
-	if out.Type == "array" {
-		if items, ok := schema["items"].(map[string]any); ok {
-			items = flatten(items)
-			out.Items, _ = typeOf(items)
-		}
-	}
-	out.Nullable = out.Nullable || schema["nullable"] == true || schema["x-nullable"] == true
-	out.Deprecated = schema["deprecated"] == true
-	if values, ok := schema["enum"].([]any); ok {
-		for _, value := range values {
-			if value != nil {
-				out.Enum = append(out.Enum, domain.ValueText(value))
-			}
-		}
-	}
-	if value, ok := schema["default"]; ok && value != nil {
-		out.Default = domain.ValueText(value)
-	}
-	if value, ok := schema["example"]; ok && value != nil {
-		out.Example = domain.ValueText(value)
-	} else if values, ok := schema["examples"].([]any); ok && len(values) > 0 && values[0] != nil {
-		out.Example = domain.ValueText(values[0])
-	}
-	out.Minimum = number(schema["minimum"])
-	out.Maximum = number(schema["maximum"])
-	out.MinLength = count(schema["minLength"])
-	out.MaxLength = count(schema["maxLength"])
-	out.MinItems = count(schema["minItems"])
-	out.MaxItems = count(schema["maxItems"])
-	return out
+// schema is a JSON Schema as far as a request goes: its type and what bounds it, the fields of an
+// object, the elements of an array, and the parts it is composed of.
+type schema struct {
+	Ref         string            `json:"$ref,omitempty"`
+	Type        types             `json:"type,omitempty"`
+	Format      string            `json:"format,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Nullable    bool              `json:"nullable,omitempty"`
+	XNullable   bool              `json:"x-nullable,omitempty"`
+	Deprecated  bool              `json:"deprecated,omitempty"`
+	Items       *schema           `json:"items,omitempty"`
+	Properties  properties        `json:"properties,omitzero"`
+	Required    []string          `json:"required,omitempty"`
+	AllOf       []*schema         `json:"allOf,omitempty"`
+	AnyOf       []*schema         `json:"anyOf,omitempty"`
+	OneOf       []*schema         `json:"oneOf,omitempty"`
+	Enum        []json.RawMessage `json:"enum,omitempty"`
+	Default     json.RawMessage   `json:"default,omitempty"`
+	Example     json.RawMessage   `json:"example,omitempty"`
+	Examples    []json.RawMessage `json:"examples,omitempty"`
+	Minimum     *float64          `json:"minimum,omitempty"`
+	Maximum     *float64          `json:"maximum,omitempty"`
+	MinLength   *int64            `json:"minLength,omitempty"`
+	MaxLength   *int64            `json:"maxLength,omitempty"`
+	MinItems    *int64            `json:"minItems,omitempty"`
+	MaxItems    *int64            `json:"maxItems,omitempty"`
 }
 
-// typeOf is a schema's type and whether it also admits null. A schema with no type but with
-// properties is an object; one with items, an array.
-func typeOf(schema map[string]any) (string, bool) {
-	switch typed := schema["type"].(type) {
-	case string:
-		return typed, false
-	case []any:
-		var kinds []string
-		nullable := false
-		for _, one := range typed {
-			if kind := text(one); kind == "null" {
-				nullable = true
-			} else if kind != "" {
-				kinds = append(kinds, kind)
-			}
-		}
-		return strings.Join(kinds, " | "), nullable
-	}
-	if _, ok := schema["properties"].(map[string]any); ok {
-		return "object", false
-	}
-	if _, ok := schema["items"].(map[string]any); ok {
-		return "array", false
-	}
-	return "", false
-}
+// types is a schema's `type`: one name, or (3.1) a list of names that may hold "null".
+type types []string
 
-// flatten reads a schema of parts as one: allOf merged, and an anyOf or oneOf whose choices are one
-// schema and null read as that schema, nullable. Other choices keep their first object, so that a
-// page lists the fields of the shape most bodies take.
-func flatten(schema map[string]any) map[string]any {
-	return flattenDepth(schema, 0)
-}
-
-func flattenDepth(schema map[string]any, depth int) map[string]any {
-	if schema == nil || depth > maxFieldDepth {
-		return schema
-	}
-	parts, hasAll := schema["allOf"].([]any)
-	choices, hasChoice := schema["anyOf"].([]any)
-	if !hasChoice {
-		choices, hasChoice = schema["oneOf"].([]any)
-	}
-	if !hasAll && !hasChoice {
-		return schema
-	}
-
-	out := map[string]any{}
-	properties := map[string]any{}
-	var order []any
-	var required []any
-	take := func(part map[string]any) {
-		part = flattenDepth(part, depth+1)
-		for key, value := range part {
-			switch key {
-			case "properties":
-				own, _ := value.(map[string]any)
-				for _, name := range propertyNames(part) {
-					if _, seen := properties[name]; !seen {
-						order = append(order, name)
-					}
-					properties[name] = own[name]
-				}
-			case "required":
-				list, _ := value.([]any)
-				required = append(required, list...)
-			case propertyOrder, "allOf", "anyOf", "oneOf":
-			default:
-				if _, set := out[key]; !set {
-					out[key] = value
-				}
-			}
-		}
-	}
-
-	if hasChoice {
-		var picked map[string]any
-		nullable := false
-		for _, one := range choices {
-			choice, _ := one.(map[string]any)
-			if choice == nil {
-				continue
-			}
-			if kind, _ := choice["type"].(string); kind == "null" {
-				nullable = true
-				continue
-			}
-			if picked == nil {
-				picked = choice
-			}
-		}
-		if picked != nil {
-			take(picked)
-		}
-		if nullable {
-			out["nullable"] = true
-		}
-	}
-	for _, one := range parts {
-		if part, ok := one.(map[string]any); ok {
-			take(part)
-		}
-	}
-	// The schema's own words (a description, nullable) come after its parts and win over them.
-	own := maps.Clone(schema)
-	delete(own, "allOf")
-	delete(own, "anyOf")
-	delete(own, "oneOf")
-	for key, value := range own {
-		switch key {
-		case "properties", "required", propertyOrder:
-			take(map[string]any{key: value, propertyOrder: schema[propertyOrder]})
-		default:
-			out[key] = value
-		}
-	}
-	if len(properties) > 0 {
-		out["properties"] = properties
-		out[propertyOrder] = order
-	}
-	if len(required) > 0 {
-		out["required"] = required
-	}
-	return out
-}
-
-// propertyNames are a schema's properties in the order the document writes them; ones the decoder
-// did not see the order of come after, by name.
-func propertyNames(schema map[string]any) []string {
-	properties, _ := schema["properties"].(map[string]any)
-	if len(properties) == 0 {
+func (t *types) UnmarshalJSON(data []byte) error {
+	var one string
+	if json.Unmarshal(data, &one) == nil {
+		*t = types{one}
 		return nil
 	}
-	var out []string
-	seen := map[string]bool{}
-	if order, ok := schema[propertyOrder].([]any); ok {
-		for _, one := range order {
-			name := text(one)
-			if _, declared := properties[name]; declared && !seen[name] {
-				seen[name] = true
-				out = append(out, name)
-			}
+	var list []string
+	_ = json.Unmarshal(data, &list)
+	*t = list
+	return nil
+}
+
+func (t types) MarshalJSON() ([]byte, error) {
+	if len(t) == 1 {
+		return json.Marshal(t[0])
+	}
+	return json.Marshal([]string(t))
+}
+
+// name is the type the list names besides null, several joined as one.
+func (t types) name() string {
+	return strings.Join(slices.DeleteFunc(slices.Clone(t), func(one string) bool { return one == "null" }), " | ")
+}
+
+// properties are an object's fields in the order the document lists them.
+type properties struct {
+	names  []string
+	byName map[string]*schema
+}
+
+func (p *properties) UnmarshalJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return nil
+	}
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return nil
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil
+		}
+		field := &schema{}
+		decode(value, field)
+		name, _ := key.(string)
+		p.set(name, field)
+	}
+	return nil
+}
+
+func (p properties) MarshalJSON() ([]byte, error) {
+	var out bytes.Buffer
+	out.WriteByte('{')
+	for index, name := range p.names {
+		if index > 0 {
+			out.WriteByte(',')
+		}
+		key, _ := json.Marshal(name)
+		value, err := json.Marshal(p.byName[name])
+		if err != nil {
+			return nil, err
+		}
+		out.Write(key)
+		out.WriteByte(':')
+		out.Write(value)
+	}
+	out.WriteByte('}')
+	return out.Bytes(), nil
+}
+
+// set puts a field in: a new name goes last, a name already there keeps its place.
+func (p *properties) set(name string, field *schema) {
+	if p.byName == nil {
+		p.byName = map[string]*schema{}
+	}
+	if _, seen := p.byName[name]; !seen {
+		p.names = append(p.names, name)
+	}
+	p.byName[name] = field
+}
+
+// kind is the schema's type, an object where it has fields and an array where it has items.
+func (s *schema) kind() string {
+	switch {
+	case len(s.Type) > 0:
+		return s.Type.name()
+	case len(s.Properties.names) > 0:
+		return "object"
+	case s.Items != nil:
+		return "array"
+	}
+	return ""
+}
+
+func (s *schema) composed() bool {
+	return s.Ref != "" || len(s.AllOf) > 0 || len(s.AnyOf) > 0 || len(s.OneOf) > 0
+}
+
+// flat reads a schema as the one value it describes: its reference followed, allOf merged, and an
+// anyOf or oneOf read as its first choice that is not null. seen holds the references entered on
+// the way here; meeting one again is a schema leading back into itself, read as nothing, and what
+// flat answers carries the ones it entered for the walk below it.
+func (r *reader) flat(s *schema, seen []string) (*schema, []string) {
+	if s == nil || !s.composed() {
+		return s, seen
+	}
+	var parts []*schema
+	if s.Ref != "" {
+		if slices.Contains(seen, s.Ref) {
+			return &schema{}, seen
+		}
+		seen = append(slices.Clone(seen), s.Ref)
+		// A reference is made flat once: schemas composed of each other would otherwise be merged
+		// again on every path through them.
+		target, done := r.refs.flat[s.Ref]
+		if !done {
+			target, _ = r.flat(r.refs.schema(s.Ref), seen)
+			r.refs.flat[s.Ref] = target
+		}
+		if target != nil {
+			parts = append(parts, target)
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(properties)) {
-		if !seen[name] {
-			out = append(out, name)
+	parts = append(parts, s.AllOf...)
+	nullable := false
+	var picked *schema
+	for _, choice := range append(slices.Clone(s.AnyOf), s.OneOf...) {
+		switch {
+		case choice == nil:
+		case slices.Equal(choice.Type, types{"null"}):
+			nullable = true
+		case picked == nil:
+			picked = choice
 		}
 	}
+	if picked != nil {
+		parts = append(parts, picked)
+	}
+
+	// The schema's own words win over its parts', and a part's example stands for the whole only
+	// where the part is all there is.
+	out := *s
+	out.Ref, out.AllOf, out.AnyOf, out.OneOf = "", nil, nil, nil
+	out.Properties, out.Required = properties{}, nil
+	single := len(parts) == 1 && len(s.Properties.names) == 0
+	for _, part := range parts {
+		part, seen = r.flat(part, seen)
+		out.fill(part, single)
+		for _, name := range part.Properties.names {
+			out.Properties.set(name, part.Properties.byName[name])
+		}
+		out.Required = append(out.Required, part.Required...)
+	}
+	for _, name := range s.Properties.names {
+		out.Properties.set(name, s.Properties.byName[name])
+	}
+	out.Required = append(out.Required, s.Required...)
+	out.Nullable = out.Nullable || nullable
+	return &out, seen
+}
+
+// fill takes from a part what the schema does not say itself.
+func (s *schema) fill(part *schema, example bool) {
+	if len(s.Type) == 0 {
+		s.Type = part.Type
+	}
+	s.Format = cmp.Or(s.Format, part.Format)
+	s.Description = cmp.Or(s.Description, part.Description)
+	s.Nullable = s.Nullable || part.Nullable || part.XNullable
+	s.Deprecated = s.Deprecated || part.Deprecated
+	s.Items = cmp.Or(s.Items, part.Items)
+	s.Enum = firstSet(s.Enum, part.Enum)
+	s.Minimum = cmp.Or(s.Minimum, part.Minimum)
+	s.Maximum = cmp.Or(s.Maximum, part.Maximum)
+	s.MinLength = cmp.Or(s.MinLength, part.MinLength)
+	s.MaxLength = cmp.Or(s.MaxLength, part.MaxLength)
+	s.MinItems = cmp.Or(s.MinItems, part.MinItems)
+	s.MaxItems = cmp.Or(s.MaxItems, part.MaxItems)
+	if example {
+		s.Default = firstSet(s.Default, part.Default)
+		s.Example = firstSet(s.Example, part.Example)
+		s.Examples = firstSet(s.Examples, part.Examples)
+	}
+}
+
+// firstSet is cmp.Or for lists.
+func firstSet[S ~[]E, E any](own, part S) S {
+	if len(own) > 0 {
+		return own
+	}
+	return part
+}
+
+// schemaOf reads what a schema declares about one value, the schema made flat first.
+func (r *reader) schemaOf(s *schema, required bool) domain.Schema {
+	s, seen := r.flat(s, nil)
+	out := domain.Schema{Required: required}
+	if s == nil {
+		return out
+	}
+	out.Type = s.kind()
+	out.Nullable = s.Nullable || s.XNullable || slices.Contains(s.Type, "null")
+	out.Format = s.Format
+	if out.Type == "array" {
+		if items, _ := r.flat(s.Items, seen); items != nil {
+			out.Items = items.kind()
+		}
+	}
+	out.Deprecated = s.Deprecated
+	for _, value := range s.Enum {
+		if one := text(value); one != "" {
+			out.Enum = append(out.Enum, one)
+		}
+	}
+	out.Default = text(s.Default)
+	out.Example = text(s.Example)
+	if out.Example == "" && len(s.Examples) > 0 {
+		out.Example = text(s.Examples[0])
+	}
+	out.Minimum, out.Maximum = s.Minimum, s.Maximum
+	out.MinLength, out.MaxLength = s.MinLength, s.MaxLength
+	out.MinItems, out.MaxItems = s.MinItems, s.MaxItems
 	return out
 }
 
 // fieldsOf lists a body's fields, nested ones by their path: an object's fields under `name.`, and
 // the fields of each object of an array under `name[].`. A body that is an array of objects lists
 // the fields of its objects under `[].`.
-func fieldsOf(schema map[string]any) []domain.SchemaField {
-	schema = flatten(schema)
-	if schema == nil {
+func (r *reader) fieldsOf(s *schema) []domain.SchemaField {
+	s, seen := r.flat(s, nil)
+	if s == nil {
 		return nil
 	}
 	var out []domain.SchemaField
-	if kind, _ := typeOf(schema); kind == "array" {
-		items, _ := schema["items"].(map[string]any)
-		collectFields(&out, flatten(items), "[].", 0)
+	if s.kind() == "array" {
+		items, seen := r.flat(s.Items, seen)
+		r.collectFields(&out, items, seen, "[].", 0)
 		return out
 	}
-	collectFields(&out, schema, "", 0)
+	r.collectFields(&out, s, seen, "", 0)
 	return out
 }
 
-func collectFields(out *[]domain.SchemaField, schema map[string]any, prefix string, depth int) {
-	if schema == nil || depth > maxFieldDepth {
+func (r *reader) collectFields(out *[]domain.SchemaField, s *schema, seen []string, prefix string, depth int) {
+	if s == nil || depth > maxDepth {
 		return
 	}
-	properties, _ := schema["properties"].(map[string]any)
-	required := map[string]bool{}
-	if list, ok := schema["required"].([]any); ok {
-		for _, name := range list {
-			required[text(name)] = true
-		}
-	}
-	for _, name := range propertyNames(schema) {
+	for _, name := range s.Properties.names {
 		if len(*out) >= maxFields {
 			return
 		}
-		field := flatten(asObject(properties[name]))
-		described := schemaOf(field, required[name])
+		field, below := r.flat(s.Properties.byName[name], seen)
+		if field == nil {
+			continue
+		}
+		described := r.schemaOf(field, slices.Contains(s.Required, name))
 		*out = append(*out, domain.SchemaField{
 			Name:        prefix + name,
-			Description: strings.TrimSpace(text(field["description"])),
+			Description: strings.TrimSpace(field.Description),
 			Schema:      described,
 		})
 		switch described.Type {
 		case "object":
-			collectFields(out, field, prefix+name+".", depth+1)
+			r.collectFields(out, field, below, prefix+name+".", depth+1)
 		case "array":
-			items := flatten(asObject(field["items"]))
-			if kind, _ := typeOf(items); kind == "object" {
-				collectFields(out, items, prefix+name+"[].", depth+1)
+			if items, under := r.flat(field.Items, below); items != nil && items.kind() == "object" {
+				r.collectFields(out, items, under, prefix+name+"[].", depth+1)
 			}
 		}
 	}
 }
 
-func asObject(value any) map[string]any {
-	object, _ := value.(map[string]any)
-	return object
+// skeleton is a body built from a schema: the shape the document describes, with its examples where
+// it gives them and empty values elsewhere. It is what a person edits before sending, and it says
+// which fields the document expects.
+func (r *reader) skeleton(s *schema) string {
+	left := maxValues
+	value := r.sample(s, nil, 0, &left)
+	if value == nil {
+		return ""
+	}
+	encoded, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
 }
 
-func text(value any) string {
-	typed, _ := value.(string)
-	return typed
-}
-
-func number(value any) *float64 {
-	if typed, ok := value.(float64); ok {
-		return new(typed)
+func (r *reader) sample(s *schema, seen []string, depth int, left *int) any {
+	s, seen = r.flat(s, seen)
+	if s == nil || depth > maxDepth || *left <= 0 {
+		return nil
+	}
+	*left--
+	if len(s.Example) > 0 {
+		return s.Example
+	}
+	if len(s.Default) > 0 {
+		return s.Default
+	}
+	switch kind, _, _ := strings.Cut(s.kind(), " | "); kind {
+	case "object", "":
+		if len(s.Properties.names) == 0 {
+			return nil
+		}
+		out := object{}
+		for _, name := range s.Properties.names {
+			out.keys = append(out.keys, name)
+			out.values = append(out.values, r.sample(s.Properties.byName[name], seen, depth+1, left))
+		}
+		return out
+	case "array":
+		if s.Items == nil {
+			return []any{}
+		}
+		return []any{r.sample(s.Items, seen, depth+1, left)}
+	case "integer", "number":
+		return 0
+	case "boolean":
+		return true
+	case "string":
+		return "string"
 	}
 	return nil
 }
 
-func count(value any) *int64 {
-	if typed, ok := value.(float64); ok && typed >= 0 && typed == float64(int64(typed)) {
-		return new(int64(typed))
-	}
-	return nil
+// object is a JSON object that keeps its keys in the order they were put in.
+type object struct {
+	keys   []string
+	values []any
 }
 
-// schemaMap writes a schema back as the document would declare it.
-func schemaMap(schema domain.Schema) map[string]any {
-	out := map[string]any{}
-	set := func(key string, value any, present bool) {
-		if present {
-			out[key] = value
+func (o object) MarshalJSON() ([]byte, error) {
+	var out bytes.Buffer
+	out.WriteByte('{')
+	for index, key := range o.keys {
+		if index > 0 {
+			out.WriteByte(',')
 		}
-	}
-	set("type", schema.Type, schema.Type != "" && !strings.Contains(schema.Type, " | "))
-	set("format", schema.Format, schema.Format != "")
-	if schema.Type == "array" {
-		out["items"] = map[string]any{"type": cmp.Or(schema.Items, "string")}
-	}
-	set("nullable", true, schema.Nullable)
-	set("deprecated", true, schema.Deprecated)
-	if len(schema.Enum) > 0 {
-		values := make([]any, len(schema.Enum))
-		for index, value := range schema.Enum {
-			values[index] = value
+		name, _ := json.Marshal(key)
+		value, err := json.Marshal(o.values[index])
+		if err != nil {
+			return nil, err
 		}
-		out["enum"] = values
+		out.Write(name)
+		out.WriteByte(':')
+		out.Write(value)
 	}
-	set("default", schema.Default, schema.Default != "")
-	set("example", schema.Example, schema.Example != "")
-	set("minimum", deref(schema.Minimum), schema.Minimum != nil)
-	set("maximum", deref(schema.Maximum), schema.Maximum != nil)
-	set("minLength", deref(schema.MinLength), schema.MinLength != nil)
-	set("maxLength", deref(schema.MaxLength), schema.MaxLength != nil)
-	set("minItems", deref(schema.MinItems), schema.MinItems != nil)
-	set("maxItems", deref(schema.MaxItems), schema.MaxItems != nil)
+	out.WriteByte('}')
+	return out.Bytes(), nil
+}
+
+// formRows reads a form schema's fields as the rows a form would have.
+func (r *reader) formRows(s *schema) []domain.FormRow {
+	s, seen := r.flat(s, nil)
+	if s == nil {
+		return nil
+	}
+	var out []domain.FormRow
+	for _, name := range s.Properties.names {
+		field, _ := r.flat(s.Properties.byName[name], seen)
+		row := domain.FormRow{Name: name, Enabled: true}
+		if field != nil && field.Format == "binary" {
+			row.File = true
+		} else {
+			row.Value = r.schemaValue(field)
+		}
+		out = append(out, row)
+	}
 	return out
 }
 
-// fieldsSchema writes a body's fields back as one schema, nesting each field under the object its
-// path names. A field whose parent is not listed before it is left out.
-func fieldsSchema(fields []domain.SchemaField) map[string]any {
-	root := map[string]any{"type": "object"}
-	holders := map[string]map[string]any{"": root}
-	if slices.ContainsFunc(fields, func(field domain.SchemaField) bool { return strings.HasPrefix(field.Name, "[].") }) {
-		items := map[string]any{"type": "object"}
-		root = map[string]any{"type": "array", "items": items}
-		holders = map[string]map[string]any{"[]": items}
+// schemaValue is a scalar from a schema as the text a row carries: an example, a default, the
+// first of its values, or nothing at all.
+func (r *reader) schemaValue(s *schema) string {
+	s, _ = r.flat(s, nil)
+	if s == nil {
+		return ""
 	}
-	for _, field := range fields {
-		parent, name := "", field.Name
-		if at := strings.LastIndexByte(field.Name, '.'); at >= 0 {
-			parent, name = field.Name[:at], field.Name[at+1:]
-		}
-		holder := holders[parent]
-		if holder == nil || name == "" {
-			continue
-		}
-		schema := schemaMap(field.Schema)
-		if field.Description != "" {
-			schema["description"] = field.Description
-		}
-		properties, _ := holder["properties"].(map[string]any)
-		if properties == nil {
-			properties = map[string]any{}
-			holder["properties"] = properties
-		}
-		properties[name] = schema
-		if field.Schema.Required {
-			required, _ := holder["required"].([]any)
-			holder["required"] = append(required, name)
-		}
-		holders[field.Name] = schema
-		if items, ok := schema["items"].(map[string]any); ok {
-			holders[field.Name+"[]"] = items
+	for _, value := range [][]json.RawMessage{{s.Example}, s.Examples, {s.Default}, s.Enum} {
+		if len(value) > 0 {
+			if one := text(value[0]); one != "" {
+				return one
+			}
 		}
 	}
-	return root
+	return ""
 }
 
-func deref[T any](value *T) T {
-	if value == nil {
-		var zero T
-		return zero
+// text is a value the document gives as the text a request carries: a string as itself, anything
+// else as the JSON it is written as.
+func text(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
 	}
-	return *value
+	var plain string
+	if json.Unmarshal(raw, &plain) == nil {
+		return plain
+	}
+	var compact bytes.Buffer
+	if json.Compact(&compact, raw) != nil {
+		return string(raw)
+	}
+	return compact.String()
 }

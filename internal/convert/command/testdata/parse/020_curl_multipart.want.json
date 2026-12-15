@@ -1,4 +1,15 @@
 {
-  "kind": "error",
-  "reason": "unsupported-multipart"
+  "kind": "ok",
+  "format": "curl",
+  "method": "POST",
+  "url": "https://api.example.com/upload",
+  "headers": [
+    [
+      "Content-Type",
+      "multipart/form-data"
+    ]
+  ],
+  "files": {
+    "file": "photo.png"
+  }
 }

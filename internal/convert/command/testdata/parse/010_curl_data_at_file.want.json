@@ -3,11 +3,6 @@
   "format": "curl",
   "method": "POST",
   "url": "https://api.example.com/articles",
-  "headers": [
-    [
-      "Content-Type",
-      "text/plain"
-    ]
-  ],
-  "body": "@payload.json"
+  "headers": [],
+  "bodyFile": "payload.json"
 }

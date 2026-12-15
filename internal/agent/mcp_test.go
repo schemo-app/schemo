@@ -19,102 +19,6 @@ import (
 	"schemo/internal/platform"
 )
 
-// The fake below is the port as the tests need it: a handful of workspaces and requests that never
-// change, and a send that is recorded rather than performed.
-type fakeTools struct {
-	WorkspaceTools
-	mu   sync.Mutex
-	sent []sent
-}
-
-func (f *fakeTools) Workspaces(context.Context) ([]Workspace, error) {
-	return []Workspace{
-		{ID: "s-personal", Name: "Personal", Kind: "personal"},
-		{ID: "s-team", Name: "Studio", Kind: "team"},
-	}, nil
-}
-
-func (f *fakeTools) Collections(_ context.Context, workspaceID string) ([]Collection, error) {
-	if workspaceID == "s-personal" {
-		return []Collection{{ID: "c-1", Workspace: "s-personal", Name: "Users", Requests: 1}}, nil
-	}
-	return []Collection{{ID: "c-2", Workspace: "s-team", Name: "Orders"}}, nil
-}
-
-func (f *fakeTools) Requests(_ context.Context, collectionID string) ([]Request, error) {
-	if collectionID != "c-1" {
-		return []Request{}, nil
-	}
-	return []Request{{
-		ID: "r-1", Workspace: "s-personal", Collection: "c-1", Name: "List users",
-		Method: "GET", URL: "https://api.example/users?token=••••",
-	}}, nil
-}
-
-func (f *fakeTools) Request(_ context.Context, id string) (Request, error) {
-	if id != "r-1" {
-		return Request{}, domain.ErrNotFound
-	}
-	return Request{
-		ID: "r-1", Workspace: "s-personal", Collection: "c-1", Name: "List users",
-		Method: "GET", URL: "https://api.example/users",
-		Headers: []Header{{Name: "Authorization", Value: "••••"}},
-	}, nil
-}
-
-func (f *fakeTools) History(_ context.Context, workspaceID string, _ int) ([]HistoryRow, error) {
-	if workspaceID != "s-personal" {
-		return []HistoryRow{}, nil
-	}
-	return []HistoryRow{{
-		ID: "rec-1", Workspace: "s-personal", Method: "GET", URL: "https://api.example/users",
-		Status: 200, StartedAt: 1000,
-	}}, nil
-}
-
-func (f *fakeTools) Response(_ context.Context, recordID string) (Response, error) {
-	if recordID != "rec-1" {
-		return Response{}, domain.ErrNotFound
-	}
-	return Response{Status: 200, Body: `{"data":[]}`, Workspace: "s-personal"}, nil
-}
-
-func (f *fakeTools) Send(_ context.Context, requestID, agent string) (Response, error) {
-	if requestID != "r-1" {
-		return Response{}, domain.ErrNotFound
-	}
-	f.mu.Lock()
-	f.sent = append(f.sent, sent{id: requestID, agent: agent})
-	f.mu.Unlock()
-	return Response{Status: 201, Body: `{"data":{"id":"1"}}`, Workspace: "s-personal"}, nil
-}
-
-// sent is one call: which request, and whose doing it was.
-type sent struct {
-	id    string
-	agent string
-}
-
-func (f *fakeTools) sentIDs() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := make([]string, 0, len(f.sent))
-	for _, one := range f.sent {
-		out = append(out, one.id)
-	}
-	return out
-}
-
-// sentBy is the agent the last send was attributed to.
-func (f *fakeTools) sentBy() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.sent) == 0 {
-		return ""
-	}
-	return f.sent[len(f.sent)-1].agent
-}
-
 // recorder is the bus as a test sees it: everything published, and the questions kept apart so a
 // test can wait for one without polling.
 type recorder struct {
@@ -163,15 +67,13 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-func start(t *testing.T, tools Tools, held domain.MCPSettings, bus *recorder) *MCP {
+func start(t *testing.T, app *app, held domain.MCPSettings, bus *recorder) *MCP {
 	t.Helper()
-	server := NewMCP(tools, bus, platform.BuildInfo{
-		Name: "Schemo", Slug: "schemo", Version: "0.0-test",
-	})
-	t.Cleanup(func() { _ = server.Shutdown(context.Background()) })
-	if err := server.Apply(held); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
+	tools := app.tools
+	server := NewMCP(tools.workspaces, tools.collections, tools.environments, tools.runs, tools.history, bus,
+		platform.BuildInfo{Name: "Schemo", Slug: "schemo", Version: "0.0-test"})
+	t.Cleanup(func() { _ = server.ServiceShutdown() })
+	server.Apply(held)
 	return server
 }
 
@@ -215,7 +117,7 @@ func call(t *testing.T, session *sdk.ClientSession, name string, args any) *sdk.
 
 func TestARightTokenIsTheOnlyWayIn(t *testing.T) {
 	port := freePort(t)
-	start(t, &fakeTools{}, on(port), newRecorder())
+	start(t, newApp(t), on(port), newRecorder())
 
 	post := func(token string) int {
 		body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
@@ -253,7 +155,7 @@ func TestARightTokenIsTheOnlyWayIn(t *testing.T) {
 // let in as one that writes `Bearer` is (RFC 9110 §11.1).
 func TestTheBearerSchemeIsReadWhateverItsCase(t *testing.T) {
 	port := freePort(t)
-	start(t, &fakeTools{}, on(port), newRecorder())
+	start(t, newApp(t), on(port), newRecorder())
 
 	post := func(header string) int {
 		req, err := http.NewRequest(http.MethodPost,
@@ -286,7 +188,7 @@ func TestTheBearerSchemeIsReadWhateverItsCase(t *testing.T) {
 // somebody configuring a client with nowhere to look.
 func TestARefusalSaysWhereTheTokenIs(t *testing.T) {
 	port := freePort(t)
-	start(t, &fakeTools{}, on(port), newRecorder())
+	start(t, newApp(t), on(port), newRecorder())
 
 	resp, err := http.Post(fmt.Sprintf("http://127.0.0.1:%d/mcp", port),
 		"application/json", strings.NewReader(`{}`))
@@ -312,12 +214,14 @@ func TestARefusalSaysWhereTheTokenIs(t *testing.T) {
 // works without a restart.
 func TestAReissuedTokenReplacesTheOldOneAtOnce(t *testing.T) {
 	port := freePort(t)
-	server := start(t, &fakeTools{}, on(port), newRecorder())
+	server := start(t, newApp(t), on(port), newRecorder())
 
 	session := dial(t, port, "sk-sch-testtoken", "Claude Desktop")
 	call(t, session, "workspaces", map[string]any{})
 
-	server.Rotate("sk-sch-second")
+	reissued := on(port)
+	reissued.Token = "sk-sch-second"
+	server.Apply(reissued)
 	if agents := server.Status().Agents; len(agents) != 0 {
 		t.Errorf("agents after the reissue = %+v, want nobody", agents)
 	}
@@ -347,7 +251,7 @@ func TestAReissuedTokenReplacesTheOldOneAtOnce(t *testing.T) {
 func TestAnAgentAppearsAfterItsFirstCall(t *testing.T) {
 	port := freePort(t)
 	bus := newRecorder()
-	server := start(t, &fakeTools{}, on(port), bus)
+	server := start(t, newApp(t), on(port), bus)
 
 	dial(t, port, "sk-sch-testtoken", "Claude Desktop")
 	if agents := server.Status().Agents; len(agents) != 0 {
@@ -373,7 +277,7 @@ func TestAnAgentAppearsAfterItsFirstCall(t *testing.T) {
 
 func TestDisconnectingAnAgentForgetsIt(t *testing.T) {
 	port := freePort(t)
-	server := start(t, &fakeTools{}, on(port), newRecorder())
+	server := start(t, newApp(t), on(port), newRecorder())
 
 	session := dial(t, port, "sk-sch-testtoken", "Cursor")
 	call(t, session, "workspaces", map[string]any{})
@@ -396,7 +300,8 @@ func TestReadingOnlyOffersNoSending(t *testing.T) {
 	port := freePort(t)
 	held := on(port)
 	held.Mode = domain.MCPRead
-	server := start(t, &fakeTools{}, held, newRecorder())
+	app := newApp(t)
+	server := start(t, app, held, newRecorder())
 
 	session := dial(t, port, "sk-sch-testtoken", "Cursor")
 	for tool, err := range session.Tools(context.Background(), nil) {
@@ -409,17 +314,15 @@ func TestReadingOnlyOffersNoSending(t *testing.T) {
 	}
 
 	// A direct call is refused as well: the tool is not there, and the client is told.
-	params := &sdk.CallToolParams{Name: "send_request", Arguments: map[string]any{"request": "r-1"}}
+	params := &sdk.CallToolParams{Name: "send_request", Arguments: map[string]any{"request": app.list}}
 	if _, err := session.CallTool(context.Background(), params); err == nil {
 		t.Error("a send was allowed by a server in reading-only mode")
 	}
 
 	// Flipping the switch mid-flight offers it, and calls it: the policy is read per call.
 	held.Mode = domain.MCPSend
-	if err := server.Apply(held); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	result := call(t, session, "send_request", map[string]any{"request": "r-1"})
+	server.Apply(held)
+	result := call(t, session, "send_request", map[string]any{"request": app.list})
 	if result.IsError {
 		t.Errorf("a send was refused after sending was allowed: %+v", result.Content)
 	}
@@ -434,21 +337,31 @@ func TestWorkspacesThePersonKeptHomeAreNotReachable(t *testing.T) {
 	port := freePort(t)
 	held := on(port)
 	held.AllWorkspaces = false
-	held.Workspaces = []string{"s-personal"}
-	server := start(t, &fakeTools{}, held, newRecorder())
+	held.Workspaces = []string{personal}
+	app := newApp(t)
+	server := start(t, app, held, newRecorder())
 
 	session := dial(t, port, "sk-sch-testtoken", "Cursor")
 
 	result := call(t, session, "workspaces", map[string]any{})
-	if !strings.Contains(structured(t, result), "s-personal") ||
-		strings.Contains(structured(t, result), "s-team") {
+	if !strings.Contains(structured(t, result), `"id":"personal"`) ||
+		strings.Contains(structured(t, result), "Studio") {
 		t.Errorf("workspaces = %s, want only the one that was allowed", structured(t, result))
 	}
 
-	if result := call(t, session, "collections", map[string]any{"workspace": "s-team"}); !result.IsError {
-		t.Error("a collection of a kept-home workspace was listed")
+	for tool, args := range map[string]map[string]any{
+		"collections":  {"workspace": team},
+		"requests":     {"request": app.order},
+		"send_request": {"request": app.order},
+	} {
+		if result := call(t, session, tool, args); !result.IsError {
+			t.Errorf("%s reached a kept-home workspace", tool)
+		}
 	}
-	if result := call(t, session, "send_request", map[string]any{"request": "r-1"}); result.IsError {
+	if result := call(t, session, "requests", map[string]any{"collection": app.orders}); !result.IsError {
+		t.Error("the requests of a kept-home workspace were listed")
+	}
+	if result := call(t, session, "send_request", map[string]any{"request": app.list}); result.IsError {
 		t.Error("a send in an allowed workspace was refused")
 	}
 	if len(server.Status().Agents) != 1 {
@@ -460,11 +373,11 @@ func TestWorkspacesThePersonKeptHomeAreNotReachable(t *testing.T) {
 // allows it, and a no leaves the request unsent.
 func TestASendWaitsForThePersonWhenTheyAskedToBeAsked(t *testing.T) {
 	port := freePort(t)
-	tools := &fakeTools{}
+	app := newApp(t)
 	bus := newRecorder()
 	held := on(port)
 	held.Ask = true
-	server := start(t, tools, held, bus)
+	server := start(t, app, held, bus)
 
 	session := dial(t, port, "sk-sch-testtoken", "Claude Desktop")
 
@@ -477,7 +390,7 @@ func TestASendWaitsForThePersonWhenTheyAskedToBeAsked(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		result, err := session.CallTool(ctx,
-			&sdk.CallToolParams{Name: "send_request", Arguments: map[string]any{"request": "r-1"}})
+			&sdk.CallToolParams{Name: "send_request", Arguments: map[string]any{"request": app.list}})
 		done <- outcome{result: result, err: err}
 	}()
 
@@ -490,7 +403,10 @@ func TestASendWaitsForThePersonWhenTheyAskedToBeAsked(t *testing.T) {
 	if ask.Agent != "Claude Desktop" || ask.Method != "GET" || ask.Name != "List users" {
 		t.Errorf("the question was %+v, want the agent and the request named", ask)
 	}
-	if len(tools.sentIDs()) != 0 {
+	if strings.Contains(ask.URL, "s3cret") {
+		t.Errorf("the question shows %q, want the secret masked", ask.URL)
+	}
+	if len(app.wire.urls()) != 0 {
 		t.Fatal("the request went out before the person answered")
 	}
 
@@ -503,13 +419,13 @@ func TestASendWaitsForThePersonWhenTheyAskedToBeAsked(t *testing.T) {
 		if got.result.IsError {
 			t.Fatalf("the send after a yes was an error: %+v", got.result.Content)
 		}
-		if sent := tools.sentIDs(); len(sent) != 1 || sent[0] != "r-1" {
+		if sent := app.wire.urls(); !slices.Equal(sent, []string{"https://api.example/users?token=s3cret"}) {
 			t.Errorf("sent = %+v, want the one request", sent)
 		}
-		// The send carries the name of whoever asked for it: that is what the record in the history
-		// is marked with, and there is no other place the difference is written down.
-		if by := tools.sentBy(); by != "Claude Desktop" {
-			t.Errorf("the send was attributed to %q, want the agent that asked", by)
+		// The record names whoever asked for the send: there is no other place it is written down.
+		records, err := app.tools.history.WorkspaceRecords(t.Context(), personal, 10)
+		if err != nil || len(records) != 1 || records[0].Agent != "Claude Desktop" {
+			t.Errorf("records = %+v, %v; want the send under the agent's name", records, err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the send never finished")
@@ -518,11 +434,11 @@ func TestASendWaitsForThePersonWhenTheyAskedToBeAsked(t *testing.T) {
 
 func TestASendThePersonRefusedDoesNotGoOut(t *testing.T) {
 	port := freePort(t)
-	tools := &fakeTools{}
+	app := newApp(t)
 	bus := newRecorder()
 	held := on(port)
 	held.Ask = true
-	server := start(t, tools, held, bus)
+	server := start(t, app, held, bus)
 
 	session := dial(t, port, "sk-sch-testtoken", "Cursor")
 
@@ -531,7 +447,7 @@ func TestASendThePersonRefusedDoesNotGoOut(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		result, err := session.CallTool(ctx,
-			&sdk.CallToolParams{Name: "send_request", Arguments: map[string]any{"request": "r-1"}})
+			&sdk.CallToolParams{Name: "send_request", Arguments: map[string]any{"request": app.list}})
 		if err == nil && !result.IsError {
 			done <- errors.New("the send was not refused")
 			return
@@ -555,7 +471,7 @@ func TestASendThePersonRefusedDoesNotGoOut(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the answer never reached the agent")
 	}
-	if sent := tools.sentIDs(); len(sent) != 0 {
+	if sent := app.wire.urls(); len(sent) != 0 {
 		t.Errorf("sent = %+v, want nothing", sent)
 	}
 }
@@ -565,7 +481,7 @@ func TestAServerThatIsOffListensToNothing(t *testing.T) {
 	port := freePort(t)
 	held := on(port)
 	held.Enabled = false
-	server := start(t, &fakeTools{}, held, newRecorder())
+	server := start(t, newApp(t), held, newRecorder())
 
 	if status := server.Status(); status.Running || status.Busy {
 		t.Errorf("status = %+v, want a server that is off", status)
@@ -587,7 +503,7 @@ func TestAPortThatIsTakenIsDrawnRatherThanRefused(t *testing.T) {
 	defer listener.Close()
 	port := listener.Addr().(*net.TCPAddr).Port
 
-	server := start(t, &fakeTools{}, on(port), newRecorder())
+	server := start(t, newApp(t), on(port), newRecorder())
 	status := server.Status()
 	if status.Running || !status.Busy {
 		t.Fatalf("status = %+v, want it drawn as busy", status)
@@ -595,30 +511,23 @@ func TestAPortThatIsTakenIsDrawnRatherThanRefused(t *testing.T) {
 
 	// The port becomes free: the next apply takes it.
 	_ = listener.Close()
-	if err := server.Apply(on(port)); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
+	server.Apply(on(port))
 	if status := server.Status(); !status.Running || status.Busy {
 		t.Errorf("status = %+v, want it running", status)
 	}
 }
 
-// The reads an agent is offered are masked before they leave the app — the tool's own answer
-// carries the mask, not a secret.
+// The reads an agent is offered are masked before they leave the app.
 func TestAReadCarriesTheMaskAndNotTheValue(t *testing.T) {
-	port := freePort(t)
-	start(t, &fakeTools{}, on(port), newRecorder())
-
+	port, app := freePort(t), newApp(t)
+	start(t, app, on(port), newRecorder())
 	session := dial(t, port, "sk-sch-testtoken", "Cursor")
 
-	listed := structured(t, call(t, session, "requests", map[string]any{"collection": "c-1"}))
-	if !strings.Contains(listed, "••••") {
-		t.Errorf("the listing carries no mask: %s", listed)
-	}
-
-	one := structured(t, call(t, session, "requests", map[string]any{"request": "r-1"}))
-	if !strings.Contains(one, "••••") || strings.Contains(one, "Bearer") {
-		t.Errorf("a single request = %s, want it masked", one)
+	for _, args := range []map[string]any{{"collection": app.users}, {"request": app.list}} {
+		read := structured(t, call(t, session, "requests", args))
+		if !strings.Contains(read, domain.SecretMask) || strings.Contains(read, "s3cret") {
+			t.Errorf("requests %v = %s, want it masked", args, read)
+		}
 	}
 }
 

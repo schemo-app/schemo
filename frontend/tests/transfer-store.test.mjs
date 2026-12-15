@@ -52,7 +52,7 @@ test('updating from a description reads the tree, then the open tabs that are st
   globalThis.specService.Apply = async () => ({ added: 0, updated: 1, removed: 1 })
   const editor = (id, unsaved = false) => ({
     unsaved: { value: unsaved },
-    node: { value: { node: { id } } },
+    node: { value: { id } },
     flushExamples: async () => {},
     discardNode: async () => { read.push(id) },
   })

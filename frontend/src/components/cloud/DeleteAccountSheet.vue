@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import ConfirmSheet from '../ui/ConfirmSheet.vue'
+import Confirm from '../ui/Confirm.vue'
 import { useSheetLines } from '../../composables/useSheetLines'
 import { useAccount } from '../../composables/useAccount'
 import { useWorkspacesStore } from '../../stores/workspaces'
@@ -28,13 +28,12 @@ const rows = computed(() => [
 </script>
 
 <template>
-  <ConfirmSheet
+  <Confirm
     :title="t('account.deleteTitle')"
-    :sub="t('account.deleteSub')"
+    :description="t('account.deleteSub')"
     :rows
     :action="t('account.deleteAction')"
-    :action-disabled="busy"
-    action-tone="danger"
+    :disabled="busy"
     @close="emit('close')"
     @confirm="deleteAccount()"
   />

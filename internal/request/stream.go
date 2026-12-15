@@ -40,7 +40,7 @@ var errDisconnected = errors.New("WebSocket is disconnected")
 
 // liveStream is the transcript the history service shares, or a private one when the engine runs
 // without it.
-func (e *Engine) liveStream(spec Spec, limit int64) *Stream {
+func (e *Engine) liveStream(spec Request, limit int64) *Stream {
 	if spec.Stream != nil {
 		return spec.Stream
 	}
@@ -151,7 +151,7 @@ func (s *History) Live(ctx context.Context, id string, after int) *StreamSnapsho
 
 func (s *History) sendMessage(ctx context.Context, id string, message domain.SavedMessage) error {
 	active := s.findAttempt(id)
-	if active == nil || active.stream == nil || active.message == nil {
+	if active == nil || active.stream == nil {
 		return errDisconnected
 	}
 	workspace, err := s.scope.ActiveWorkspace(ctx)
@@ -161,7 +161,7 @@ func (s *History) sendMessage(ctx context.Context, id string, message domain.Sav
 	if workspace != active.workspace {
 		return domain.Refuse(domain.CodeNotAllowed, domain.ErrNotAllowed, nil)
 	}
-	value, masked := active.message(message.Data)
-	message.Data = value
+	masked := active.values.Mask(message.Data)
+	message.Data = active.values.Fill(message.Data)
 	return active.stream.send(ctx, message, masked)
 }

@@ -6,7 +6,9 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
+	"schemo/internal/convert/command"
 	"schemo/internal/domain"
+	"schemo/internal/workspace"
 	"strings"
 	"testing"
 )
@@ -32,7 +34,7 @@ func TestProjectedRowsTravelWithThePreview(t *testing.T) {
 		Headers: []domain.HeaderPair{{Name: "Authorization", Value: "Bearer abc"}},
 		Query:   []domain.HeaderPair{{Name: "X-API-Key", Value: "s3cret"}},
 	}
-	d := r.request(Seed{Method: "GET", URL: "https://api.example.com/a",
+	d := r.request(command.Request{Method: "GET", URL: "https://api.example.com/a",
 		Auth: &domain.Auth{Type: domain.AuthBearer}})
 
 	preview := r.preview(t, d)
@@ -57,7 +59,7 @@ func TestAWrittenRowDropsTheProjection(t *testing.T) {
 		Headers: []domain.HeaderPair{{Name: "Authorization", Value: "Bearer abc"}},
 		Query:   []domain.HeaderPair{{Name: "X-API-Key", Value: "s3cret"}},
 	}
-	d := r.request(Seed{
+	d := r.request(command.Request{
 		Method:  "GET",
 		URL:     "https://api.example.com/a?X-API-Key=hand-written",
 		Headers: []domain.HeaderPair{{Name: "authorization", Value: "Token hand-written"}},
@@ -79,7 +81,7 @@ func TestADisabledRowDoesNotDropTheProjection(t *testing.T) {
 	r.auth.answer = domain.AuthOutput{
 		Headers: []domain.HeaderPair{{Name: "Authorization", Value: "Bearer abc"}},
 	}
-	d := r.request(Seed{
+	d := r.request(command.Request{
 		Method:  "GET",
 		URL:     "https://api.example.com/a",
 		Headers: []domain.HeaderPair{{Name: "Authorization", Value: "Token hand-written"}},
@@ -98,7 +100,7 @@ func TestAnUnusedSchemesAnswersAreNotSubstituted(t *testing.T) {
 	auth := domain.NewAuth(domain.AuthBasic).
 		With("username", "user").With("password", "pass").
 		With("token", "{{nothing-resolves-this}}")
-	d := r.request(Seed{Method: "GET", URL: "https://api.example.com/a", Auth: &auth})
+	d := r.request(command.Request{Method: "GET", URL: "https://api.example.com/a", Auth: &auth})
 
 	for _, one := range r.preview(t, d).Missing {
 		if one == "nothing-resolves-this" {
@@ -111,7 +113,7 @@ func TestAnUnusedSchemesAnswersAreNotSubstituted(t *testing.T) {
 // handed-in answer projects the same way a request's own does.
 func TestAnInheritedAuthorizationIsProjectedFromWhatIsHandedIn(t *testing.T) {
 	r := newRig(t)
-	d := r.request(Seed{Method: "GET", URL: "https://api.example.com/a",
+	d := r.request(command.Request{Method: "GET", URL: "https://api.example.com/a",
 		Auth: &domain.Auth{Type: domain.AuthInherit}})
 
 	preview := r.preview(t, d)
@@ -143,8 +145,8 @@ func TestAnInheritedAuthorizationIsProjectedFromWhatIsHandedIn(t *testing.T) {
 // the app calls itself, the compression it asks for, the jar's cookies, and the body's length.
 func TestAutoIsTheRowsTheAppAdds(t *testing.T) {
 	r := newRig(t)
-	r.jar.header = "session=abc"
-	r.net = fakeNet{agent: "Schemo/2.4", gzip: true}
+	r.cookie(t, "api.example.com", "session", "abc")
+	r.engine.Apply(domain.Network{Requests: domain.Requests{UserAgent: "Schemo/2.4", AcceptEncoding: true, Cookies: true}})
 
 	draft := domain.Draft{
 		ID: "cmd", Method: "POST", URL: "https://api.example.com/users",
@@ -173,7 +175,6 @@ func TestAutoIsTheRowsTheAppAdds(t *testing.T) {
 // than given a guess, and nothing is opened to find out.
 func TestAutoLeavesOutTheBodyOnlyASendCanRead(t *testing.T) {
 	r := newRig(t)
-	r.net = fakeNet{}
 
 	draft := domain.Draft{
 		ID: "cmd", Method: "POST", URL: "/upload", BodyKind: domain.BodyBinary,
@@ -194,7 +195,6 @@ func TestAutoLeavesOutTheBodyOnlyASendCanRead(t *testing.T) {
 // renders it.
 func TestAutoCountsAFormBody(t *testing.T) {
 	r := newRig(t)
-	r.net = fakeNet{}
 
 	draft := domain.Draft{
 		ID: "cmd", Method: "POST", URL: "https://api.example.com/form", BodyKind: domain.BodyForm,
@@ -216,7 +216,6 @@ func TestAutoCountsAFormBody(t *testing.T) {
 // the row says the host is answered by a variable without saying what the variable holds.
 func TestAutoMasksWhatTheAddressCarries(t *testing.T) {
 	r := newRig(t)
-	r.net = fakeNet{}
 
 	draft := domain.Draft{
 		ID: "cmd", Method: "GET", URL: "https://{{token}}.example.com/x",
@@ -252,7 +251,7 @@ func valueOf(headers []domain.HeaderPair, name string) (string, bool) {
 // What the Body popover does when a segment is clicked.
 func replaced(t *testing.T, drafts *line, kind domain.BodyKind, text string) {
 	t.Helper()
-	drafts.seed(Seed{Method: "POST", URL: "https://api.example.com/a", Body: text})
+	drafts.seed(command.Request{Method: "POST", URL: "https://api.example.com/a", Body: text})
 	drafts.d.BodyKind = kind
 }
 
@@ -292,7 +291,7 @@ func TestTheKindBecomesAContentType(t *testing.T) {
 // What opening a saved form request does.
 func renderedForm(t *testing.T, drafts *line, rows []domain.FormRow) {
 	t.Helper()
-	drafts.seed(Seed{Method: "POST", URL: "https://api.example.com/a", BodyKind: domain.BodyForm, Form: rows})
+	drafts.seed(command.Request{Method: "POST", URL: "https://api.example.com/a", BodyKind: domain.BodyForm, Form: rows})
 }
 
 // A header the user wrote is the more precise answer, and it is the only way to send a type the
@@ -321,7 +320,7 @@ func TestAWrittenContentTypeIsResolvedAndMasked(t *testing.T) {
 	if value, _ := renderedHeader(out.Headers, "Content-Type"); value != "application/abc123" {
 		t.Errorf("Content-Type = %q, want the token resolved", value)
 	}
-	if value, _ := renderedHeader(out.MaskedHeaders, "Content-Type"); value != "application/"+domain.SecretMask {
+	if value, _ := renderedHeader(out.Stored.Headers, "Content-Type"); value != "application/"+domain.SecretMask {
 		t.Errorf("masked Content-Type = %q, want the mask", value)
 	}
 }
@@ -390,18 +389,18 @@ func TestTheLiveAndMaskedFormsShareOneBoundary(t *testing.T) {
 	if !strings.Contains(out.Body, "--"+boundary) {
 		t.Error("the sent body is not delimited by the boundary the header names")
 	}
-	if !strings.Contains(out.MaskedBody, "--"+boundary) {
+	if !strings.Contains(out.Stored.Body, "--"+boundary) {
 		t.Error("the written body is not delimited by the boundary the header names")
 	}
 	if !strings.Contains(out.Body, "abc123") {
 		t.Error("the sent form did not resolve the token")
 	}
-	if !strings.Contains(out.MaskedBody, "••••") {
+	if !strings.Contains(out.Stored.Body, "••••") {
 		t.Error("the written form did not mask the token")
 	}
 	// The masked copy is written from the same header, so it names the same boundary — the extension
 	// is not a secret, and the record describes the request that went out.
-	if masked, _ := renderedHeader(out.MaskedHeaders, "Content-Type"); masked != value {
+	if masked, _ := renderedHeader(out.Stored.Headers, "Content-Type"); masked != value {
 		t.Errorf("masked Content-Type = %q, want %q", masked, value)
 	}
 }
@@ -413,10 +412,10 @@ func TestAFileFieldKeepsItsNameAndLosesItsBytes(t *testing.T) {
 
 	before := files.read
 	out := prepared(t, drafts)
-	if !strings.Contains(out.MaskedBody, "logo.png") {
+	if !strings.Contains(out.Stored.Body, "logo.png") {
 		t.Error("the written body does not name the file")
 	}
-	if strings.Contains(out.MaskedBody, "PNGDATA") {
+	if strings.Contains(out.Stored.Body, "PNGDATA") {
 		t.Error("the written body carries the file's bytes")
 	}
 	// Exactly one read for the whole rendering: the live copy opens the file, and the masked copy
@@ -433,7 +432,7 @@ func TestAMissingFileFailsTheSend(t *testing.T) {
 	replaced(t, drafts, domain.BodyBinary, "")
 	ctx := context.Background()
 	drafts.d.BodyFile = "/tmp/gone.bin"
-	if _, err := drafts.Prepared(ctx, drafts.d, nil, domain.VarLevels{}); !errors.Is(err,
+	if _, err := drafts.prepare(ctx, personal, drafts.d, workspace.Above{}); !errors.Is(err,
 		domain.ErrNotFound) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
@@ -466,8 +465,8 @@ func TestABinaryBodyIsTheFile(t *testing.T) {
 	if _, ok := renderedHeader(out.Headers, "Content-Type"); !ok {
 		t.Error("a binary body declared no type at all")
 	}
-	if out.MaskedBody != "" {
-		t.Errorf("masked body = %q, want no bytes written down", out.MaskedBody)
+	if out.Stored.Body != "" {
+		t.Errorf("masked body = %q, want no bytes written down", out.Stored.Body)
 	}
 }
 
@@ -477,7 +476,7 @@ func TestASeedCarriesItsKind(t *testing.T) {
 	ctx := context.Background()
 	drafts := newLine(t)
 
-	out, err := drafts.prepareSeed(ctx, Seed{
+	out, err := drafts.prepareSeed(ctx, command.Request{
 		Method: "POST", URL: "https://api.example.com/a", Body: "{}", BodyKind: domain.BodyJSON,
 	}, domain.VarLevels{})
 	if err != nil {
@@ -488,7 +487,7 @@ func TestASeedCarriesItsKind(t *testing.T) {
 	}
 
 	plain, err := drafts.prepareSeed(ctx,
-		Seed{Method: "POST", URL: "https://api.example.com/a", Body: "{}"}, domain.VarLevels{})
+		command.Request{Method: "POST", URL: "https://api.example.com/a", Body: "{}"}, domain.VarLevels{})
 	if err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
@@ -539,7 +538,7 @@ func TestTheAuthFieldsReachTheSchemeResolved(t *testing.T) {
 	drafts := newLine(t)
 	auth := drafts.auth
 
-	drafts.seed(Seed{
+	drafts.seed(command.Request{
 		Method: "GET",
 		URL:    "https://api.example.com/a",
 	})
@@ -549,7 +548,7 @@ func TestTheAuthFieldsReachTheSchemeResolved(t *testing.T) {
 	}
 	authWith(t, drafts, domain.NewAuth(domain.AuthBearer).With("token", "{{token}}"))
 
-	prepared, err := drafts.Prepared(ctx, drafts.d, nil, domain.VarLevels{})
+	prepared, err := drafts.prepare(ctx, personal, drafts.d, workspace.Above{})
 	if err != nil {
 		t.Fatalf("Prepared: %v", err)
 	}
@@ -563,8 +562,8 @@ func TestTheAuthFieldsReachTheSchemeResolved(t *testing.T) {
 	if value, ok := renderedHeader(prepared.Headers, "Authorization"); !ok || value != "given" {
 		t.Errorf("headers = %+v, want what the scheme answered in them", prepared.Headers)
 	}
-	if value, _ := renderedHeader(prepared.MaskedHeaders, "Authorization"); value != "given" {
-		t.Errorf("masked headers = %+v, want the masked answer in them", prepared.MaskedHeaders)
+	if value, _ := renderedHeader(prepared.Stored.Headers, "Authorization"); value != "given" {
+		t.Errorf("masked headers = %+v, want the masked answer in them", prepared.Stored.Headers)
 	}
 }
 
@@ -578,14 +577,14 @@ func TestAWrittenAuthorizationHeaderWins(t *testing.T) {
 		Headers: []domain.HeaderPair{{Name: "Authorization", Value: "from-the-chip"}},
 	}
 
-	drafts.seed(Seed{
+	drafts.seed(command.Request{
 		Method:  "GET",
 		URL:     "https://api.example.com/a",
 		Headers: []domain.HeaderPair{{Name: "authorization", Value: "Token hand-written"}},
 	})
 	authWith(t, drafts, domain.NewAuth(domain.AuthBearer).With("token", "abc123"))
 
-	prepared, err := drafts.Prepared(ctx, drafts.d, nil, domain.VarLevels{})
+	prepared, err := drafts.prepare(ctx, personal, drafts.d, workspace.Above{})
 	if err != nil {
 		t.Fatalf("Prepared: %v", err)
 	}
@@ -606,13 +605,13 @@ func TestAQueryParameterGoesOnTheAddressAndNotInTheRows(t *testing.T) {
 	auth := drafts.auth
 	auth.answer = domain.AuthOutput{Query: []domain.HeaderPair{{Name: "X-API-Key", Value: "s3cret"}}}
 
-	drafts.seed(Seed{
+	drafts.seed(command.Request{
 		Method: "GET",
 		URL:    "https://api.example.com/a?include=author",
 	})
 	authWith(t, drafts, domain.NewAuth(domain.AuthAPIKey).With("key", "X-API-Key"))
 
-	prepared, err := drafts.Prepared(ctx, drafts.d, nil, domain.VarLevels{})
+	prepared, err := drafts.prepare(ctx, personal, drafts.d, workspace.Above{})
 	if err != nil {
 		t.Fatalf("Prepared: %v", err)
 	}
@@ -636,13 +635,13 @@ func TestAWrittenParameterWins(t *testing.T) {
 		Query: []domain.HeaderPair{{Name: "X-API-Key", Value: "from-the-chip"}},
 	}
 
-	drafts.seed(Seed{
+	drafts.seed(command.Request{
 		Method: "GET",
 		URL:    "https://api.example.com/a?X-API-Key=hand-written",
 	})
 	authWith(t, drafts, domain.NewAuth(domain.AuthAPIKey).With("key", "X-API-Key"))
 
-	prepared, err := drafts.Prepared(ctx, drafts.d, nil, domain.VarLevels{})
+	prepared, err := drafts.prepare(ctx, personal, drafts.d, workspace.Above{})
 	if err != nil {
 		t.Fatalf("Prepared: %v", err)
 	}
@@ -660,7 +659,7 @@ func TestACredentialTheRequestCannotCarryGoesToTheEngine(t *testing.T) {
 		Digest: &domain.DigestCredentials{Username: "user", Password: "pass"},
 	}
 
-	prepared, err := line.Prepared(ctx, line.d, nil, domain.VarLevels{})
+	prepared, err := line.prepare(ctx, personal, line.d, workspace.Above{})
 	if err != nil {
 		t.Fatalf("Prepared: %v", err)
 	}
@@ -680,13 +679,13 @@ func TestAWrittenAuthorizationHeaderTakesTheChallengeAway(t *testing.T) {
 	line.auth.answer = domain.AuthOutput{
 		Digest: &domain.DigestCredentials{Username: "user", Password: "pass"},
 	}
-	line.seed(Seed{
+	line.seed(command.Request{
 		Method:  "GET",
 		URL:     "https://api.example.com/a",
 		Headers: []domain.HeaderPair{{Name: "Authorization", Value: "Token hand-written"}},
 	})
 
-	prepared, err := line.Prepared(ctx, line.d, nil, domain.VarLevels{})
+	prepared, err := line.prepare(ctx, personal, line.d, workspace.Above{})
 	if err != nil {
 		t.Fatalf("Prepared: %v", err)
 	}
@@ -705,14 +704,14 @@ func TestInheritedAuthIsWhatTheCallerResolved(t *testing.T) {
 		Headers: []domain.HeaderPair{{Name: "Authorization", Value: "from-the-collection"}},
 	}
 
-	drafts.seed(Seed{
+	drafts.seed(command.Request{
 		Method: "GET",
 		URL:    "https://api.example.com/a",
 	})
 	authWith(t, drafts, domain.NewAuth(domain.AuthInherit))
 
 	inherited := domain.NewAuth(domain.AuthBearer).With("token", "from-the-collection")
-	prepared, err := drafts.Prepared(ctx, drafts.d, &inherited, domain.VarLevels{})
+	prepared, err := drafts.prepare(ctx, personal, drafts.d, workspace.Above{Auth: &inherited})
 	if err != nil {
 		t.Fatalf("Prepared: %v", err)
 	}
@@ -726,7 +725,7 @@ func TestInheritedAuthIsWhatTheCallerResolved(t *testing.T) {
 
 	// Nothing above is not "None" written down somewhere: the request simply goes out with nothing.
 	auth.answer = domain.AuthOutput{}
-	prepared, err = drafts.Prepared(ctx, drafts.d, nil, domain.VarLevels{})
+	prepared, err = drafts.prepare(ctx, personal, drafts.d, workspace.Above{})
 	if err != nil {
 		t.Fatalf("Prepared: %v", err)
 	}
@@ -744,7 +743,7 @@ func TestPrepareSendsAnUnknownNameAsWritten(t *testing.T) {
 	ctx := context.Background()
 	drafts := newLine(t)
 
-	prepared, err := drafts.prepareSeed(ctx, Seed{
+	prepared, err := drafts.prepareSeed(ctx, command.Request{
 		Method: "GET",
 		URL:    "https://{{host}}/{{var3}}/{{other}}",
 	}, domain.VarLevels{})
@@ -765,7 +764,7 @@ func TestPrepareAsksWithTheNamesTheLevelsAboveAnswer(t *testing.T) {
 	above := []domain.Variable{
 		{Name: "var3", Value: "three", Kind: domain.VariableText, Enabled: true},
 	}
-	seed := Seed{Method: "GET", URL: "https://{{host}}/{{var3}}"}
+	seed := command.Request{Method: "GET", URL: "https://{{host}}/{{var3}}"}
 	prepared, err := drafts.prepareSeed(ctx, seed, domain.VarLevels{Variables: above})
 	if err != nil {
 		t.Fatalf("Prepare = %v, want a request the collection answers for to go out", err)
@@ -775,24 +774,7 @@ func TestPrepareAsksWithTheNamesTheLevelsAboveAnswer(t *testing.T) {
 	}
 }
 
-// A request a script rewrote has already been filled in once: its braces are its own text by then,
-// and this second rendering — the copy the record keeps — must not refuse a request that has
-// already left over text one of its own values happened to carry.
-func TestMaskKeepsTheBracesOfASubstitutedRequest(t *testing.T) {
-	ctx := context.Background()
-	drafts := newLine(t)
-
-	prepared, err := drafts.maskIn(ctx, domain.WorkspacePersonalID,
-		Seed{Method: "GET", URL: "https://api.example.com/{{var3}}/a"}, domain.VarLevels{})
-	if err != nil {
-		t.Fatalf("Mask: %v", err)
-	}
-	if prepared.MaskedURL != "https://api.example.com/{{var3}}/a" {
-		t.Errorf("masked url = %q, want the text as it was handed over", prepared.MaskedURL)
-	}
-}
-
-// prepareSeed fills in a run's or a followed link's request the way a send does.
-func (s *Drafts) prepareSeed(ctx context.Context, seed Seed, above domain.VarLevels) (SendInput, error) {
-	return s.Prepared(ctx, s.draftOfSeed(seed), nil, above)
+// prepareSeed fills in a whole request the way a send does.
+func (s *Drafts) prepareSeed(ctx context.Context, seed command.Request, above domain.VarLevels) (SendInput, error) {
+	return s.prepare(ctx, personal, s.draftOfCommand(seed), workspace.Above{Levels: above})
 }

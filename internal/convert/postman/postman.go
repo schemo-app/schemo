@@ -170,12 +170,23 @@ func (u *url) UnmarshalJSON(data []byte) error {
 }
 
 type body struct {
-	Mode       string     `json:"mode"`
-	Raw        string     `json:"raw,omitempty"`
-	URLEncoded []field    `json:"urlencoded,omitempty"`
-	FormData   []field    `json:"formdata,omitempty"`
-	File       *fileField `json:"file,omitempty"`
+	Mode       string       `json:"mode"`
+	Raw        string       `json:"raw,omitempty"`
+	URLEncoded []field      `json:"urlencoded,omitempty"`
+	FormData   []field      `json:"formdata,omitempty"`
+	File       *fileField   `json:"file,omitempty"`
+	Options    *bodyOptions `json:"options,omitempty"`
 }
+
+// bodyOptions say what language a raw body is written in, which is how Postman tells JSON from text.
+type bodyOptions struct {
+	Raw struct {
+		Language string `json:"language"`
+	} `json:"raw"`
+}
+
+// languages are the raw languages a body kind of this app stands for, by the type it is sent as.
+var languages = map[string]string{"json": domain.MediaJSON, "xml": domain.MediaXML}
 
 // A path and not the bytes, which is what Postman keeps and what this app keeps: a collection file
 // stays a description of the requests in it rather than a copy of everything they send.

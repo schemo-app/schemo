@@ -73,7 +73,7 @@ func TestDigestAnswersTheChallenge(t *testing.T) {
 	})
 	engine := newTestEngine(t, EngineConfig{})
 
-	res := engine.Do(context.Background(), Spec{
+	res := engine.Do(context.Background(), Request{
 		Method: "GET",
 		URL:    srv.URL + "/thing",
 		Digest: &domain.DigestCredentials{Username: "user", Password: "pass"},
@@ -115,7 +115,7 @@ func TestDigestSendsTheBodyAgain(t *testing.T) {
 	})
 	engine := newTestEngine(t, EngineConfig{})
 
-	res := engine.Do(context.Background(), Spec{
+	res := engine.Do(context.Background(), Request{
 		Method: "POST",
 		URL:    srv.URL + "/thing",
 		Body:   `{"a":1}`,
@@ -159,7 +159,7 @@ func TestDigestWithoutAChallengeIsNotAnswered(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	engine := newTestEngine(t, EngineConfig{})
-	res := engine.Do(context.Background(), Spec{
+	res := engine.Do(context.Background(), Request{
 		Method: "GET",
 		URL:    srv.URL + "/thing",
 		Digest: &domain.DigestCredentials{Username: "user", Password: "pass"},
@@ -184,7 +184,7 @@ func TestDigestRefusesAnUnknownAlgorithm(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	engine := newTestEngine(t, EngineConfig{})
-	res := engine.Do(context.Background(), Spec{
+	res := engine.Do(context.Background(), Request{
 		Method: "GET",
 		URL:    srv.URL + "/thing",
 		Digest: &domain.DigestCredentials{Username: "user", Password: "pass"},
@@ -215,7 +215,7 @@ func TestDigestAnswersOverTheAddressThatIsSent(t *testing.T) {
 	})
 	engine := newTestEngine(t, EngineConfig{})
 
-	res := engine.Do(context.Background(), Spec{
+	res := engine.Do(context.Background(), Request{
 		Method: "GET",
 		URL:    srv.URL + "/thing?a=1",
 		Digest: &domain.DigestCredentials{Username: "user", Password: "pass"},

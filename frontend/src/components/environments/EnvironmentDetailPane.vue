@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import Button from '../ui/Button.vue'
+import Input from '../ui/Input.vue'
 import ColorSwatches from '../ui/ColorSwatches.vue'
 import Icon from '../ui/Icon.vue'
 import IconButton from '../ui/IconButton.vue'
@@ -40,7 +41,7 @@ const mergeTargets = computed(() =>
 
 const textMode = ref(false)
 
-const nameInput = useTemplateRef<HTMLInputElement>('nameInput')
+const nameInput = useTemplateRef<InstanceType<typeof Input>>('nameInput')
 const { name, invalid, show, commit, revert } = useNameField({
   input: nameInput,
   target: () => env.value,
@@ -154,11 +155,11 @@ defineExpose({ cancelTop })
       <div v-if="env" class="pair">
         <label class="field">
           <span class="field-label">{{ t('environments.nameLabel') }}</span>
-          <input
+          <Input
             ref="nameInput"
             v-model="name"
-            class="input"
-            :class="{ invalid }"
+            variant="panel"
+            :invalid
             maxlength="40"
             spellcheck="false"
             autocorrect="off"
@@ -234,48 +235,6 @@ defineExpose({ cancelTop })
   background: var(--accent-soft);
 }
 
-
-.pair {
-  @apply flex items-start;
-  gap: 24px;
-}
-
-.field {
-  @apply flex flex-col gap-2 min-w-0 flex-1;
-}
-
-.field.tight {
-  @apply flex-none;
-}
-
-.field-label {
-  @apply section-label;
-}
-
-.input {
-  @apply w-full h-8 px-2.5 rounded-lg text-13 text-text outline-none;
-  font-family: inherit;
-  background: var(--bg-panel);
-  border: 1px solid var(--border-strong);
-}
-
-.input:focus {
-  border-color: var(--accent);
-  box-shadow: var(--ring-accent);
-}
-
-.input.invalid,
-.input.invalid:focus {
-  border-color: color-mix(in srgb, var(--red) 45%, transparent);
-}
-
-.input.invalid:focus {
-  box-shadow: 0 0 0 3px var(--red-soft);
-}
-
-.input:disabled {
-  @apply text-text-secondary;
-}
 
 
 

@@ -617,8 +617,7 @@
     "parseError": {
       "no-url": "コマンドにアドレスが含まれていません",
       "bad-quotes": "引用符が閉じられていません",
-      "leftover": "解釈できない引数があります。コマンドのフラグを確認してください",
-      "unsupported-multipart": "ファイルのアップロード（multipart）には対応していません"
+      "leftover": "解釈できない引数があります。コマンドのフラグを確認してください"
     },
     "missingHeader": "未定義 — {n}",
     "missingNote": "値の代わりに空文字列が送信されます。",
@@ -1683,7 +1682,8 @@
       "serverRefused": "サーバーがリクエストを拒否しました。",
       "signInFailed": "サインインが完了しませんでした。",
       "skippedTemplateTag": "Insomnia のテンプレートタグはテキストのまま残しました。",
-      "skippedVariableClash": "名前が重複する変数は、最初の値を保持しました。"
+      "skippedVariableClash": "名前が重複する変数は、最初の値を保持しました。",
+      "skippedCommand": "読み取れなかったコマンドは除外しました。"
     },
     "features": {
       "shared_spaces": "共有ワークスペース",

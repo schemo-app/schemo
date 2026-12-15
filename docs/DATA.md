@@ -54,6 +54,8 @@ have an unknown sender.
 - **Live updates.** A linked workspace keeps a stream open that only says newer content or history
   exists. Data still arrives through the normal pull, so there is one apply path; a missed signal is
   caught by the next round.
+- **Pause** is one setting of the device, for every workspace and account: while it is on, no round
+  runs and no stream is open.
 - **Cursors** advance in the same transaction as the data they cover. Retries are idempotent.
 
 ### Secrets and permissions

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,12 +14,13 @@ import (
 	"schemo/internal/db/dbtest"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
+	"schemo/internal/script"
 	"schemo/internal/workspace"
 )
 
 const personal = domain.WorkspacePersonalID
 
-// runs is a run feature over a real store and tree, with a sender that answers what a test set up.
+// runs is a run feature over a real store and send path, with a network that answers what a test set up.
 type runs struct {
 	*Runs
 	t           *testing.T
@@ -29,18 +32,25 @@ type runs struct {
 
 func newRuns(t *testing.T) *runs {
 	t.Helper()
-	store := dbtest.New(t)
-	ids := platform.NewIDGen()
+	store, ids := dbtest.New(t), platform.NewIDGen()
 	collections := workspace.NewCollections(store, store, ids)
 	envs := workspace.NewEnvironments(store, store, ids)
 	events := &runEvents{finished: make(chan domain.CollectionRun, 4)}
-	r := &runs{
-		Runs: NewRuns(store, collections, envs, nil, nil, nil, events, ids),
-		t:    t, store: store, collections: collections, events: events,
-		sender: &runSender{store: store, ids: ids, answers: map[string]runAnswer{}, tests: map[string][]domain.TestResult{}},
+	sender := &runSender{store: store, ids: ids, answers: map[string]runAnswer{}, tests: map[string][]domain.TestResult{}}
+
+	cookies := NewCookies(store, store, ids)
+	engine := newTestEngine(t, EngineConfig{})
+	scripts := script.NewScripts(script.NewEngine(), store,
+		func(id string) script.Variables { return envs.InWorkspace(id) }, store, ids)
+	history := NewHistory(HistoryDeps{Store: store, Scope: store, Jar: cookies, Executor: sender, Notifier: quiet{},
+		Retention: store, Screen: sender, Secrets: envs, IDs: ids})
+	drafts := NewDrafts(DraftDeps{Store: store, Scope: store, Vars: envs, Jar: cookies, Engine: engine,
+		Files: &fakeFiles{files: map[string]string{"/tmp/report.pdf": "PDFDATA"}},
+		Auth:  NewAuthorizer(engine.Client(), nil), IDs: ids, Collections: collections, History: history})
+	return &runs{
+		Runs: NewRuns(store, collections, envs, drafts, history, scripts, events, ids),
+		t:    t, store: store, collections: collections, events: events, sender: sender,
 	}
-	r.send = r.sender.send
-	return r
 }
 
 func (r *runs) collection(name string) string {
@@ -64,21 +74,13 @@ func (r *runs) folder(name, parentID string, at int64) string {
 // request saves a request that answers 200 unless the test says otherwise.
 func (r *runs) request(collectionID string, node domain.CollectionNode) string {
 	r.t.Helper()
-	made, err := r.collections.CreateNode(r.t.Context(), workspace.RequestDraft{
-		CollectionID: collectionID, Name: node.Name, Method: "GET",
-	})
+	node.CollectionID = collectionID
+	made, err := r.collections.AddNode(r.t.Context(), node)
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	node.ID = made.ID
-	if node.Method == "" {
-		node.Method = "GET"
-	}
-	if err := r.collections.SaveNode(r.t.Context(), node); err != nil {
-		r.t.Fatal(err)
-	}
 	r.sender.reply(domain.FillPath(node.URL, node.PathParams), 200)
-	return node.ID
+	return made.ID
 }
 
 func (r *runs) run(collectionID, nodeID string) domain.CollectionRun {
@@ -168,7 +170,8 @@ func TestRunCarriesEveryLevelAbove(t *testing.T) {
 	f := newRunFixture(t)
 	ctx := t.Context()
 	deep := f.folder("Deep", f.folderID, 1)
-	f.request(deep, domain.CollectionNode{Name: "Deep", URL: addr("Deep")})
+	f.request(deep, domain.CollectionNode{Name: "Deep", URL: addr("Deep") + "?page={{page}}"})
+	f.sender.reply(addr("Deep")+"?page=2", 200)
 	if err := f.collections.Update(ctx, f.collectionID, patchAuth(bearerAuth("root"))); err != nil {
 		t.Fatal(err)
 	}
@@ -184,18 +187,21 @@ func TestRunCarriesEveryLevelAbove(t *testing.T) {
 	f.run(f.collectionID, "")
 	tokens := []string{}
 	for _, req := range f.sender.requests() {
-		tokens = append(tokens, req.Auth.Answer("token"))
+		value, _ := renderedHeader(req.Headers, "Authorization")
+		tokens = append(tokens, value)
 	}
-	if want := "[root middle middle middle root]"; fmt.Sprint(tokens) != want {
-		t.Errorf("tokens = %v, want %s", tokens, want)
+	if want := []string{"Bearer root", "Bearer middle", "Bearer middle", "Bearer middle", "Bearer root"}; !slices.Equal(tokens, want) {
+		t.Errorf("tokens = %v, want %v", tokens, want)
 	}
 
 	f.sender.reset()
 	f.run(f.collectionID, deep)
 	sent := f.sender.requests()
-	if len(sent) != 1 || sent[0].Auth.Answer("token") != "middle" ||
-		len(sent[0].Levels.Variables) != 1 || sent[0].Levels.Variables[0].Name != "page" {
-		t.Errorf("deep request = %+v, want the middle level's auth and variables", sent)
+	if len(sent) != 1 || sent[0].URL != addr("Deep")+"?page=2" {
+		t.Fatalf("deep request = %+v, want the middle level's variable in it", sent)
+	}
+	if value, _ := renderedHeader(sent[0].Headers, "Authorization"); value != "Bearer middle" {
+		t.Errorf("deep request carries %q, want the middle level's auth", value)
 	}
 }
 
@@ -246,7 +252,7 @@ func TestRunRowsCarryAssertionsAndAreWritten(t *testing.T) {
 
 func TestStopFinishesTheRequestInFlight(t *testing.T) {
 	f := newRunFixture(t)
-	f.sender.onSend = func(runRequest) { f.Stop() }
+	f.sender.onSend = func(Request) { f.Stop() }
 	if run := f.run(f.collectionID, ""); len(run.Results) != 1 || len(f.sender.urls()) != 1 {
 		t.Errorf("run = %+v, sent %v; want one request", run, f.sender.urls())
 	}
@@ -255,7 +261,7 @@ func TestStopFinishesTheRequestInFlight(t *testing.T) {
 func TestOnlyOneRunAtATime(t *testing.T) {
 	f := newRunFixture(t)
 	held, release := make(chan struct{}, 4), make(chan struct{})
-	f.sender.onSend = func(runRequest) { held <- struct{}{}; <-release }
+	f.sender.onSend = func(Request) { held <- struct{}{}; <-release }
 
 	if _, err := f.Run(t.Context(), f.collectionID, ""); err != nil {
 		t.Fatal(err)
@@ -361,12 +367,11 @@ func TestRunKeepsItsWorkspaceAndEnvironment(t *testing.T) {
 	r.request(collection, domain.CollectionNode{Name: "Pinned", URL: addr("a")})
 	r.request(collection, domain.CollectionNode{
 		Name: "Upload", Method: "POST", URL: addr("b"),
-		BodyKind: domain.BodyForm, Form: []domain.FormRow{{ID: "f", Name: "field", Enabled: true}},
-		BodyFile: "/tmp/report.pdf",
+		BodyKind: domain.BodyForm, Form: []domain.FormRow{{ID: "f", Name: "report", File: true, Src: "/tmp/report.pdf", Enabled: true}},
 	})
 	scope := &switchingScope{workspace: personal}
 	r.scope = scope
-	r.sender.onSend = func(runRequest) { scope.workspace = "elsewhere" }
+	r.sender.onSend = func(Request) { scope.workspace = "elsewhere" }
 
 	run := r.run(collection, "")
 	sent := r.sender.requests()
@@ -375,7 +380,8 @@ func TestRunKeepsItsWorkspaceAndEnvironment(t *testing.T) {
 			t.Errorf("request went out in %q, want %q", req.Workspace, personal)
 		}
 	}
-	if sent[1].BodyKind != domain.BodyForm || len(sent[1].Form) != 1 || sent[1].BodyFile != "/tmp/report.pdf" {
+	if contentType, _ := renderedHeader(sent[1].Headers, "Content-Type"); !strings.HasPrefix(contentType, "multipart/form-data") ||
+		!strings.Contains(sent[1].Body, "PDFDATA") {
 		t.Errorf("upload = %+v, want its form and file", sent[1])
 	}
 	if last, _ := r.Last(ctx, collection, ""); run.Environment != "Local" || last.Environment != "Local" {
@@ -398,17 +404,18 @@ func TestSendOneRequestForAnAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	node := r.request(collection, domain.CollectionNode{
-		Name: "Product", URL: "https://api.example/products/:id",
+		Name: "Product", URL: "https://api.example/products/:id?v={{version}}",
 		PathParams: []domain.Row{{Name: "id", Value: "a b", Enabled: true}},
 	})
 
+	r.sender.reply("https://api.example/products/a%20b?v=v1", 200)
+
 	rec, err := r.Send(ctx, "b", node, "Claude Desktop")
-	if err != nil || rec.Status != 200 {
+	if err != nil || rec.Status != 200 || rec.Agent != "Claude Desktop" || rec.RunID != "" {
 		t.Fatalf("Send = %+v, %v", rec, err)
 	}
 	sent := r.sender.requests()[0]
-	if sent.Workspace != "b" || sent.Agent != "Claude Desktop" || sent.Run != "" ||
-		sent.URL != "https://api.example/products/a%20b" || len(sent.Levels.Variables) != 1 {
+	if sent.Workspace != "b" || sent.URL != "https://api.example/products/a%20b?v=v1" {
 		t.Errorf("sent = %+v", sent)
 	}
 	if _, err := r.Send(ctx, "b", "missing", ""); !errors.Is(err, domain.ErrNotFound) {
@@ -431,15 +438,16 @@ type runAnswer struct {
 	refusal   error
 }
 
-// runSender answers by URL and writes a real record, so assertion counts can hang off it.
+// runSender answers by URL, as the network. As the scripts around a request it skips or refuses one
+// and reports its tests.
 type runSender struct {
 	store   *db.Store
 	ids     platform.IDGen
 	mu      sync.Mutex
-	sent    []runRequest
+	sent    []Request
 	answers map[string]runAnswer
 	tests   map[string][]domain.TestResult
-	onSend  func(runRequest)
+	onSend  func(Request)
 }
 
 func (f *runSender) reply(url string, status int) { f.answers[url] = runAnswer{status: status} }
@@ -450,45 +458,41 @@ func (f *runSender) reset() {
 	f.sent = nil
 }
 
-func (f *runSender) send(ctx context.Context, req runRequest) (domain.Record, error) {
+func (f *runSender) Before(_ context.Context, _ string, pass *domain.ScriptPass) (bool, error) {
+	answer := f.answers[pass.Request.URL]
+	return answer.skipped, answer.refusal
+}
+
+func (f *runSender) After(ctx context.Context, workspace string, pass domain.ScriptPass) {
+	if tests := f.tests[pass.Request.URL]; tests != nil {
+		_ = f.store.SaveScriptRun(ctx, workspace, domain.ScriptRun{
+			ID: f.ids(), RecordID: pass.RecordID, Scope: domain.ScriptPost, Tests: tests,
+		})
+	}
+}
+
+func (f *runSender) Do(ctx context.Context, req Request) *domain.Response {
 	f.mu.Lock()
 	f.sent = append(f.sent, req)
-	answer, ok := f.answers[req.URL]
 	onSend := f.onSend
 	f.mu.Unlock()
 	if onSend != nil {
 		onSend(req)
 	}
+	answer, ok := f.answers[req.URL]
 	switch {
+	case ctx.Err() != nil:
+		return &domain.Response{Cancelled: true}
 	case !ok:
-		return domain.Record{}, fmt.Errorf("no answer for %s", req.URL)
-	case answer.skipped:
-		return domain.Record{Skipped: true}, nil
-	case answer.refusal != nil:
-		return domain.Record{}, answer.refusal
+		return &domain.Response{Error: "no answer for " + req.URL}
 	}
-	rec := domain.Record{RecordSummary: domain.RecordSummary{
-		ID: f.ids(), Method: req.Method, URL: req.URL,
-		Status: answer.status, Error: answer.transport, StartedAt: time.Now().UnixMilli(),
-		Source: domain.SourceManual,
-	}}
-	if err := f.store.SaveRecord(ctx, req.Workspace, rec); err != nil {
-		return domain.Record{}, err
-	}
-	if tests := f.tests[req.URL]; tests != nil {
-		if err := f.store.SaveScriptRun(ctx, req.Workspace, domain.ScriptRun{
-			ID: "script-" + rec.ID, RecordID: rec.ID, Scope: domain.ScriptPost, Tests: tests,
-		}); err != nil {
-			return domain.Record{}, err
-		}
-	}
-	return rec, nil
+	return &domain.Response{Status: answer.status, Error: answer.transport}
 }
 
-func (f *runSender) requests() []runRequest {
+func (f *runSender) requests() []Request {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]runRequest{}, f.sent...)
+	return slices.Clone(f.sent)
 }
 
 func (f *runSender) urls() []string {
@@ -546,7 +550,7 @@ func patchAuth(auth domain.Auth) workspace.CollectionPatch {
 func TestClosingEndsTheRunWithoutInventedFailures(t *testing.T) {
 	f := newRunFixture(t)
 	held, release := make(chan struct{}), make(chan struct{})
-	f.sender.onSend = func(req runRequest) {
+	f.sender.onSend = func(req Request) {
 		if req.URL == addr("Second") {
 			close(held)
 			<-release

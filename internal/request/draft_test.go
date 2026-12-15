@@ -17,24 +17,25 @@ import (
 )
 
 // rig is a draft service over a temporary store, with the boundaries faked: the variables, the
-// files, the schemes and the jar. Their own working is tested where each lives.
+// files and the schemes. Their own working is tested where each lives.
 type rig struct {
 	*Drafts
-	files *fakeFiles
-	auth  *fakeAuth
-	jar   *fakeJar
-	vars  *fakeVars
+	files   *fakeFiles
+	auth    *fakeAuth
+	cookies *Cookies
+	vars    *fakeVars
 }
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
+	store, scope := dbtest.New(t), domain.WorkspaceScope(personal)
 	r := &rig{
 		files: &fakeFiles{files: map[string]string{
 			"/tmp/logo.png":  "PNGDATA",
 			"/tmp/notes.txt": "hello",
 		}},
-		auth: &fakeAuth{},
-		jar:  &fakeJar{},
+		auth:    &fakeAuth{},
+		cookies: NewCookies(store, scope, platform.NewIDGen()),
 		vars: &fakeVars{globals: []domain.Variable{
 			{Name: "host", Value: "api.example.com", Kind: domain.VariableText, Enabled: true},
 			{Name: "token", Value: "abc123", Kind: domain.VariableSecret, Enabled: true},
@@ -42,22 +43,30 @@ func newRig(t *testing.T) *rig {
 		}},
 	}
 	r.Drafts = NewDrafts(DraftDeps{
-		Store: dbtest.New(t),
-		Scope: domain.WorkspaceScope(domain.WorkspacePersonalID),
-		Vars:  r.vars,
-		Jar:   r.jar,
-		Files: r.files,
-		Auth:  r.auth,
-		Net:   fakeNet{},
-		IDs:   platform.NewIDGen(),
+		Store:  store,
+		Scope:  scope,
+		Vars:   r.vars,
+		Jar:    r.cookies,
+		Files:  r.files,
+		Auth:   r.auth,
+		Engine: newTestEngine(t, EngineConfig{Requests: domain.DefaultRequests()}),
+		IDs:    platform.NewIDGen(),
 	})
 	return r
 }
 
-// request is a seed as the window would hold it once pasted: rows with ids, the authorization
+// cookie puts a cookie into the jar of the workspace on screen.
+func (r *rig) cookie(t *testing.T, host, name, value string) {
+	t.Helper()
+	if err := r.cookies.Save(t.Context(), domain.JarCookie{Domain: host, Name: name, Value: value}); err != nil {
+		t.Fatalf("saving a cookie: %v", err)
+	}
+}
+
+// request is a command as the window would hold it once pasted: rows with ids, the authorization
 // normalized.
-func (r *rig) request(seed Seed) domain.Draft {
-	d := r.draftOfSeed(seed)
+func (r *rig) request(seed command.Request) domain.Draft {
+	d := r.draftOfCommand(seed)
 	d.ID = "tab:test"
 	return d
 }
@@ -73,9 +82,9 @@ func (r *rig) preview(t *testing.T, d domain.Draft) Preview {
 
 func (r *rig) prepared(t *testing.T, d domain.Draft) SendInput {
 	t.Helper()
-	prepared, err := r.Prepared(context.Background(), d, nil, domain.VarLevels{})
+	prepared, err := r.prepare(context.Background(), personal, d, workspace.Above{})
 	if err != nil {
-		t.Fatalf("Prepared: %v", err)
+		t.Fatalf("prepare: %v", err)
 	}
 	return prepared
 }
@@ -110,46 +119,6 @@ func (f *fakeFiles) Read(path string) ([]byte, error) {
 		return nil, fmt.Errorf("file %s: %w", path, domain.ErrNotFound)
 	}
 	return []byte(data), nil
-}
-
-// fakeNet is the engine's own answers as the draft reads them: how a typed address is completed,
-// what the app calls itself, whether the server is allowed to compress and whether cookies go out.
-// The rules themselves are the engine's and tested where they live; what these tests are about is
-// that a draft asks.
-type fakeNet struct {
-	agent     string
-	gzip      bool
-	noCookies bool
-}
-
-func (fakeNet) CompleteURL(raw string) string { return raw }
-
-func (f fakeNet) WireDefaults() (string, bool) { return f.agent, f.gzip }
-
-func (f fakeNet) SendsCookies() bool { return !f.noCookies }
-
-// fakeJar stands in for the cookie jar: the header one address goes out with. Its own working is
-// tested where it lives; what this package must get right is that a request reads it.
-type fakeJar struct {
-	header string
-	// got is what the last read was asked for, so a test can say the request asked about its own
-	// address rather than about whatever was in the URL before the variables were filled in.
-	got struct {
-		workspace string
-		url       string
-	}
-	fail error
-}
-
-func (f *fakeJar) CookieHeader(
-	_ context.Context,
-	workspace, rawURL string,
-) (string, error) {
-	f.got.workspace, f.got.url = workspace, rawURL
-	if f.fail != nil {
-		return "", f.fail
-	}
-	return f.header, nil
 }
 
 // fakeAuth stands in for the schemes; their own working is tested where it lives. What this package
@@ -208,9 +177,9 @@ func TestPreparedFillsAndMasks(t *testing.T) {
 	r := newRig(t)
 	// A cookie's value is a text like any other: a `{{token}}` in one is filled in on the way out and
 	// masked in the copy that is written down.
-	r.jar.header = "s={{token}}"
+	r.cookie(t, "api.example.com", "s", "{{token}}")
 
-	prepared := r.prepared(t, r.request(Seed{
+	prepared := r.prepared(t, r.request(command.Request{
 		Method: "GET",
 		URL:    "https://{{host}}/a?x=1",
 		Headers: []domain.HeaderPair{
@@ -235,21 +204,17 @@ func TestPreparedFillsAndMasks(t *testing.T) {
 	if prepared.Headers[2].Name != "Cookie" || prepared.Headers[2].Value != "s=abc123" {
 		t.Errorf("cookie header = %+v, want the jar in it", prepared.Headers[2])
 	}
-	if prepared.MaskedURL != "https://api.example.com/a?x=1" {
-		t.Errorf("masked url = %q", prepared.MaskedURL)
+	if prepared.Stored.URL != "https://api.example.com/a?x=1" {
+		t.Errorf("masked url = %q", prepared.Stored.URL)
 	}
-	if prepared.MaskedBody != "body "+domain.SecretMask {
-		t.Errorf("masked body = %q, want the secret replaced", prepared.MaskedBody)
+	if prepared.Stored.Body != "body "+domain.SecretMask {
+		t.Errorf("masked body = %q, want the secret replaced", prepared.Stored.Body)
 	}
-	if prepared.MaskedHeaders[0].Value != "Bearer "+domain.SecretMask {
-		t.Errorf("masked authorization = %q", prepared.MaskedHeaders[0].Value)
+	if prepared.Stored.Headers[0].Value != "Bearer "+domain.SecretMask {
+		t.Errorf("masked authorization = %q", prepared.Stored.Headers[0].Value)
 	}
-	if prepared.MaskedHeaders[2].Value != "s="+domain.SecretMask {
-		t.Errorf("masked cookie header = %q", prepared.MaskedHeaders[2].Value)
-	}
-	// The jar is asked about the address the request goes to, not the one with a variable in it.
-	if r.jar.got.url != "https://api.example.com/a?x=1" {
-		t.Errorf("jar was asked about %q, want the resolved address", r.jar.got.url)
+	if prepared.Stored.Headers[2].Value != "s="+domain.SecretMask {
+		t.Errorf("masked cookie header = %q", prepared.Stored.Headers[2].Value)
 	}
 }
 
@@ -258,10 +223,10 @@ func TestPreparedFillsAndMasks(t *testing.T) {
 func TestPreviewNamesWhatNothingAnswers(t *testing.T) {
 	r := newRig(t)
 
-	if missing := r.preview(t, r.request(Seed{URL: "https://{{host}}/a"})).Missing; len(missing) != 0 {
+	if missing := r.preview(t, r.request(command.Request{URL: "https://{{host}}/a"})).Missing; len(missing) != 0 {
 		t.Errorf("missing = %q, want nothing", missing)
 	}
-	got := r.preview(t, r.request(Seed{
+	got := r.preview(t, r.request(command.Request{
 		URL: "https://x/{{nothing}}", Body: "{{nope}} and {{body}} and {{nope}}",
 	})).Missing
 	if want := []string{"nope", "body"}; !slices.Equal(got, want) {
@@ -279,20 +244,21 @@ func TestATabDraftIsKeptUntilDiscarded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if fresh.ID != "tab:x" || fresh.Method != "GET" || fresh.URL != "" {
+	if fresh.Draft.ID != "tab:x" || fresh.Draft.Method != "GET" || fresh.Draft.URL != "" || fresh.Node != nil {
 		t.Errorf("fresh = %+v, want an empty GET under the tab's id", fresh)
 	}
 
-	d := r.request(Seed{Method: "POST", URL: "/a", Headers: []domain.HeaderPair{{Name: "A", Value: "1"}}})
+	d := r.request(command.Request{Method: "POST", URL: "/a", Headers: []domain.HeaderPair{{Name: "A", Value: "1"}}})
 	d.ID = "tab:x"
 	d.Params = []domain.Row{{Name: "page", Value: "2", Enabled: true}}
-	if err := r.Save(ctx, d); err != nil {
+	if err := r.Save(ctx, domain.WorkspacePersonalID, d); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	read, err := r.Open(ctx, "tab:x")
+	opened, err := r.Open(ctx, "tab:x")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	read := opened.Draft
 	if read.Method != "POST" || read.URL != "/a" ||
 		len(read.Headers) != 1 {
 		t.Errorf("read = %+v, want what was saved", read)
@@ -301,22 +267,41 @@ func TestATabDraftIsKeptUntilDiscarded(t *testing.T) {
 		t.Errorf("params = %+v, want the row given an id", read.Params)
 	}
 
-	if err := r.Discard(ctx, "tab:x"); err != nil {
+	if err := r.Discard(ctx, domain.WorkspacePersonalID, "tab:x"); err != nil {
 		t.Fatalf("Discard: %v", err)
 	}
 	again, err := r.Open(ctx, "tab:x")
-	if err != nil || again.URL != "" {
+	if err != nil || again.Draft.URL != "" {
 		t.Errorf("after Discard = %+v (%v), want a fresh draft", again, err)
 	}
 }
 
-// Only a tab's draft is written down: a saved request's draft becomes the request through SaveNode.
-func TestSaveRefusesADraftThatIsNotATabs(t *testing.T) {
-	r := newRig(t)
-	d := r.request(Seed{URL: "/a"})
-	d.ID = "node-1"
-	if err := r.Save(context.Background(), d); !errors.Is(err, domain.ErrNotAllowed) {
-		t.Errorf("Save = %v, want a refusal", err)
+// A draft is written where it was opened: not into the workspace on screen by then, and not at all
+// when its own is gone.
+func TestADraftIsSavedIntoTheWorkspaceItNames(t *testing.T) {
+	ctx := t.Context()
+	store := dbtest.New(t)
+	drafts := NewDrafts(DraftDeps{Store: store, Scope: store, IDs: platform.NewIDGen()})
+	left := domain.NewWorkspace("left", "Left", domain.WorkspacePersonal, "", 1)
+	if err := store.SaveWorkspace(ctx, left); err != nil {
+		t.Fatal(err)
+	}
+	draft := domain.NewDraft()
+	if err := drafts.Save(ctx, left.ID, draft); domain.CodeOf(err) != domain.CodeDraftWithoutID {
+		t.Errorf("Save without an id = %v, want a refusal", err)
+	}
+	draft.ID, draft.URL = "tab:x", "/late"
+	if err := drafts.Save(ctx, left.ID, draft); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if held, err := store.Draft(ctx, left.ID, "tab:x"); err != nil || held.URL != "/late" {
+		t.Errorf("the named workspace holds %+v, %v, want the draft", held, err)
+	}
+	if held, err := store.Draft(ctx, domain.WorkspacePersonalID, "tab:x"); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("the workspace on screen holds %+v, %v, want nothing", held, err)
+	}
+	if err := drafts.Save(ctx, "deleted", draft); err != nil {
+		t.Errorf("Save into a workspace that is gone = %v, want it let go", err)
 	}
 }
 
@@ -348,6 +333,35 @@ func TestNoneSurvivesSavingARequest(t *testing.T) {
 	}
 }
 
+// A new tab starts with "None", which nobody chose: saved into a collection it inherits, and one whose
+// tab names credentials keeps them.
+func TestATabSavedIntoACollectionInheritsUnlessItNamesCredentials(t *testing.T) {
+	ctx := t.Context()
+	store := dbtest.New(t)
+	ids := platform.NewIDGen()
+	collections := workspace.NewCollections(store, store, ids)
+	drafts := NewDrafts(DraftDeps{Store: store, Scope: store, IDs: ids, Collections: collections})
+	shop, err := collections.CreateCollection(ctx, "Shop", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, own := domain.NewDraft(), domain.NewDraft()
+	own.Auth = bearerAuth("own")
+	for _, test := range []struct {
+		draft domain.Draft
+		want  domain.AuthType
+	}{{fresh, domain.AuthInherit}, {own, domain.AuthBearer}} {
+		node, err := drafts.SaveAsNode(ctx, shop.ID, "List", test.draft)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opened, err := drafts.Open(ctx, domain.DraftID(node.ID))
+		if err != nil || opened.Draft.Auth.Type != test.want {
+			t.Errorf("opened with %q, %v; want %q", opened.Draft.Auth.Type, err, test.want)
+		}
+	}
+}
+
 // line is a rig with one draft in hand, edited in place the way the window edits it.
 type line struct {
 	*rig
@@ -357,11 +371,11 @@ type line struct {
 func newLine(t *testing.T) *line {
 	t.Helper()
 	r := newRig(t)
-	return &line{rig: r, d: r.request(Seed{Method: "GET", URL: "https://api.example.com/a"})}
+	return &line{rig: r, d: r.request(command.Request{Method: "GET", URL: "https://api.example.com/a"})}
 }
 
 // seed replaces the draft with a whole request, the way a paste does.
-func (l *line) seed(s Seed) { l.d = l.request(s) }
+func (l *line) seed(s command.Request) { l.d = l.request(s) }
 
 // header adds an enabled header row.
 func (l *line) header(name, value string) {
@@ -405,10 +419,11 @@ func TestARecordIsLaidOutAsAnIndependentDraft(t *testing.T) {
 	if err := drafts.FromRecord(ctx, "tab:seeded", captured.ID); err != nil {
 		t.Fatalf("FromRecord: %v", err)
 	}
-	seeded, err := drafts.Open(ctx, "tab:seeded")
+	opened, err := drafts.Open(ctx, "tab:seeded")
 	if err != nil {
 		t.Fatal(err)
 	}
+	seeded := opened.Draft
 	if seeded.Method != "POST" || seeded.URL != captured.URL || seeded.Body != `{"name":"example"}` {
 		t.Fatalf("seeded draft lost content: %+v", seeded)
 	}
@@ -426,11 +441,11 @@ func TestARecordIsLaidOutAsAnIndependentDraft(t *testing.T) {
 	if err := drafts.Copy(ctx, "tab:seeded", "tab:copy"); err != nil {
 		t.Fatalf("Copy: %v", err)
 	}
-	if err := drafts.Discard(ctx, "tab:seeded"); err != nil {
+	if err := drafts.Discard(ctx, domain.WorkspacePersonalID, "tab:seeded"); err != nil {
 		t.Fatalf("Discard: %v", err)
 	}
 	copied, err := drafts.Open(ctx, "tab:copy")
-	if err != nil || copied.URL != captured.URL || len(copied.Headers) != len(headers) {
+	if err != nil || copied.Draft.URL != captured.URL || len(copied.Draft.Headers) != len(headers) {
 		t.Fatalf("copy = %+v, %v, want it to outlive the original", copied, err)
 	}
 }
@@ -439,7 +454,7 @@ func TestARecordIsLaidOutAsAnIndependentDraft(t *testing.T) {
 // asks with, so the send uses it and the window reports it as held.
 func TestAnObtainedTokenIsTheOneASendFinds(t *testing.T) {
 	r := newRig(t)
-	d := r.request(Seed{Method: "GET", URL: "https://{{host}}/orders"})
+	d := r.request(command.Request{Method: "GET", URL: "https://{{host}}/orders"})
 	d.Auth = domain.Auth{Type: domain.AuthOAuth2, Fields: map[string]string{
 		"grant": domain.GrantClientCredentials, "tokenUrl": "https://{{host}}/token",
 		"clientId": "catalog", "clientSecret": "{{token}}",
@@ -472,25 +487,24 @@ func TestAnObtainedTokenIsTheOneASendFinds(t *testing.T) {
 func TestTheJarIsAskedAboutTheAddressTheLevelsAboveFillIn(t *testing.T) {
 	ctx := context.Background()
 	line := newLine(t)
-	line.jar.header = "sid=1"
+	line.cookie(t, "up.example.com", "sid", "1")
 	above := domain.VarLevels{Variables: []domain.Variable{
 		{Name: "base", Value: "up.example.com", Kind: domain.VariableText, Enabled: true},
 	}}
-	seed := Seed{Method: "GET", URL: "https://{{base}}/a"}
+	seed := command.Request{Method: "GET", URL: "https://{{base}}/a"}
 	line.seed(seed)
 
-	if _, err := line.prepareSeed(ctx, seed, above); err != nil {
+	sent, err := line.prepareSeed(ctx, seed, above)
+	if err != nil {
 		t.Fatalf("prepare: %v", err)
 	}
-	sent := line.jar.got.url
+	if value, _ := renderedHeader(sent.Headers, "Cookie"); value != "sid=1" {
+		t.Errorf("the send carries %q, want the cookie of the filled-in address", value)
+	}
 
 	out, err := line.copyAs(nil, above, command.FormatCurl)
 	if err != nil {
 		t.Fatalf("copyAs: %v", err)
-	}
-	if sent != "https://up.example.com/a" || line.jar.got.url != sent {
-		t.Errorf("jar asked about %q by the send and %q by the copy, want both the filled-in address",
-			sent, line.jar.got.url)
 	}
 	if !strings.Contains(out.Text, "Cookie: sid=1") {
 		t.Errorf("copy = %q, want the cookie the send carries", out.Text)
@@ -500,9 +514,9 @@ func TestTheJarIsAskedAboutTheAddressTheLevelsAboveFillIn(t *testing.T) {
 // Cookies switched off in the settings keep the jar off the request and out of its preview.
 func TestTheJarStaysOutWhileTheSettingsSendNoCookies(t *testing.T) {
 	r := newRig(t)
-	r.net = fakeNet{noCookies: true}
-	r.jar.header = "sid=1"
-	d := r.request(Seed{Method: "GET", URL: "https://api.example.com/a"})
+	r.engine.Apply(domain.Network{Requests: domain.Requests{Cookies: false}})
+	r.cookie(t, "api.example.com", "sid", "1")
+	d := r.request(command.Request{Method: "GET", URL: "https://api.example.com/a"})
 
 	prepared := r.prepared(t, d)
 	if _, ok := renderedHeader(prepared.Headers, "Cookie"); ok {
@@ -513,16 +527,13 @@ func TestTheJarStaysOutWhileTheSettingsSendNoCookies(t *testing.T) {
 			t.Errorf("preview drew %+v, want no Cookie row", row)
 		}
 	}
-	if r.jar.got.url != "" {
-		t.Errorf("the jar was asked about %q, want it left alone", r.jar.got.url)
-	}
 }
 
 // What a preview shows comes from one reading of the variables, so its parts cannot disagree when
 // the environment changes meanwhile.
 func TestAPreviewReadsTheVariablesOnce(t *testing.T) {
 	r := newRig(t)
-	d := r.request(Seed{Method: "POST", URL: "https://{{host}}/{{nope}}", Body: "{{token}}",
+	d := r.request(command.Request{Method: "POST", URL: "https://{{host}}/{{nope}}", Body: "{{token}}",
 		Auth: &domain.Auth{Type: domain.AuthOAuth2, Fields: map[string]string{"tokenUrl": "https://{{host}}/token"}}})
 	if preview := r.preview(t, d); !slices.Equal(preview.Missing, []string{"nope"}) {
 		t.Errorf("missing = %v, want the one name nothing answers", preview.Missing)

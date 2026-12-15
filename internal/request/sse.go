@@ -14,7 +14,7 @@ import (
 )
 
 func (e *Engine) eventStream(
-	ctx context.Context, spec Spec, policy transportPolicy, start time.Time, cancel context.CancelCauseFunc,
+	ctx context.Context, spec Request, policy transportPolicy, start time.Time, cancel context.CancelCauseFunc,
 ) *domain.Response {
 	var handshake *time.Timer
 	if seconds := policy.cfg.Requests.Timeout; seconds > 0 {

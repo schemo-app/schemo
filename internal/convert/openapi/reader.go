@@ -2,6 +2,7 @@ package openapi
 
 import (
 	"cmp"
+	"encoding/json"
 	"maps"
 	"net/url"
 	"slices"
@@ -15,13 +16,25 @@ import (
 // into it, or, where the document leaves the address to a person, it is left for them to fill in.
 const baseVariable = "{{" + domain.BaseURLVariable + "}}"
 
+// mediaPreference is the order a body is picked in when an operation offers several: a JSON body is
+// the one this app is for, and a form is the one it can still compose by hand.
+var mediaPreference = []string{
+	domain.MediaJSON,
+	"application/vnd.api+json",
+	domain.MediaForm,
+	domain.MediaMultipart,
+	domain.MediaXML,
+	domain.MediaText,
+}
+
 // reader holds what the walk needs beside the document: the variables it declares as it goes, the
-// folders it opens, and the order the document declared its tags in.
+// folders it opens, and the references it follows.
 type reader struct {
 	doc       document
 	doc2      bool
 	out       *domain.Document
 	variables map[string]domain.Variable
+	refs      *refs
 	root      *folderNode
 	topItems  int64
 	server    string
@@ -57,23 +70,21 @@ type taggedOperation struct {
 	tags []string
 }
 
-// operations reads every operation, paths in sorted order and methods in the order of methods. A
-// path item that is a reference to another document is left out and counted.
+// operations reads every operation, paths in sorted order and methods in the order a page lists
+// them. A path item that is a reference is read where it points.
 func (r *reader) operations() []taggedOperation {
 	operations := []taggedOperation{}
 	for _, path := range slices.Sorted(maps.Keys(r.doc.Paths)) {
 		item := r.doc.Paths[path]
 		if item.Ref != "" {
-			r.out.LeftOut(domain.CodeSkippedExternalRef, 1)
-			continue
-		}
-		for _, method := range methods {
-			op, ok := item.Operations[method]
-			if !ok {
+			ref := item.Ref
+			if item = (pathItem{}); !r.refs.follow(ref, &item) {
 				continue
 			}
+		}
+		for _, one := range item.operations() {
 			operations = append(operations, taggedOperation{
-				r.request(path, method, op, item.Parameters), op.Tags,
+				r.request(path, one.method, *one.op, item.Parameters), one.op.Tags,
 			})
 		}
 	}
@@ -207,9 +218,7 @@ func splitServer(address string) (value, server string) {
 	return address, baseVariable
 }
 
-func (r *reader) request(
-	path, method string, op operation, shared []parameter,
-) domain.CollectionNode {
+func (r *reader) request(path, method string, op operation, shared []parameter) domain.CollectionNode {
 	node := domain.CollectionNode{
 		Name:        nameOf(op),
 		Method:      strings.ToUpper(method),
@@ -220,14 +229,12 @@ func (r *reader) request(
 
 	address := r.server + path
 	query := []string{}
-
-	op.Parameters = withShared(shared, op.Parameters)
-	for _, param := range op.Parameters {
+	parameters := r.parameters(shared, op.Parameters)
+	for _, param := range parameters {
 		r.parameter(&node, param, &address, &query)
 	}
-
-	r.applyBody(op, &node)
-	node.Responses = responsesOf(op)
+	r.applyBody(op, parameters, &node)
+	node.Responses = r.responsesOf(op)
 	if len(query) > 0 {
 		address += "?" + strings.Join(query, "&")
 	}
@@ -236,86 +243,29 @@ func (r *reader) request(
 	return node
 }
 
-// withShared is what an operation takes: its path's parameters and its own, which replace the shared
-// ones of the same name and place.
-func withShared(shared, own []parameter) []parameter {
-	out := slices.DeleteFunc(slices.Clone(shared), func(one parameter) bool {
-		return slices.ContainsFunc(own, func(mine parameter) bool {
-			return mine.Name == one.Name && mine.In == one.In
+// parameters is what an operation takes: its path's parameters and its own, which replace the
+// shared ones of the same name and place. A reference is read where it points.
+func (r *reader) parameters(shared, own []parameter) []parameter {
+	resolve := func(list []parameter) []parameter {
+		out := make([]parameter, 0, len(list))
+		for _, one := range list {
+			if one.Ref != "" {
+				ref := one.Ref
+				if one = (parameter{}); !r.refs.follow(ref, &one) {
+					continue
+				}
+			}
+			out = append(out, one)
+		}
+		return out
+	}
+	mine := resolve(own)
+	out := slices.DeleteFunc(resolve(shared), func(one parameter) bool {
+		return slices.ContainsFunc(mine, func(other parameter) bool {
+			return other.Name == one.Name && other.In == one.In
 		})
 	})
-	return append(out, own...)
-}
-
-// responsesOf is one example for each status the operation declares, or one for each named example
-// a status carries. A status with no body is still an example: a page lists every status, and an
-// empty one says there is no content.
-func responsesOf(op operation) []domain.ResponseExample {
-	out := []domain.ResponseExample{}
-	for _, key := range slices.Sorted(maps.Keys(op.Responses)) {
-		declared := op.Responses[key]
-		status := 200
-		if number, err := strconv.Atoi(key); err == nil {
-			status = number
-		}
-		description := strings.TrimSpace(declared.Description)
-		one := domain.ResponseExample{Name: cmp.Or(description, key), Status: status, Description: description}
-
-		if len(declared.Content) > 0 {
-			mime, media := pickMedia(declared.Content)
-			one.Headers = append(one.Headers, domain.HeaderPair{Name: "Content-Type", Value: mime})
-			one.Fields = fieldsOf(media.Schema)
-			if named := namedExamples(media.Examples); media.Example == nil && len(named) > 1 {
-				for _, example := range named {
-					several := one
-					several.Name = example.name
-					several.Body = domain.ValueText(example.value)
-					out = append(out, several)
-				}
-				continue
-			}
-			one.Body = bodyOfMedia(media)
-		} else if len(declared.Examples) > 0 || declared.Schema != nil {
-			one.Fields = fieldsOf(declared.Schema)
-			for _, mime := range slices.Sorted(maps.Keys(declared.Examples)) {
-				one.Headers = append(one.Headers, domain.HeaderPair{Name: "Content-Type", Value: mime})
-				one.Body = domain.ValueText(declared.Examples[mime])
-				break
-			}
-			if one.Body == "" {
-				one.Body = skeleton(declared.Schema)
-			}
-		}
-		out = append(out, one)
-	}
-	return out
-}
-
-type namedExample struct {
-	name  string
-	value any
-}
-
-// namedExamples are a media type's examples with a value, by name, each called by its summary
-// where it has one.
-func namedExamples(examples map[string]example) []namedExample {
-	var out []namedExample
-	for _, name := range slices.Sorted(maps.Keys(examples)) {
-		if examples[name].Value != nil {
-			out = append(out, namedExample{name: cmp.Or(strings.TrimSpace(examples[name].Summary), name), value: examples[name].Value})
-		}
-	}
-	return out
-}
-
-func bodyOfMedia(media mediaType) string {
-	if media.Example != nil {
-		return domain.ValueText(media.Example)
-	}
-	if named := namedExamples(media.Examples); len(named) > 0 {
-		return domain.ValueText(named[0].value)
-	}
-	return skeleton(media.Schema)
+	return append(out, mine...)
 }
 
 func nameOf(op operation) string {
@@ -327,18 +277,17 @@ func nameOf(op operation) string {
 	return domain.UntitledRequest
 }
 
-func (r *reader) parameter(
-	node *domain.CollectionNode, param parameter, address *string, query *[]string,
-) {
+func (r *reader) parameter(node *domain.CollectionNode, param parameter, address *string, query *[]string) {
 	name := strings.TrimSpace(param.Name)
 	if name == "" || param.In == "" {
 		return
 	}
-	value := exampleOf(param.Example, param.Examples, param.schema(), param.Default)
-	described := schemaOf(param.schema(), param.Required || param.In == "path")
+	value := r.exampleOf(param.Example, param.Examples, param.Schema)
+	described := r.schemaOf(param.Schema, param.Required || param.In == "path")
 	described.Deprecated = described.Deprecated || param.Deprecated
 	// The row's value is the example, so the schema does not keep a second copy of it.
 	described.Example = ""
+	description := strings.TrimSpace(param.Description)
 
 	switch param.In {
 	case "path":
@@ -351,10 +300,7 @@ func (r *reader) parameter(
 		if !own {
 			return
 		}
-		row := domain.Row{
-			Name: token, Value: value, Enabled: true, Description: strings.TrimSpace(param.Description),
-			Schema: new(described),
-		}
+		row := domain.Row{Name: token, Value: value, Enabled: true, Description: description, Schema: new(described)}
 		at := slices.IndexFunc(node.PathParams, func(one domain.Row) bool { return one.Name == token })
 		if at >= 0 {
 			node.PathParams[at] = row
@@ -363,27 +309,22 @@ func (r *reader) parameter(
 		}
 	case "query":
 		node.Params = append(node.Params, domain.Row{
-			Name: name, Value: value, Enabled: param.Required,
-			Description: strings.TrimSpace(param.Description), Schema: new(described),
+			Name: name, Value: value, Enabled: param.Required, Description: description, Schema: new(described),
 		})
 		if param.Required {
 			*query = append(*query, name+"="+value)
 		}
 	case "header":
 		node.Headers = append(node.Headers, domain.Row{
-			Name: name, Value: value, Enabled: param.Required,
-			Description: strings.TrimSpace(param.Description), Schema: new(described),
+			Name: name, Value: value, Enabled: param.Required, Description: description, Schema: new(described),
 		})
 	case "formData":
 		row := domain.FormRow{Name: name, Value: value, Enabled: param.Required}
 		if param.Type == "file" {
-			row.File = true
-			row.Value = ""
+			row.File, row.Value = true, ""
 		}
 		node.Form = append(node.Form, row)
-		node.BodyFields = append(node.BodyFields, domain.SchemaField{
-			Name: name, Description: strings.TrimSpace(param.Description), Schema: described,
-		})
+		node.BodyFields = append(node.BodyFields, domain.SchemaField{Name: name, Description: description, Schema: described})
 	}
 }
 
@@ -400,24 +341,171 @@ func slot(address, name, token string) (out string, own, shared bool) {
 	return strings.Join(segments, "/"), own, shared
 }
 
-func exampleOf(
-	example any, examples map[string]example, schema map[string]any, fallback any,
-) string {
-	if example != nil {
-		return domain.ValueText(example)
+// exampleOf is the value a parameter or a body shows: its example, its first named example, or what
+// its schema gives.
+func (r *reader) exampleOf(example json.RawMessage, examples map[string]example, schema *schema) string {
+	if value := text(example); value != "" {
+		return value
 	}
+	if named := r.namedExamples(examples); len(named) > 0 {
+		return text(named[0].value)
+	}
+	return r.schemaValue(schema)
+}
+
+type namedExample struct {
+	name  string
+	value json.RawMessage
+}
+
+// namedExamples are the examples with a value, by name, each called by its summary where it has one.
+func (r *reader) namedExamples(examples map[string]example) []namedExample {
+	var out []namedExample
 	for _, name := range slices.Sorted(maps.Keys(examples)) {
-		if examples[name].Value != nil {
-			return domain.ValueText(examples[name].Value)
+		one := examples[name]
+		if one.Ref != "" {
+			ref := one.Ref
+			if one = (example{}); !r.refs.follow(ref, &one) {
+				continue
+			}
+		}
+		if len(one.Value) > 0 && string(one.Value) != "null" {
+			out = append(out, namedExample{name: cmp.Or(strings.TrimSpace(one.Summary), name), value: one.Value})
 		}
 	}
-	if schema != nil {
-		if settled := schemaValue(schema); settled != "" {
-			return settled
+	return out
+}
+
+// bodyOf is what a media type shows as a body: an example it gives, or the skeleton its schema
+// makes.
+func (r *reader) bodyOf(media mediaType) string {
+	return cmp.Or(r.exampleOf(media.Example, media.Examples, media.Schema), r.skeleton(media.Schema))
+}
+
+// applyBody reads an operation's request body: a 3.x `requestBody` with its media types, or the 2.0
+// parameters standing in for one, sent as the type the operation consumes. The fields of a 2.0 form
+// are already rows by now.
+func (r *reader) applyBody(op operation, parameters []parameter, node *domain.CollectionNode) {
+	if body := op.RequestBody; body != nil {
+		if body.Ref != "" {
+			ref := body.Ref
+			if body = (&requestBody{}); !r.refs.follow(ref, body) {
+				return
+			}
+		}
+		if len(body.Content) == 0 {
+			return
+		}
+		mime, media := pickMedia(body.Content)
+		node.BodyFields = r.fieldsOf(media.Schema)
+		r.setBody(node, mime, r.bodyOf(media), r.formRows(media.Schema))
+		return
+	}
+	consumes := map[string]mediaType{}
+	for _, mime := range firstSet(op.Consumes, r.doc.Consumes) {
+		consumes[mime] = mediaType{}
+	}
+	if index := slices.IndexFunc(parameters, func(one parameter) bool { return one.In == "body" }); index >= 0 {
+		param := parameters[index]
+		mime, _ := pickMedia(consumes)
+		node.BodyFields = r.fieldsOf(param.Schema)
+		value := r.exampleOf(param.Example, param.Examples, param.Schema)
+		r.setBody(node, cmp.Or(mime, domain.MediaJSON), cmp.Or(value, r.skeleton(param.Schema)), nil)
+		return
+	}
+	if len(node.Form) > 0 {
+		form := node.Form
+		node.Form = nil
+		mime := domain.MediaMultipart
+		if _, multipart := consumes[domain.MediaMultipart]; !multipart && len(consumes) > 0 {
+			mime, _ = pickMedia(consumes)
+		}
+		r.setBody(node, mime, "", form)
+	}
+}
+
+// setBody gives the request a body sent as the media type: a multipart form as its rows, a
+// urlencoded one as the text it is, anything else as the value shown.
+func (r *reader) setBody(node *domain.CollectionNode, mime, value string, form []domain.FormRow) {
+	switch domain.MediaTypeOf(mime) {
+	case domain.MediaMultipart:
+		node.BodyKind, node.Form = domain.BodyForm, form
+	case domain.MediaForm:
+		parts := []string{}
+		for _, row := range form {
+			parts = append(parts, row.Name+"="+row.Value)
+		}
+		if len(parts) > 0 {
+			value = strings.Join(parts, "&")
+		}
+		node.SetBody(mime, value)
+	default:
+		node.SetBody(mime, value)
+	}
+}
+
+// pickMedia is the body a request would carry when the document offers several: the first one this
+// app is for, and otherwise the first the document writes.
+func pickMedia(content map[string]mediaType) (string, mediaType) {
+	for _, wanted := range mediaPreference {
+		for _, name := range slices.Sorted(maps.Keys(content)) {
+			if domain.MediaTypeOf(name) == wanted {
+				return name, content[name]
+			}
 		}
 	}
-	if fallback != nil {
-		return domain.ValueText(fallback)
+	for _, name := range slices.Sorted(maps.Keys(content)) {
+		return name, content[name]
 	}
-	return ""
+	return "", mediaType{}
+}
+
+// responsesOf is one example for each status the operation declares, or one for each named example
+// a status carries. A status with no body is still an example: a page lists every status, and an
+// empty one says there is no content.
+func (r *reader) responsesOf(op operation) []domain.ResponseExample {
+	out := []domain.ResponseExample{}
+	for _, key := range slices.Sorted(maps.Keys(op.Responses)) {
+		declared := op.Responses[key]
+		if declared.Ref != "" {
+			ref := declared.Ref
+			if declared = (response{}); !r.refs.follow(ref, &declared) {
+				continue
+			}
+		}
+		status := 200
+		if number, err := strconv.Atoi(key); err == nil {
+			status = number
+		}
+		description := strings.TrimSpace(declared.Description)
+		one := domain.ResponseExample{Name: cmp.Or(description, key), Status: status, Description: description}
+
+		switch {
+		case len(declared.Content) > 0:
+			mime, media := pickMedia(declared.Content)
+			one.Headers = []domain.HeaderPair{{Name: "Content-Type", Value: mime}}
+			one.Fields = r.fieldsOf(media.Schema)
+			if named := r.namedExamples(media.Examples); len(media.Example) == 0 && len(named) > 1 {
+				for _, example := range named {
+					several := one
+					several.Name = example.name
+					several.Body = text(example.value)
+					out = append(out, several)
+				}
+				continue
+			}
+			one.Body = r.bodyOf(media)
+		case len(declared.Examples) > 0 || declared.Schema != nil:
+			one.Fields = r.fieldsOf(declared.Schema)
+			if mimes := slices.Sorted(maps.Keys(declared.Examples)); len(mimes) > 0 {
+				one.Headers = []domain.HeaderPair{{Name: "Content-Type", Value: mimes[0]}}
+				one.Body = text(declared.Examples[mimes[0]])
+			}
+			if one.Body == "" {
+				one.Body = r.skeleton(declared.Schema)
+			}
+		}
+		out = append(out, one)
+	}
+	return out
 }

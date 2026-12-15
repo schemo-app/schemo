@@ -207,6 +207,21 @@ func (p QueryPair) Decoded() QueryPair {
 	return QueryPair{Name: decodedOr(p.Name), Value: decodedOr(p.Value)}
 }
 
+// QueryRows are the rows an address's query holds, decoded and in their order; the fragment is not
+// a parameter.
+func QueryRows(address string) []Row {
+	_, query := SplitQuery(address)
+	if query == "" {
+		return nil
+	}
+	out := []Row{}
+	for _, pair := range QueryPairs(query) {
+		decoded := pair.Decoded()
+		out = append(out, Row{Name: decoded.Name, Value: decoded.Value, Enabled: true})
+	}
+	return out
+}
+
 func decodedOr(text string) string {
 	if decoded, err := url.QueryUnescape(text); err == nil {
 		return decoded

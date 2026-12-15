@@ -19,9 +19,9 @@ func TestSaveExamplesRoundTripsTheSet(t *testing.T) {
 		t.Fatalf("CreateCollection: %v", err)
 	}
 	collectionID := only(t, tree).ID
-	_, tree, err = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: collectionID, Name: "List products"}))
+	_, tree, err = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: collectionID, Name: "List products"}))
 	if err != nil {
-		t.Fatalf("CreateNode: %v", err)
+		t.Fatalf("AddNode: %v", err)
 	}
 	nodeID := findInTree(t, tree, "List products").ID
 
@@ -75,9 +75,9 @@ func TestSaveExamplesEmptiesAndKnowsNoCollections(t *testing.T) {
 		t.Fatalf("SaveExamples(collection) = %v, want not-found", err)
 	}
 
-	_, tree, err = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: collectionID, Name: "List products"}))
+	_, tree, err = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: collectionID, Name: "List products"}))
 	if err != nil {
-		t.Fatalf("CreateNode: %v", err)
+		t.Fatalf("AddNode: %v", err)
 	}
 	nodeID := findInTree(t, tree, "List products").ID
 

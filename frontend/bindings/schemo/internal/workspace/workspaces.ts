@@ -66,8 +66,7 @@ export function Switch(id: string): $CancellablePromise<domain$0.WorkspaceState>
 }
 
 /**
- * Tabs is the strip of the workspace on screen as the window left it. Tab drafts that no tab
- * names any more (a run that ended before the window discarded them) are deleted on the way.
+ * Tabs is the strip of the workspace on screen as the window left it.
  */
 export function Tabs(): $CancellablePromise<domain$0.Strip> {
     return $Call.ByID(494784972);

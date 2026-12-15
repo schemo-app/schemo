@@ -1,10 +1,10 @@
 // Package openapi reads OpenAPI 3.x and Swagger 2.0 as a collection: paths become requests, tags
-// folders, and servers the base-address variable.
+// folders, and servers the base-address variable. Export writes a collection back as OpenAPI 3.1.
 package openapi
 
 import (
 	"encoding/json"
-	"maps"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,10 +14,6 @@ import (
 	"schemo/internal/domain"
 )
 
-// methods are the operations a path can hold. Swagger 2.0 has no `trace`, and `default` is not a
-// method at all.
-var methods = []string{"get", "post", "put", "patch", "delete", "head", "options"}
-
 // holeServer matches a server whose host is a placeholder (`<<baseUrl>>`, `{{baseUrl}}`, `{baseUrl}`),
 // capturing the fixed path behind it.
 var holeServer = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9+.\-]*://)?(?:<<[^<>]+>>|\{\{[^{}]+\}\}|\{[^{}]+\})(/.*)?$`)
@@ -25,79 +21,72 @@ var holeServer = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9+.\-]*://)?(?:<<[^<>]
 // Import reads a document as one collection. A file that is neither version is refused rather than
 // guessed at.
 func Import(data []byte) (domain.Document, error) {
-	tree, err := decode(data)
+	source, err := asJSON(data)
 	if err != nil {
 		return domain.Document{}, err
 	}
 	var doc document
-	if err := remarshal(tree, &doc); err != nil {
-		return domain.Document{}, domain.Refuse(domain.CodeNotOpenAPI, domain.ErrNotAllowed, nil)
-	}
-	if !strings.HasPrefix(doc.OpenAPI, "3.") && doc.Swagger != "2.0" {
+	if !decode(source, &doc) || (!strings.HasPrefix(doc.OpenAPI, "3.") && doc.Swagger != "2.0") {
 		return domain.Document{}, domain.Refuse(domain.CodeNotOpenAPI, domain.ErrNotAllowed, nil)
 	}
 
 	var out domain.Document
-	out.LeftOut(domain.CodeSkippedExternalRef, resolveDocument(tree))
-	// The references are spliced in, so the walk below reads one document with no pointers left.
-	if err := remarshal(tree, &doc); err != nil {
-		return domain.Document{}, domain.Refuse(domain.CodeNotOpenAPI, domain.ErrNotAllowed, nil)
-	}
-
 	read := &reader{
 		doc:       doc,
 		doc2:      doc.Swagger == "2.0",
 		out:       &out,
 		variables: map[string]domain.Variable{},
+		refs:      newRefs(source),
 	}
 	collection := read.collection()
 	if len(collection.Items) == 0 && len(collection.Children) == 0 {
 		return domain.Document{}, domain.Refuse(domain.CodeNothingToImport, domain.ErrNotAllowed, nil)
 	}
+	out.LeftOut(domain.CodeSkippedExternalRef, read.refs.missed())
 	out.Collections = append(out.Collections, collection)
 	out.Environments = read.servers()
 	return out, nil
 }
 
-// decode turns the bytes into one tree. A YAML document is normalized through JSON so that the two
-// notations are the same values — one set of struct tags, one read. Both are read in order, so that
-// a schema's properties can be listed in the order the document writes them (see propertyOrder).
-func decode(data []byte) (map[string]any, error) {
-	if tree, ok := orderedJSON(data); ok {
-		return tree, nil
+// asJSON is the document as JSON. YAML is written out as JSON with its mappings in the order they
+// were written, so that the two notations are one read and a schema's properties keep their order.
+func asJSON(data []byte) ([]byte, error) {
+	if json.Valid(data) {
+		return data, nil
 	}
-
 	var node yaml.Node
 	if err := yaml.Unmarshal(data, &node); err != nil {
 		return nil, domain.Refuse(domain.CodeNotJSON, domain.ErrNotAllowed, nil)
 	}
 	// Decoding comes first: it refuses aliases that contain themselves or multiply without end, which
-	// the walk below would follow.
-	var fromYAML any
-	if err := node.Decode(&fromYAML); err != nil {
+	// the ordered walk would follow.
+	var plain any
+	if err := node.Decode(&plain); err != nil {
 		return nil, domain.Refuse(domain.CodeNotOpenAPI, domain.ErrNotAllowed, nil)
 	}
-	normalized, err := yamlJSON(&node)
+	if ordered, err := yamlJSON(&node); err == nil {
+		return ordered, nil
+	}
+	// A merge key or a tag the ordered walk does not read: the values are kept, without their order.
+	unordered, err := json.Marshal(plain)
 	if err != nil {
-		// A merge key or a tag this walk does not read: the values are kept, without their order.
-		if normalized, err = json.Marshal(fromYAML); err != nil {
-			return nil, domain.Refuse(domain.CodeNotOpenAPI, domain.ErrNotAllowed, nil)
-		}
-	}
-	tree, ok := orderedJSON(normalized)
-	if !ok {
 		return nil, domain.Refuse(domain.CodeNotOpenAPI, domain.ErrNotAllowed, nil)
 	}
-	return tree, nil
+	return unordered, nil
 }
 
-func remarshal(tree map[string]any, into any) error {
-	data, err := json.Marshal(tree)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data, into)
+// decode reads JSON into a type as far as the values fit it. Documents in the wild write a bound as
+// a string or `required` on a property; such a value is not read, and refusing the whole document
+// for it would lose every request around it. False is JSON that does not parse at all.
+func decode(data []byte, into any) bool {
+	err := json.Unmarshal(data, into)
+	var mismatch *json.UnmarshalTypeError
+	return err == nil || errors.As(err, &mismatch)
 }
+
+// The types below are read from a document and written into one. Keys are matched to fields by
+// name, as encoding/json does without regard to case; a tag is there where the key differs or the
+// field is left out of a written document when empty.
 
 type document struct {
 	OpenAPI    string        `json:"openapi,omitempty"`
@@ -105,27 +94,31 @@ type document struct {
 	Info       info          `json:"info"`
 	Servers    []server      `json:"servers,omitempty"`
 	Tags       []tag         `json:"tags,omitempty"`
-	Paths      pathMap       `json:"paths"`
-	Security   []requirement `json:"security,omitempty"`
-	Components *components   `json:"components,omitempty"`
 	FolderTags string        `json:"x-hoppscotch-folder-tags,omitempty"`
+	Security   []requirement `json:"security,omitempty"`
+	Paths      paths         `json:"paths"`
+	Components components    `json:"components,omitzero"`
 
 	// Swagger 2.0 keeps the same things in other places.
-	Host        string                    `json:"host,omitempty"`
-	BasePath    string                    `json:"basePath,omitempty"`
-	Schemes     []string                  `json:"schemes,omitempty"`
-	SwaggerDefs map[string]map[string]any `json:"securityDefinitions,omitempty"`
+	Host                string                    `json:"host,omitempty"`
+	BasePath            string                    `json:"basePath,omitempty"`
+	Schemes             []string                  `json:"schemes,omitempty"`
+	Consumes            []string                  `json:"consumes,omitempty"`
+	SecurityDefinitions map[string]securityScheme `json:"securityDefinitions,omitempty"`
 }
 
 type info struct {
-	Title       string `json:"title,omitempty"`
+	Title       string `json:"title"`
 	Description string `json:"description,omitempty"`
+	Version     string `json:"version,omitempty"`
 }
 
 type server struct {
-	URL         string            `json:"url,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Variables   map[string]srvVar `json:"variables,omitempty"`
+	URL         string `json:"url"`
+	Description string `json:"description,omitempty"`
+	Variables   map[string]struct {
+		Default string
+	} `json:"variables,omitempty"`
 }
 
 // address is the url with its `{variables}` filled from their defaults.
@@ -137,161 +130,162 @@ func (s server) address() string {
 	return strings.TrimSuffix(strings.TrimSpace(address), "/")
 }
 
-type srvVar struct {
-	Default string `json:"default,omitempty"`
-}
-
 type tag struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 }
 
 type components struct {
-	SecuritySchemes map[string]map[string]any `json:"securitySchemes,omitempty"`
+	SecuritySchemes map[string]securityScheme `json:"securitySchemes,omitempty"`
 }
 
+// requirement names a scheme and the scopes it asks for. An entry written as a bare list is not a
+// requirement and is read as one naming nothing.
 type requirement map[string][]string
 
-func (r *requirement) UnmarshalJSON(data []byte) error {
-	var object map[string][]string
-	if err := json.Unmarshal(data, &object); err == nil {
-		*r = object
-		return nil
-	}
-	var names []string
-	if err := json.Unmarshal(data, &names); err != nil {
-		return err
-	}
-	*r = map[string][]string{}
-	return nil
-}
-
-func (r requirement) first() (string, bool) {
-	names := slices.Sorted(maps.Keys(r))
-	if len(names) == 0 {
-		return "", false
-	}
-	return names[0], true
-}
-
-// pathMap reads `paths` in a fixed order: Go walks a map in no order at all, and a collection whose
-// rows moved between two imports of one file would be a collection nobody could compare.
-type pathMap map[string]pathItem
+type paths map[string]pathItem
 
 type pathItem struct {
-	Ref        string
-	Parameters []parameter
-	Operations map[string]operation
+	Ref        string      `json:"$ref,omitempty"`
+	Parameters []parameter `json:"parameters,omitempty"`
+	Get        *operation  `json:"get,omitempty"`
+	Post       *operation  `json:"post,omitempty"`
+	Put        *operation  `json:"put,omitempty"`
+	Patch      *operation  `json:"patch,omitempty"`
+	Delete     *operation  `json:"delete,omitempty"`
+	Head       *operation  `json:"head,omitempty"`
+	Options    *operation  `json:"options,omitempty"`
+	Trace      *operation  `json:"trace,omitempty"`
 }
 
-// UnmarshalJSON reads a path item's methods and keeps its parameters: the methods are named by the
-// document, so they cannot be fields of a struct that would also have to hold `summary` and `$ref`.
-func (p *pathItem) UnmarshalJSON(data []byte) error {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
+type methodOperation struct {
+	method string
+	op     *operation
+}
+
+// operations are the path's operations with their methods, in the order a page lists methods.
+func (p *pathItem) operations() []methodOperation {
+	all := []methodOperation{
+		{"get", p.Get}, {"post", p.Post}, {"put", p.Put}, {"patch", p.Patch},
+		{"delete", p.Delete}, {"head", p.Head}, {"options", p.Options}, {"trace", p.Trace},
 	}
-	p.Operations = map[string]operation{}
-	for name, value := range raw {
-		switch name {
-		case "$ref":
-			if err := json.Unmarshal(value, &p.Ref); err != nil {
-				return err
-			}
-		case "parameters":
-			if err := json.Unmarshal(value, &p.Parameters); err != nil {
-				return err
-			}
-		case "summary", "description", "servers":
-		default:
-			var op operation
-			if err := json.Unmarshal(value, &op); err != nil {
-				return err
-			}
-			p.Operations[name] = op
-		}
+	return slices.DeleteFunc(all, func(one methodOperation) bool { return one.op == nil })
+}
+
+// slot is where a request's method puts its operation in a written path.
+func (p *pathItem) slot(method string) **operation {
+	switch strings.ToLower(method) {
+	case "post":
+		return &p.Post
+	case "put":
+		return &p.Put
+	case "patch":
+		return &p.Patch
+	case "delete":
+		return &p.Delete
+	case "head":
+		return &p.Head
+	case "options":
+		return &p.Options
+	case "trace":
+		return &p.Trace
 	}
-	return nil
+	return &p.Get
 }
 
 type operation struct {
 	OperationID string              `json:"operationId,omitempty"`
 	Summary     string              `json:"summary,omitempty"`
-	Description string              `json:"description,omitempty"`
 	Title       string              `json:"title,omitempty"`
+	Description string              `json:"description,omitempty"`
+	Deprecated  bool                `json:"deprecated,omitempty"`
 	Tags        []string            `json:"tags,omitempty"`
 	Parameters  []parameter         `json:"parameters,omitempty"`
 	RequestBody *requestBody        `json:"requestBody,omitempty"`
-	Responses   map[string]response `json:"responses,omitempty"`
-	Security    []requirement       `json:"security,omitempty"`
 	Consumes    []string            `json:"consumes,omitempty"`
-	Deprecated  bool                `json:"deprecated,omitzero"`
+	Security    []requirement       `json:"security,omitzero"`
+	Responses   map[string]response `json:"responses"`
 }
 
 type parameter struct {
 	Ref         string             `json:"$ref,omitempty"`
 	Name        string             `json:"name,omitempty"`
 	In          string             `json:"in,omitempty"`
-	Required    bool               `json:"required,omitzero"`
+	Required    bool               `json:"required,omitempty"`
+	Deprecated  bool               `json:"deprecated,omitempty"`
 	Description string             `json:"description,omitempty"`
-	Example     any                `json:"example,omitempty"`
+	Schema      *schema            `json:"schema,omitempty"`
+	Example     json.RawMessage    `json:"example,omitempty"`
 	Examples    map[string]example `json:"examples,omitempty"`
-	Schema      map[string]any     `json:"schema,omitempty"`
-	Deprecated  bool               `json:"deprecated,omitzero"`
-	// Swagger 2.0 writes the type and its default on the parameter itself.
-	Type    string `json:"type,omitempty"`
-	Default any    `json:"default,omitempty"`
-	Enum    []any  `json:"enum,omitempty"`
-	// Own is the whole parameter object: a 2.0 parameter is its own schema.
-	Own map[string]any `json:"-"`
+	// Type is where Swagger 2.0 begins the schema it writes on the parameter itself.
+	Type string `json:"type,omitempty"`
 }
 
+// UnmarshalJSON reads a Swagger 2.0 parameter's type, format, bounds and default as its schema.
 func (p *parameter) UnmarshalJSON(data []byte) error {
 	type plain parameter
-	if err := json.Unmarshal(data, (*plain)(p)); err != nil {
-		return err
+	decode(data, (*plain)(p))
+	if p.Schema == nil && p.Type != "" {
+		p.Schema = &schema{}
+		decode(data, p.Schema)
+		// What the parameter says of itself is not what its value is.
+		p.Schema.Description, p.Schema.Required, p.Schema.Deprecated = "", nil, false
 	}
-	return json.Unmarshal(data, &p.Own)
-}
-
-// schema is what the parameter declares its value to be: its schema (3.x), or the parameter itself
-// (2.0, where type, format, items and bounds are written beside the name).
-func (p parameter) schema() map[string]any {
-	if p.Schema != nil {
-		return p.Schema
-	}
-	if p.Type == "" {
-		return nil
-	}
-	own := maps.Clone(p.Own)
-	delete(own, "description")
-	delete(own, "required")
-	delete(own, "deprecated")
-	return own
+	return nil
 }
 
 type example struct {
-	Summary string `json:"summary,omitempty"`
-	Value   any    `json:"value,omitempty"`
+	Ref     string          `json:"$ref,omitempty"`
+	Summary string          `json:"summary,omitempty"`
+	Value   json.RawMessage `json:"value,omitempty"`
 }
 
 type requestBody struct {
-	Ref      string               `json:"$ref,omitempty"`
-	Required bool                 `json:"required,omitzero"`
-	Content  map[string]mediaType `json:"content,omitempty"`
+	Ref     string               `json:"$ref,omitempty"`
+	Content map[string]mediaType `json:"content,omitempty"`
 }
 
 // response is one declared answer: what the document describes it as, and the body under a media
 // type (3.x) or an example per media type beside a schema (2.0).
 type response struct {
-	Description string               `json:"description,omitempty"`
-	Content     map[string]mediaType `json:"content,omitempty"`
-	Schema      map[string]any       `json:"schema,omitempty"`
-	Examples    map[string]any       `json:"examples,omitempty"`
+	Ref         string                     `json:"$ref,omitempty"`
+	Description string                     `json:"description"`
+	Content     map[string]mediaType       `json:"content,omitempty"`
+	Schema      *schema                    `json:"schema,omitempty"`
+	Examples    map[string]json.RawMessage `json:"examples,omitempty"`
 }
 
 type mediaType struct {
-	Schema   map[string]any     `json:"schema,omitempty"`
-	Example  any                `json:"example,omitempty"`
+	Schema   *schema            `json:"schema,omitempty"`
+	Example  json.RawMessage    `json:"example,omitempty"`
 	Examples map[string]example `json:"examples,omitempty"`
+}
+
+// securityScheme is a scheme of either version: 3.x keeps OAuth's grants under flows, 2.0 names one
+// flow beside its two addresses.
+type securityScheme struct {
+	Ref              string      `json:"$ref,omitempty"`
+	Type             string      `json:"type"`
+	Scheme           string      `json:"scheme,omitempty"`
+	BearerFormat     string      `json:"bearerFormat,omitempty"`
+	Name             string      `json:"name,omitempty"`
+	In               string      `json:"in,omitempty"`
+	Flows            *oauthFlows `json:"flows,omitempty"`
+	Flow             string      `json:"flow,omitempty"`
+	AuthorizationURL string      `json:"authorizationUrl,omitempty"`
+	TokenURL         string      `json:"tokenUrl,omitempty"`
+}
+
+type oauthFlows struct {
+	AuthorizationCode *oauthFlow `json:"authorizationCode,omitempty"`
+	Implicit          *oauthFlow `json:"implicit,omitempty"`
+	Password          *oauthFlow `json:"password,omitempty"`
+	ClientCredentials *oauthFlow `json:"clientCredentials,omitempty"`
+}
+
+type oauthFlow struct {
+	AuthorizationURL string `json:"authorizationUrl,omitempty"`
+	TokenURL         string `json:"tokenUrl,omitempty"`
+	// Scopes are written even when there are none: the format demands the map.
+	Scopes map[string]string `json:"scopes"`
 }

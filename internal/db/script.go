@@ -28,9 +28,14 @@ func (s *Store) Scripts(ctx context.Context, workspaceID, id string) (*domain.Sc
 }
 
 func scriptLevel(ctx context.Context, q querier, workspaceID, id string) (entity, error) {
-	row, err := scanEntity(q.QueryRowContext(ctx, `SELECT `+entityColumns+` FROM entities
-		WHERE deleted_at IS NULL AND ((id = ? AND kind IN (?, ?)) OR (id = ? AND kind = ?))`,
-		id, domain.EntityCollection, domain.EntityRequest, draftKey(workspaceID, domain.DraftID(id)), kindDraft))
+	// The scripts of a saved request are its own, whatever edits of it are waiting in a draft.
+	if draft := domain.DraftID(id); domain.IsTabDraft(draft) {
+		return getEntity(ctx, q, kindDraft, draftKey(workspaceID, draft))
+	}
+	row, err := scanEntity(q.QueryRowContext(ctx, `
+	SELECT `+entityColumns+`
+	FROM entities
+	WHERE id = ? AND kind IN (?, ?) AND deleted_at IS NULL`, id, domain.EntityCollection, domain.EntityRequest))
 	if errors.Is(err, sql.ErrNoRows) {
 		return entity{}, fmt.Errorf("level %s: %w", id, domain.ErrNotFound)
 	}

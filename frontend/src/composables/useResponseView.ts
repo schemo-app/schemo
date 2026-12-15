@@ -135,7 +135,7 @@ export function useResponseView(
     if (!url || !canNavigate()) return
     const instance = strip.activeInstance
     if (instance?.kind === TabKind.TabKindRequest) {
-      void instance.draft.startSeed({ method: 'GET', url, headers: record().requestHeaders, body: '' })
+      void instance.draft.follow(url, record().requestHeaders)
     }
   }
 

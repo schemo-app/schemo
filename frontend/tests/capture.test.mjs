@@ -34,9 +34,9 @@ globalThis.captureBridge = { Status: async () => ({ connected: false }), Listeni
 // other component draws nothing.
 const realComponents = [
   '/history/CapturePage.vue', '/history/HistoryPage.vue', '/history/HistoryToolbar.vue',
-  '/history/HistoryCaptureBar.vue', '/history/HistoryRow.vue', '/history/CaptureIntro.vue',
-  '/history/CaptureHeader.vue', '/history/CaptureStatus.vue', '/history/CaptureRow.vue',
-  '/history/CaptureRules.vue', '/components/ui/Button.vue',
+  '/history/HistoryCaptureBar.vue', '/history/RecordList.vue', '/history/RecordRow.vue',
+  '/history/RecordFilters.vue', '/history/CaptureIntro.vue', '/history/CaptureHeader.vue', '/history/CaptureStatus.vue',
+  '/history/CaptureRules.vue', '/components/ui/Button.vue', '/components/ui/SearchField.vue',
 ]
 const load = await vite({
   '/bindings/schemo/internal/agent/index.ts': 'export const Extension = globalThis.captureBridge',
@@ -141,7 +141,7 @@ test('saved capture sessions remain visible and exportable without a connected e
   assert.match(html, /role="status"[^>]*>.*capture\.notConnected/)
   assert.match(html, /history\.filterPlaceholder/)
   assert.match(html, /Saved tab/)
-  assert.match(html, /class="cap-row"/)
+  assert.match(html, /class="record-row"/)
   assert.match(html, /files.exportHar/)
   assert.doesNotMatch(html, /cap-table-head/)
   assert.doesNotMatch(html, /capture.waiting/)
@@ -238,13 +238,13 @@ test('team history resolves senders by ID, falling back from name to email', asy
     assert.match(html, /Alice Example/)
     assert.match(html, /bob@example.test/)
     assert.match(html, /history.unknownSender/)
-    assert.equal((html.match(/class="hist-sender"/g) ?? []).length, 4)
+    assert.equal((html.match(/class="sender"/g) ?? []).length, 4)
     globalThis.historyWorkspaces.active = {id:'other-team',kind:'team'}
     const switching = await renderToString(createSSRApp(HistoryPage))
     assert.doesNotMatch(switching, /Alice Example|bob@example.test/)
     globalThis.historyWorkspaces.active = {id:'personal',kind:'personal'}
     const personal = await renderToString(createSSRApp(HistoryPage))
-    assert.doesNotMatch(personal, /class="hist-sender"/)
+    assert.doesNotMatch(personal, /class="sender"/)
   } finally {
     globalThis.historyWorkspaces.active = null
     globalThis.historyTeam.team.value = null

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import Sheet from '../ui/Sheet.vue'
+import Confirm from '../ui/Confirm.vue'
 import { useMcp } from '../../composables/useMcp'
 import { t } from '../../i18n'
 
@@ -16,17 +16,17 @@ const note = computed(() => {
 </script>
 
 <template>
-  <Sheet
+  <Confirm
     v-if="question"
     :title="t('mcp.confirmTitle')"
     :cancel="t('mcp.confirmDeny')"
     :action="t('mcp.confirmAllow')"
+    tone="primary"
     @close="answerSend(false)"
-    @cancel="answerSend(false)"
-    @action="answerSend(true)"
+    @confirm="answerSend(true)"
   >
     <p class="note">{{ note }}</p>
-  </Sheet>
+  </Confirm>
 </template>
 
 <style scoped>

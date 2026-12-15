@@ -11,12 +11,12 @@ const maxPages = 50
 
 // pull reads what the workspace missed, until there is nothing more or the round has had enough. A
 // page is applied whole with its cursor in one transaction, so a half-applied batch cannot skip changes.
-func (s *Sync) pull(ctx context.Context, caller domain.Caller, workspace domain.SyncWorkspace) error {
+func (s *Sync) pull(ctx context.Context, workspace domain.SyncWorkspace) error {
 	cursor := workspace.Cursor
 	started := false
 
 	for range maxPages {
-		answer, err := s.server.Pull(ctx, caller, workspace.RemoteID, cursor, pullLimit)
+		answer, err := s.server.Pull(ctx, workspace.RemoteID, cursor, pullLimit)
 		if err != nil {
 			return err
 		}
@@ -67,29 +67,28 @@ const maxCatchUp = 500
 // pullHistory reads history changes until it catches up or reaches the page limit.
 func (s *Sync) pullHistory(
 	ctx context.Context,
-	caller domain.Caller,
 	workspace domain.SyncWorkspace,
 ) error {
 	if workspace.HistoryCursor == 0 {
-		peek, err := s.server.PullRecords(ctx, caller, workspace.RemoteID, 0, 1)
+		peek, err := s.server.PullRecords(ctx, workspace.RemoteID, 0, 1)
 		if err != nil {
 			return err
 		}
 		if peek.Head == 0 {
 			return nil
 		}
-		return s.snapshotHistory(ctx, caller, workspace)
+		return s.snapshotHistory(ctx, workspace)
 	}
 
 	cursor := workspace.HistoryCursor
 
 	for page := range maxPages {
-		answer, err := s.server.PullRecords(ctx, caller, workspace.RemoteID, cursor, pullLimit)
+		answer, err := s.server.PullRecords(ctx, workspace.RemoteID, cursor, pullLimit)
 		if err != nil {
 			return err
 		}
 		if page == 0 && answer.HasMore && answer.Head-cursor > maxCatchUp {
-			return s.snapshotHistory(ctx, caller, workspace)
+			return s.snapshotHistory(ctx, workspace)
 		}
 
 		moved := max(cursor, answer.Floor, answer.Cursor)
@@ -122,7 +121,6 @@ func (s *Sync) pullHistory(
 // snapshotHistory reads the newest records within the configured history window.
 func (s *Sync) snapshotHistory(
 	ctx context.Context,
-	caller domain.Caller,
 	workspace domain.SyncWorkspace,
 ) error {
 	retention, err := s.store.Retention(ctx)
@@ -144,7 +142,7 @@ func (s *Sync) snapshotHistory(
 	)
 
 	for len(records) < keep {
-		list, err := s.server.ListRecords(ctx, caller, workspace.RemoteID, from, 0,
+		list, err := s.server.ListRecords(ctx, workspace.RemoteID, from, 0,
 			keep-len(records), token)
 		if err != nil {
 			return err
@@ -171,22 +169,12 @@ func (s *Sync) Older(
 	before int64,
 	limit int,
 ) ([]domain.Record, error) {
-	workspaces, err := s.store.SyncWorkspaces(ctx)
-	if err != nil {
+	found, err := s.exchanged(ctx, workspaceID)
+	if err != nil || found == nil {
 		return nil, err
 	}
 
-	found := findWorkspace(workspaces, workspaceID)
-	if found == nil || !found.Exchangeable() {
-		return nil, nil
-	}
-
-	caller, err := s.session.Caller(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	list, err := s.server.ListRecords(ctx, caller, found.RemoteID, 0, before, limit, "")
+	list, err := s.server.ListRecords(ctx, found.RemoteID, 0, before, limit, "")
 	if err != nil {
 		return nil, err
 	}

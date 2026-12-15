@@ -16,24 +16,17 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
- * Pause pauses syncing for all linked workspaces.
+ * Pause stops the sync of this device. The round it wakes closes the live stream.
  */
 export function Pause(): $CancellablePromise<$models.SyncStatus> {
     return $Call.ByID(2918019011);
 }
 
 /**
- * Resume resumes syncing for all linked workspaces.
+ * Resume lets the sync of this device go on.
  */
 export function Resume(): $CancellablePromise<$models.SyncStatus> {
     return $Call.ByID(1490447760);
-}
-
-/**
- * Resync resets local workspace state and queues a fresh sync round.
- */
-export function Resync(workspaceID: string): $CancellablePromise<$models.SyncStatus> {
-    return $Call.ByID(729064945, workspaceID);
 }
 
 /**

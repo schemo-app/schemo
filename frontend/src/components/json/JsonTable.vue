@@ -2,6 +2,7 @@
 import { computed, reactive, ref, useTemplateRef, watch, watchEffect } from 'vue'
 import { PopoverRoot as Popover, PopoverTrigger } from 'reka-ui'
 import Button from '../ui/Button.vue'
+import Checkbox from '../ui/Checkbox.vue'
 import Icon from '../ui/Icon.vue'
 import IconButton from '../ui/IconButton.vue'
 import Input from '../ui/Input.vue'
@@ -144,11 +145,11 @@ watchEffect(() => (matches.value = rows.value.length))
         </PopoverTrigger>
         <PopoverContent class="table-columns" align="end">
           <label v-for="column in columns" :key="column.id" class="column-option">
-            <input
-              type="checkbox"
-              :checked="!hidden.has(column.id)"
+            <Checkbox
+              size="sm"
+              :model-value="!hidden.has(column.id)"
               :disabled="visible.length === 1 && !hidden.has(column.id)"
-              @change="toggleColumn(column)"
+              @update:model-value="toggleColumn(column)"
             />
             <span>{{ label(column) }}</span>
           </label>
@@ -277,10 +278,6 @@ watchEffect(() => (matches.value = rows.value.length))
   gap: 0.5rem;
   padding: 0.375rem 0.25rem;
   overflow-wrap: anywhere;
-}
-
-.column-option input {
-  accent-color: var(--accent);
 }
 
 .table-scroll {

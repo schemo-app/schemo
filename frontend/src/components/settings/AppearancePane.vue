@@ -3,6 +3,9 @@ import { computed, onMounted } from 'vue'
 import { MONO } from '../../lib/layout'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSection from './SettingsSection.vue'
+import ChoiceCards from '../ui/ChoiceCards.vue'
+import ColorSwatches from '../ui/ColorSwatches.vue'
+import RadioMark from '../ui/RadioMark.vue'
 import Segment from '../ui/Segment.vue'
 import Select from '../ui/Select.vue'
 import { Accent, MonoFont, Theme, UISize } from '../../../bindings/schemo/internal/domain'
@@ -13,7 +16,7 @@ import { type MessageKey, t } from '../../i18n'
 
 // How the window is drawn: the palette, how large it is and what the code is set in. The theme is
 // the one part the window needs before it exists.
-const { loadSettings, save } = useSettings()
+const { loadSettings, write } = useSettings()
 const { theme, setTheme } = useTheme()
 const { isMac } = usePlatform()
 
@@ -62,12 +65,12 @@ const fonts = computed(() => [
 
 const monoSize = computed(() => look.value.monoSize)
 
-function write(patch: SettingsPatch['appearance']) {
-  void save({ appearance: patch })
+function setAppearance(patch: SettingsPatch['appearance']) {
+  void write({ appearance: patch })
 }
 
 function step(delta: number) {
-  write({ monoSize: monoSize.value + delta })
+  setAppearance({ monoSize: monoSize.value + delta })
 }
 
 onMounted(() => {
@@ -79,41 +82,38 @@ onMounted(() => {
   <div class="pane">
     <SettingsSection :label="t('settings.sec.theme')">
       <template #lead>
-        <div class="themes">
-          <button
-            v-for="one in themes"
-            :key="one.value"
-            type="button"
-            class="theme"
-            :class="{ on: theme === one.value }"
-            @click="setTheme(one.value)"
-          >
-            <span class="preview" :data-theme="one.value">
-              <span class="preview-side"><i></i><i></i><i></i></span>
-              <span class="preview-body"><i class="lead"></i><i></i><i></i></span>
+        <ChoiceCards
+          :model-value="theme"
+          :options="themes"
+          :columns="3"
+          :label="t('settings.sec.theme')"
+          @update:model-value="setTheme($event as Theme)"
+        >
+          <template #default="{ option, on }">
+            <span class="theme">
+              <span class="preview" :data-theme="option.value">
+                <span class="preview-side"><i></i><i></i><i></i></span>
+                <span class="preview-body"><i class="lead"></i><i></i><i></i></span>
+              </span>
+              <span class="pick">
+                <RadioMark :on />
+                <span class="pick-label">{{ option.label }}</span>
+              </span>
             </span>
-            <span class="pick">
-              <span class="radio" :class="{ on: theme === one.value }"></span>
-              <span class="pick-label">{{ one.label }}</span>
-            </span>
-          </button>
-        </div>
+          </template>
+        </ChoiceCards>
       </template>
 
       <SettingsRow :title="t('settings.accent')" :note="t('settings.accentNote')">
-        <span class="swatches">
-          <button
-            v-for="one in accents"
-            :key="one.value"
-            type="button"
-            class="swatch"
-            :class="{ on: look.accent === one.value }"
-            :style="{ background: one.color, '--ring': one.color }"
-            :title="one.label"
-            :aria-label="one.label"
-            @click="write({ accent: one.value })"
-          ></button>
-        </span>
+        <ColorSwatches
+          size="lg"
+          :value="look.accent"
+          :colors="accents.map((one) => one.value)"
+          :tints="Object.fromEntries(accents.map((one) => [one.value, one.color]))"
+          :labels="Object.fromEntries(accents.map((one) => [one.value, one.label]))"
+          :label="t('settings.accent')"
+          @pick="setAppearance({ accent: $event as Accent })"
+        />
       </SettingsRow>
     </SettingsSection>
 
@@ -124,7 +124,7 @@ onMounted(() => {
           :grow="false"
           :options="sizes"
           :value="look.size"
-          @pick="write({ size: $event as UISize })"
+          @pick="setAppearance({ size: $event as UISize })"
         />
       </SettingsRow>
 
@@ -133,7 +133,7 @@ onMounted(() => {
           :label="t('settings.monoFont')"
           :model-value="look.monoFont"
           :options="fonts"
-          @update:model-value="write({ monoFont: $event as MonoFont })"
+          @update:model-value="setAppearance({ monoFont: $event as MonoFont })"
         />
         <span class="stepper">
           <button type="button" :aria-label="t('settings.monoSmaller')" :disabled="monoSize <= MONO.min" @click="step(-1)">−</button>
@@ -164,25 +164,8 @@ onMounted(() => {
   gap: 1.625rem;
 }
 
-.themes {
-  @apply grid gap-2.5;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
 .theme {
-  @apply flex flex-col gap-2.5 text-start cursor-pointer rounded-[0.625rem] bg-bg-panel;
-  font: inherit;
-  padding: 0.625rem;
-  border: 1px solid var(--border);
-}
-
-.theme:hover {
-  border-color: var(--border-strong);
-}
-
-.theme.on {
-  border-color: var(--accent);
-  box-shadow: var(--ring-accent);
+  @apply flex flex-col flex-1 min-w-0 gap-2.5;
 }
 
 .preview {
@@ -259,40 +242,8 @@ onMounted(() => {
   padding: 0 0.125rem;
 }
 
-.radio {
-  @apply flex-none rounded-full;
-  width: 0.875rem;
-  height: 0.875rem;
-  box-sizing: border-box;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-panel);
-}
-
-.radio.on {
-  border: 4px solid var(--accent);
-}
-
 .pick-label {
   @apply text-13 text-text;
-}
-
-.swatches {
-  @apply flex items-center gap-2;
-}
-
-.swatch {
-  @apply flex-none rounded-full cursor-pointer;
-  width: 1.375rem;
-  height: 1.375rem;
-  border: 0;
-}
-
-.swatch.on {
-  box-shadow: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--ring);
-}
-
-.swatch:hover {
-  filter: brightness(1.08);
 }
 
 .stepper {

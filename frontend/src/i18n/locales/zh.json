@@ -617,8 +617,7 @@
     "parseError": {
       "no-url": "命令中没有地址",
       "bad-quotes": "有未闭合的引号",
-      "leftover": "部分参数无法识别 — 请检查命令的选项",
-      "unsupported-multipart": "不支持文件上传（multipart）"
+      "leftover": "部分参数无法识别 — 请检查命令的选项"
     },
     "missingHeader": "未定义 — {n}",
     "missingNote": "将发送空字符串代替该值。",
@@ -1683,7 +1682,8 @@
       "serverRefused": "服务器拒绝了请求。",
       "signInFailed": "登录未完成。",
       "skippedTemplateTag": "Insomnia 模板标签已保留为文本。",
-      "skippedVariableClash": "名称重复的变量保留了第一个值。"
+      "skippedVariableClash": "名称重复的变量保留了第一个值。",
+      "skippedCommand": "无法读取的命令已被略过。"
     },
     "features": {
       "shared_spaces": "共享工作区",

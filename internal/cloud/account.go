@@ -2,13 +2,11 @@ package cloud
 
 import (
 	"context"
-	"log"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"golang.org/x/sync/singleflight"
 
 	"schemo/internal/db"
 	"schemo/internal/domain"
@@ -30,25 +28,16 @@ type Account struct {
 	// signedIn is told when a sign-in completes. Set once during wiring, before any sign-in starts.
 	signedIn func()
 
-	// session guards the fields below and serializes credential commits and logout; network calls
-	// run outside it.
-	session       sync.Mutex
-	flows         sync.WaitGroup
-	closed        bool
-	revision      uint64
-	credentialKey string
-	refreshToken  string
-	sessionOnly   bool
-	refresh       singleflight.Group
-	// access is read without the lock, so a call never waits behind keyring or store work; it is
-	// written only with the lock held.
-	access atomic.Pointer[accessToken]
-	// waiting indicates an ongoing sign-in request.
-	waiting   bool
-	challenge domain.Challenge
-	cancel    context.CancelFunc
-	// reach tracks server connectivity status.
-	reach reach
+	// current is the session, nil when nobody is signed in. Every change of it, of the stored row and of
+	// the system's credential is made with the lock held; calls read it without.
+	current atomic.Pointer[session]
+	reach   atomic.Pointer[Reachability]
+
+	// mu is never held across a call to the server.
+	mu      sync.Mutex
+	pending *signIn
+	closed  bool
+	flows   sync.WaitGroup
 }
 
 func NewAccount(
@@ -58,9 +47,8 @@ func NewAccount(
 	browser Browser,
 	notifier domain.Notifier,
 ) *Account {
-	s := &Account{store: store, credentials: credentials, browser: browser, notifier: notifier, now: time.Now}
-	s.server = watched{AccountServer: server, account: s}
-	return s
+	return &Account{store: store, credentials: credentials, server: server, browser: browser,
+		notifier: notifier, now: time.Now}
 }
 
 // OnSignedIn names what to run once a sign-in completes, such as a sync round: nothing else asks for
@@ -71,141 +59,102 @@ func (s *Account) OnSignedIn(run func()) {
 	s.signedIn = run
 }
 
-func (s *Account) recordServerCall(err error) {
-	s.reach.note(s.now(), err)
+// Me is the stored account, empty when nobody is signed in. The server is not asked.
+//
+//wails:ignore
+func (s *Account) Me(ctx context.Context) (domain.Account, error) {
+	stored, err := s.store.Account(ctx)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return domain.Account{}, err
+	}
+	return stored, nil
 }
 
 // Status reads the stored row, with the sign-in in flight and the server's reach beside it.
 func (s *Account) Status(ctx context.Context) (AccountStatus, error) {
-	s.session.Lock()
-	defer s.session.Unlock()
-	return s.readStatus(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.status(ctx)
 }
 
-func (s *Account) readStatus(ctx context.Context) (AccountStatus, error) {
+func (s *Account) status(ctx context.Context) (AccountStatus, error) {
 	stored, err := s.Me(ctx)
 	if err != nil {
 		return AccountStatus{}, err
 	}
-
-	signedIn := stored.SignedIn()
-	if signedIn && !s.closed {
-		_, err := s.refreshTokenOf(stored)
-		signedIn = err == nil
-	} else if s.closed {
-		signedIn = false
+	held, err := s.restore(ctx)
+	if err != nil {
+		return AccountStatus{}, err
 	}
-	return AccountStatus{
-		SignedIn:     signedIn,
-		SessionOnly:  s.sessionOnly,
-		Account:      stored,
-		Address:      serverAddressOrDefault(stored.Server),
-		Waiting:      s.waiting,
-		Challenge:    s.challenge,
-		Reachability: s.reach.now(),
-	}, nil
+	status := AccountStatus{Account: stored, Address: serverAddressOrDefault(stored.Server)}
+	if held != nil {
+		status.SignedIn, status.SessionOnly = true, held.memoryOnly
+	}
+	if s.pending != nil && s.pending.cancel != nil {
+		status.Waiting, status.Challenge = true, s.pending.challenge
+	}
+	if reach := s.reach.Load(); reach != nil {
+		status.Reachability = *reach
+	}
+	return status, nil
 }
 
-// Check pings the server via Me() request to refresh cached profile data and reachability state.
+// Check asks the server about the account, which refreshes the profile kept here and says whether the
+// server is in reach.
 func (s *Account) Check(ctx context.Context) (AccountStatus, error) {
-	stored, access, err := s.requireSignedIn(ctx)
+	var fetched domain.Account
+	held, err := s.call(ctx, func(address, access string) error {
+		var err error
+		fetched, err = s.server.Me(ctx, address, access)
+		return err
+	})
+	if err == nil {
+		err = s.saveProfile(ctx, held, fetched)
+	}
 	if err != nil && domain.AsFailure(err) == nil {
 		return AccountStatus{}, err
 	}
-
-	if err == nil {
-		if fetched, err := s.server.Me(ctx, serverAddressOrDefault(stored.Server), access); err == nil {
-			fetched.Server, fetched.SignedInAt = stored.Server, stored.SignedInAt
-			s.session.Lock()
-			current, readErr := s.store.Account(ctx)
-			if readErr != nil || sessionKey(current) != sessionKey(stored) {
-				s.session.Unlock()
-				return s.publishStatus(ctx)
-			}
-			err := s.store.Save(ctx, fetched)
-			s.session.Unlock()
-			if err != nil {
-				return AccountStatus{}, err
-			}
-		}
-	}
 	return s.publishStatus(ctx)
 }
 
-// SetServer updates the target server address for future sign-in attempts.
+func (s *Account) saveProfile(ctx context.Context, held *session, fetched domain.Account) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.current.Load() != held {
+		return nil
+	}
+	fetched.Server, fetched.SignedInAt = held.account.Server, held.account.SignedInAt
+	return s.store.Save(ctx, fetched)
+}
+
+// Sessions is the devices signed in to the account.
+func (s *Account) Sessions(ctx context.Context) ([]domain.Session, error) {
+	var sessions []domain.Session
+	_, err := s.call(ctx, func(address, access string) error {
+		var err error
+		sessions, err = s.server.Sessions(ctx, address, access)
+		return err
+	})
+	return sessions, err
+}
+
+// SetServer chooses the server of the next sign-in. Another server than the one in use ends the session.
 func (s *Account) SetServer(ctx context.Context, address string) (AccountStatus, error) {
-	s.session.Lock()
-	stored, err := s.Me(ctx)
-	if err != nil {
-		s.session.Unlock()
+	if err := s.chooseServer(ctx, normalizedAddress(address)); err != nil {
 		return AccountStatus{}, err
 	}
-	chosen := normalizedAddress(address)
-	if serverAddressOrDefault(chosen) != serverAddressOrDefault(stored.Server) {
-		if err := s.forgetAccountLocked(ctx, chosen); err != nil {
-			s.session.Unlock()
-			return AccountStatus{}, err
-		}
-	}
-	if !stored.SignedIn() {
-		stored.Server = chosen
-		if err := s.store.Save(ctx, stored); err != nil {
-			s.session.Unlock()
-			return AccountStatus{}, err
-		}
-	}
-	s.session.Unlock()
 	return s.publishStatus(ctx)
 }
 
-func (s *Account) currentRevision() uint64 {
-	s.session.Lock()
-	defer s.session.Unlock()
-	return s.revision
-}
-
-func (s *Account) isCurrentSession(ctx context.Context, stored domain.Account, revision uint64) bool {
-	row, err := s.store.Account(ctx)
-	return err == nil && !s.closed && s.revision == revision && sessionKey(row) == sessionKey(stored)
-}
-
-func sessionKey(stored domain.Account) string {
-	return serverAddressOrDefault(stored.Server) + "\x00" + stored.UserID + "\x00" + stored.SessionID
-}
-
-func (s *Account) refreshTokenOf(stored domain.Account) (string, error) {
-	key := sessionKey(stored)
-	if s.credentialKey == key {
-		if s.refreshToken == "" {
-			return "", domain.ErrNotFound
-		}
-		return s.refreshToken, nil
-	}
-	token, err := s.credentials.Get(stored)
-	if err != nil || token == "" {
-		return "", domain.ErrNotFound
-	}
-	s.credentialKey, s.refreshToken = key, token
-	return token, nil
-}
-
-func (s *Account) storeRefreshToken(stored domain.Account, refresh string) {
-	s.credentialKey, s.refreshToken = sessionKey(stored), refresh
-	s.sessionOnly = false
-	if refresh == "" || s.credentials.Set(stored, refresh) != nil {
-		s.sessionOnly = true
-		_ = s.credentials.Delete(stored)
-		log.Print("[account] secure storage unavailable; sign-in will not survive restart")
-	}
-}
-
-func (s *Account) saveSignedInAccount(ctx context.Context, stored domain.Account, tokens domain.Tokens) error {
-	if err := s.store.Save(ctx, stored); err != nil {
+func (s *Account) chooseServer(ctx context.Context, chosen string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.Me(ctx)
+	if err != nil || serverAddressOrDefault(chosen) == serverAddressOrDefault(stored.Server) {
 		return err
 	}
-	s.storeRefreshToken(stored, tokens.Refresh)
-	s.keepAccess(stored, tokens)
-	return nil
+	s.setPending(nil)
+	return s.forget(ctx, chosen)
 }
 
 // CheckServer checks the address is a server this app can sign in to; nothing is stored (Begin keeps it).
@@ -216,45 +165,39 @@ func (s *Account) CheckServer(ctx context.Context, address string) (AccountStatu
 	return s.Status(ctx)
 }
 
-// Close cancels pending sign-in flows and waits until they can no longer use storage.
+// Close cancels a sign-in under way and waits until it can no longer use storage.
 //
 //wails:ignore
 func (s *Account) Close() {
-	s.session.Lock()
+	s.mu.Lock()
 	s.closed = true
-	s.cancelPendingSignInLocked()
-	s.forgetTokens()
-	s.credentialKey, s.refreshToken = "", ""
-	s.session.Unlock()
+	s.setPending(nil)
+	s.current.Store(nil)
+	s.mu.Unlock()
 	s.flows.Wait()
 }
 
 func (s *Account) publishStatus(ctx context.Context) (AccountStatus, error) {
-	state, err := s.Status(ctx)
+	status, err := s.Status(ctx)
 	if err != nil {
 		return AccountStatus{}, err
 	}
-	s.notifier.Publish(TopicAccountChanged, state)
-	return state, nil
+	s.notifier.Publish(TopicAccountChanged, status)
+	return status, nil
 }
 
-func (s *Account) cancelPendingSignIn() {
-	s.session.Lock()
-	defer s.session.Unlock()
-	s.cancelPendingSignInLocked()
-}
-
-func (s *Account) cancelPendingSignInLocked() {
-	s.revision++
-	cancel := s.cancel
-	s.cancel = nil
-	s.waiting, s.challenge = false, domain.Challenge{}
-	if cancel != nil {
-		cancel()
+// announce tells the windows how the account stands now, and why. Called with the lock held, so that
+// nothing newer is said before it.
+func (s *Account) announce(ctx context.Context, failure *domain.Failure) {
+	status, err := s.status(ctx)
+	if err != nil {
+		return
 	}
+	status.Failure = failure
+	s.notifier.Publish(TopicAccountChanged, status)
 }
 
-func (s *Account) thisDevice() domain.Device {
+func thisDevice() domain.Device {
 	return domain.Device{
 		Name:       platform.DeviceName(),
 		App:        platform.Name,
@@ -329,12 +272,15 @@ type AccountServer interface {
 
 	Me(ctx context.Context, address, access string) (domain.Account, error)
 	Sessions(ctx context.Context, address, access string) ([]domain.Session, error)
-	EndSession(ctx context.Context, address, access, sessionID string) ([]domain.Session, error)
-	EndOthers(ctx context.Context, address, access string) ([]domain.Session, error)
 	SignOut(ctx context.Context, address, access string) error
 	// DeleteAccount purges the account and its sessions; the app confirms in its own window instead of
 	// asking for the address.
 	DeleteAccount(ctx context.Context, address, access string) error
+}
+
+// Principal is who this device is signed in as.
+type Principal interface {
+	Me(ctx context.Context) (domain.Account, error)
 }
 
 // Browser is where a person confirms the code. The app never asks for a password, so as far as the

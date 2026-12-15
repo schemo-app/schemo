@@ -6,6 +6,7 @@ import SettingsSection from './SettingsSection.vue'
 import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
 import Icon from '../ui/Icon.vue'
+import SearchField from '../ui/SearchField.vue'
 import { useCommands } from '../../composables/useCommands'
 import { usePlatform } from '../../composables/usePlatform'
 import { useSettings } from '../../composables/useSettings'
@@ -13,7 +14,7 @@ import { t } from '../../i18n'
 import { capsOf, COMBO_NONE, comboOfEvent } from '../../lib/commands'
 
 const { isMac } = usePlatform()
-const { settings, save } = useSettings()
+const { settings, write } = useSettings()
 const { commands, combo } = useCommands()
 
 const query = ref('')
@@ -97,7 +98,7 @@ async function apply(id: string, wanted: string): Promise<void> {
   recording.value = ''
   conflict.value = null
   const from = commands.find((command) => command.id === id)?.combo ?? ''
-  await save({ shortcuts: { [id]: wanted === from ? null : wanted } })
+  await write({ shortcuts: { [id]: wanted === from ? null : wanted } })
 }
 
 // Two commands on one keyboard would be one command: a combination another one holds already is not
@@ -118,12 +119,12 @@ async function replace(): Promise<void> {
   const held = conflict.value
   if (!held) return
   conflict.value = null
-  await save({ shortcuts: { [held.id]: held.combo, [held.other]: COMBO_NONE } })
+  await write({ shortcuts: { [held.id]: held.combo, [held.other]: COMBO_NONE } })
 }
 
 async function resetAll(): Promise<void> {
   cancel()
-  await save({ shortcuts: null })
+  await write({ shortcuts: null })
 }
 
 // Recording listens on the way down and swallows what it hears: a combination being recorded is one
@@ -148,17 +149,7 @@ useEventListener(window, 'keydown', onRecordKey, { capture: true })
   <div class="pane">
     <div class="head">
       <div class="find">
-        <label class="field">
-          <Icon name="Search" :size="14" class="lens" />
-          <input
-            v-model="query"
-            type="text"
-            spellcheck="false"
-            autocorrect="off"
-            autocapitalize="off"
-            :placeholder="t('shortcuts.searchPlaceholder')"
-          />
-        </label>
+        <SearchField v-model="query" look="panel" class="field" :label="t('shortcuts.searchPlaceholder')" />
         <Button v-if="anyChanged" variant="outline" size="field" @click="resetAll()">
           {{ t('shortcuts.resetAll') }}
         </Button>
@@ -204,7 +195,7 @@ useEventListener(window, 'keydown', onRecordKey, { capture: true })
           <IconButton
             v-if="row.changed"
             variant="subtle"
-            size="xl"
+            size="bar"
             :hint="t('shortcuts.reset')"
             @click="apply(row.id, '')"
           >
@@ -236,20 +227,7 @@ useEventListener(window, 'keydown', onRecordKey, { capture: true })
 }
 
 .field {
-  @apply flex items-center gap-2 h-8 rounded-lg;
   width: 20rem;
-  padding: 0 0.5rem 0 0.625rem;
-  background: var(--bg-panel);
-  border: 1px solid var(--border-strong);
-}
-
-.lens {
-  @apply flex-none text-text-tertiary;
-}
-
-.field input {
-  @apply flex-1 min-w-0 border-0 outline-none bg-transparent text-13 text-text;
-  font-family: inherit;
 }
 
 .note {

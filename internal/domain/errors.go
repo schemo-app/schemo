@@ -60,6 +60,7 @@ const (
 	CodeSkippedAuthScheme    Code = "skippedAuthScheme"
 	CodeSkippedTemplateTag   Code = "skippedTemplateTag"
 	CodeSkippedVariableClash Code = "skippedVariableClash"
+	CodeSkippedCommand       Code = "skippedCommand"
 	CodeRunInProgress        Code = "runInProgress"
 	CodeNodeHasNoRequests    Code = "nodeHasNoRequests"
 	CodeNoEnvironment        Code = "noEnvironment"

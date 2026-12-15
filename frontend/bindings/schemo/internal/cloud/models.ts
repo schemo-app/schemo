@@ -157,8 +157,10 @@ export interface Report {
  * SyncStatus represents the current sync engine snapshot for UI.
  */
 export interface SyncStatus {
-    "running": boolean;
-    "signedIn": boolean;
+    /**
+     * Paused is the sync stopped by a person, for every workspace of this device.
+     */
+    "paused": boolean;
     "round": boolean;
     "pushed": number;
     "pulled": number;

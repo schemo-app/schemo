@@ -221,6 +221,7 @@ export enum Code {
     CodeSkippedAuthScheme = "skippedAuthScheme",
     CodeSkippedTemplateTag = "skippedTemplateTag",
     CodeSkippedVariableClash = "skippedVariableClash",
+    CodeSkippedCommand = "skippedCommand",
     CodeRunInProgress = "runInProgress",
     CodeNodeHasNoRequests = "nodeHasNoRequests",
     CodeNoEnvironment = "noEnvironment",
@@ -588,9 +589,7 @@ export interface Field {
     "options"?: Option[] | null;
     "default"?: string;
     "secret"?: boolean;
-    "full"?: boolean;
     "mono"?: boolean;
-    "height"?: number;
     "when"?: Condition | null;
 }
 
@@ -1941,20 +1940,6 @@ export interface SyncScopes {
 }
 
 /**
- * SyncState defines current synchronization state of a workspace.
- */
-export enum SyncState {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    SyncLocal = "local",
-    SyncSynced = "synced",
-    SyncPaused = "paused",
-};
-
-/**
  * SyncWorkspace contains synchronization metadata for a local workspace.
  */
 export interface SyncWorkspace {
@@ -1964,27 +1949,14 @@ export interface SyncWorkspace {
     "kind"?: WorkspaceKind;
     "remoteId": string;
     "remoteAccount"?: string;
-    "state": SyncState;
     "cursor": number;
     "historyCursor": number;
     "syncedAt": number;
-    "failed"?: Code;
-    "attempts": number;
 
     /**
      * LinkPending indicates workspace creation confirmation is in flight.
      */
     "linkPending"?: boolean;
-
-    /**
-     * Gone indicates remote workspace was deleted or unassigned.
-     */
-    "gone"?: boolean;
-
-    /**
-     * Live indicates active SSE/WebSocket stream status.
-     */
-    "live": boolean;
 }
 
 /**

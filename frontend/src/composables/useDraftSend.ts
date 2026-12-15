@@ -1,6 +1,6 @@
 import { ref, type Ref } from 'vue'
-import { Protocol, type Draft, type Record as RequestRecord } from '../../bindings/schemo/internal/domain'
-import { Drafts, History, type Seed } from '../../bindings/schemo/internal/request'
+import { Protocol, type Draft, type HeaderPair, type Record as RequestRecord } from '../../bindings/schemo/internal/domain'
+import { Drafts, History } from '../../bindings/schemo/internal/request'
 import { callOrToast } from '../lib/calls'
 import { takeAnswer } from '../lib/earlyAnswers'
 import { isLiveProtocol } from '../lib/protocol'
@@ -11,7 +11,7 @@ import { markStep } from './useGettingStarted'
  *  is closed nothing more goes out, and a live exchange that went out meanwhile is stopped. */
 export function useDraftSend(opts: {
   current: Readonly<Ref<Draft | null>>
-  // The draft as sent is the one the editor compares its changes with.
+  // A new request that went out is in the history, so nothing in it is unsaved.
   remember: () => void
   finished: (record: RequestRecord) => Promise<void>
 }) {
@@ -26,24 +26,34 @@ export function useDraftSend(opts: {
 
   async function send(): Promise<void> {
     const d = current.value
-    if (!d || loading.value || closed) return
-    attemptProtocol = d.protocol ?? Protocol.$zero
+    if (!d) return
+    if (await start(d.protocol ?? Protocol.$zero, () => Drafts.Send(d), remember)) markStep('send')
+  }
+
+  /** A link of the response, asked for with the headers that response was asked with. */
+  async function follow(url: string, headers: HeaderPair[] | null): Promise<void> {
+    await callOrToast(start(Protocol.$zero, () => Drafts.Follow(url, headers)), 'request.sendFailed')
+  }
+
+  async function start(protocol: Protocol, call: () => Promise<string>, sentOut?: () => void): Promise<boolean> {
+    if (loading.value || closed) return false
+    attemptProtocol = protocol
     loading.value = true
     let sent: string
     try {
-      sent = await Drafts.Send(d)
+      sent = await call()
     } catch (error) {
       failSend()
       throw error
     }
     if (closed) {
-      if (isLiveProtocol(d.protocol)) await callOrToast(History.Cancel(sent), 'request.sendFailed')
-      return
+      if (isLiveProtocol(protocol)) await callOrToast(History.Cancel(sent), 'request.sendFailed')
+      return false
     }
-    remember()
+    sentOut?.()
     pendingSendId.value = sent
     claim(sent)
-    markStep('send')
+    return true
   }
 
   function claim(id: string) {
@@ -78,28 +88,11 @@ export function useDraftSend(opts: {
     await opts.finished(record)
   }
 
-  async function startSeed(seed: Seed) {
-    if (loading.value || closed) return
-    attemptProtocol = seed.protocol ?? Protocol.$zero
-    loading.value = true
-    const id = await callOrToast(Drafts.SendSeed(seed), 'request.sendFailed')
-    if (closed) {
-      if (id && isLiveProtocol(attemptProtocol)) await callOrToast(History.Cancel(id), 'request.sendFailed')
-      return
-    }
-    if (!id) {
-      failSend()
-      return
-    }
-    pendingSendId.value = id
-    claim(id)
-  }
-
   /** No more sends: a live exchange still running is stopped. */
   function close() {
     closed = true
     if (loading.value && isLiveProtocol(attemptProtocol)) void cancel()
   }
 
-  return { loading, stopping, pendingSendId, sentIds, send, startSeed, claim, cancel, failSend, finishSend, close }
+  return { loading, stopping, pendingSendId, sentIds, send, follow, claim, cancel, failSend, finishSend, close }
 }

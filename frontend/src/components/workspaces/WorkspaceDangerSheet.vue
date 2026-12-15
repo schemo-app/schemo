@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
-import ConfirmSheet from '../ui/ConfirmSheet.vue'
+import Confirm from '../ui/Confirm.vue'
 import Input from '../ui/Input.vue'
 import { useSheetLines } from '../../composables/useSheetLines'
 import { useWorkspacesStore } from '../../stores/workspaces'
@@ -52,13 +52,13 @@ function onEnter(event: KeyboardEvent) {
 </script>
 
 <template>
-  <ConfirmSheet
+  <Confirm
     :title="t(leaving ? 'workspaces.leaveTitle' : 'workspaces.deleteTitle')"
-    :sub
+    :description="sub"
     :rows
     :action="t(leaving ? 'workspaces.leaveAction' : 'workspaces.removeAction')"
-    :action-tone="leaving ? 'accent' : 'danger'"
-    :action-disabled="!confirmed"
+    :tone="leaving ? 'primary' : 'danger'"
+    :disabled="!confirmed"
     @close="emit('close')"
     @confirm="emit('confirm')"
   >
@@ -66,7 +66,7 @@ function onEnter(event: KeyboardEvent) {
       {{ t('workspaces.confirmName', { name: workspaces.edited?.name ?? '' }) }}
       <Input ref="field" v-model="typed" spellcheck="false" autocomplete="off" @keydown.enter="onEnter" />
     </label>
-  </ConfirmSheet>
+  </Confirm>
 </template>
 
 <style scoped>

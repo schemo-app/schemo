@@ -38,7 +38,6 @@ export {
     SearchNoteKind,
     SearchTarget,
     SpecKind,
-    SyncState,
     TabKind,
     Theme,
     TypeFormat,

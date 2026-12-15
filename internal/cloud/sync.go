@@ -29,30 +29,30 @@ const (
 type Sync struct {
 	store    *db.Store
 	server   SyncServer
-	session  domain.Principal
+	session  SyncSession
 	notifier domain.Notifier
 	now      func() time.Time
 	ids      platform.IDGen
 	interval time.Duration
 	settle   time.Duration
-	till     time.Duration
 
 	// slot serialises everything that touches the queue or cursors (rounds, resyncs, links), so no two
 	// claim the same entries or create a workspace twice.
 	slot chan struct{}
+	// limits are what the server of the account limitsOf takes, asked once. Only a round, which holds the slot, uses them.
+	limits   domain.Limits
+	limitsOf string
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
-	// life ends when the engine stops. The live stream runs on it, since the call that happened to
-	// open the stream is over long before.
+	// life ends when the engine stops. The live stream runs on it, since the call whose round opened
+	// the stream is over long before.
 	life       context.Context
 	done       chan struct{}
 	wake       chan struct{}
 	everything bool
 	dirty      map[string]struct{}
 
-	running  bool
-	signedIn bool
 	failure  *domain.Failure
 	conflict *Conflict
 	roundAt  int64
@@ -65,17 +65,13 @@ type Sync struct {
 	// retryAt is when a failed round is tried again, and nothing while the rounds are going through.
 	retryAt int64
 
-	seen   map[string]bool
-	known  bool
-	mine   string
-	taken  domain.Limits
 	stream *stream
 }
 
 func NewSync(
 	store *db.Store,
 	server SyncServer,
-	session domain.Principal,
+	session SyncSession,
 	notifier domain.Notifier,
 	ids platform.IDGen,
 ) *Sync {
@@ -85,7 +81,6 @@ func NewSync(
 		now:      time.Now,
 		interval: defaultInterval,
 		settle:   settle,
-		till:     reconnect,
 		slot:     make(chan struct{}, 1),
 		wake:     make(chan struct{}, 1),
 		dirty:    map[string]struct{}{},
@@ -127,7 +122,7 @@ func (s *Sync) Start(ctx context.Context) error {
 	}
 	running, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	done := make(chan struct{})
-	s.life, s.cancel, s.done, s.running = running, cancel, done, true
+	s.life, s.cancel, s.done = running, cancel, done
 	s.mu.Unlock()
 
 	go s.loop(running, done)
@@ -140,17 +135,13 @@ func (s *Sync) Start(ctx context.Context) error {
 func (s *Sync) Stop(ctx context.Context) error {
 	s.mu.Lock()
 	cancel, done := s.cancel, s.done
-	s.cancel, s.done, s.running = nil, nil, false
+	s.life, s.cancel, s.done, s.stream = nil, nil, nil, nil
 	s.mu.Unlock()
 
 	if cancel == nil {
 		return nil
 	}
 	cancel()
-
-	s.mu.Lock()
-	s.stream = nil
-	s.mu.Unlock()
 
 	select {
 	case <-done:
@@ -198,17 +189,13 @@ func (s *Sync) takeRequestedWorkspaces() []string {
 	return slices.Collect(maps.Keys(dirty))
 }
 
-func (s *Sync) isFollowing(workspaceID string) bool {
-	if s.stream == nil {
-		return false
-	}
-	_, ok := s.stream.workspaces[workspaceID]
-	return ok
-}
-
 // Status returns current sync engine state and workspace statistics.
 func (s *Sync) Status(ctx context.Context) (SyncStatus, error) {
 	workspaces, err := s.visibleWorkspaces(ctx)
+	if err != nil {
+		return SyncStatus{}, err
+	}
+	paused, err := s.store.SyncPaused(ctx)
 	if err != nil {
 		return SyncStatus{}, err
 	}
@@ -238,16 +225,11 @@ func (s *Sync) Status(ctx context.Context) (SyncStatus, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for at := range workspaces {
-		workspaces[at].Live = s.isFollowing(workspaces[at].ID)
-		workspaces[at].Gone = isMissingFromAccount(s.known, s.seen, s.mine, workspaces[at])
-	}
 	return SyncStatus{
-		Running:    s.running,
+		Paused:     paused,
 		Round:      s.inRound,
 		Pushed:     s.pushed,
 		Pulled:     s.pulled,
-		SignedIn:   s.signedIn,
 		Workspaces: workspaces,
 		Counts:     counts,
 		Waiting:    waiting,
@@ -284,21 +266,33 @@ func (s *Sync) Fetched(
 	ctx context.Context,
 	workspaceID, id string,
 ) (domain.RecordFetched, error) {
-	workspaces, err := s.store.SyncWorkspaces(ctx)
+	found, err := s.exchanged(ctx, workspaceID)
 	if err != nil {
 		return domain.RecordFetched{}, err
 	}
-	found := findWorkspace(workspaces, workspaceID)
-	if found == nil || !found.Exchangeable() {
+	if found == nil {
 		return domain.RecordFetched{},
 			domain.Refuse(domain.CodeWorkspaceMissing, domain.ErrNotFound, nil)
 	}
 
-	caller, err := s.session.Caller(ctx)
-	if err != nil {
-		return domain.RecordFetched{}, err
+	return s.server.Fetched(ctx, found.RemoteID, id)
+}
+
+// exchanged is a workspace as the server may be asked about it, and nothing while it has no copy
+// there or the sync is paused.
+func (s *Sync) exchanged(ctx context.Context, workspaceID string) (*domain.SyncWorkspace, error) {
+	if paused, err := s.store.SyncPaused(ctx); err != nil || paused {
+		return nil, err
 	}
-	return s.server.Fetched(ctx, caller, found.RemoteID, id)
+	workspaces, err := s.store.SyncWorkspaces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	found := findWorkspace(workspaces, workspaceID)
+	if found == nil || !found.Linked() {
+		return nil, nil
+	}
+	return found, nil
 }
 
 // RunRound executes a single sync round synchronously and returns updated Status.
@@ -306,16 +300,6 @@ func (s *Sync) RunRound(ctx context.Context) (SyncStatus, error) {
 	if err := s.round(ctx, nil); err != nil && !isRefusal(err) {
 		return SyncStatus{}, err
 	}
-	return s.Status(ctx)
-}
-
-// Resync resets local workspace state and queues a fresh sync round.
-func (s *Sync) Resync(ctx context.Context, workspaceID string) (SyncStatus, error) {
-	err := s.exclusive(ctx, func() error { return s.store.Reset(ctx, workspaceID) })
-	if err != nil {
-		return SyncStatus{}, err
-	}
-	s.WakeWorkspace(workspaceID)
 	return s.Status(ctx)
 }
 
@@ -365,60 +349,25 @@ func retryAfter(previous time.Duration) time.Duration {
 	return min(max(2*previous, firstRetry), maxBackoff)
 }
 
-// Pause pauses syncing for all linked workspaces.
-func (s *Sync) Pause(ctx context.Context) (SyncStatus, error) {
-	if err := s.eachWorkspace(ctx, func(workspace domain.SyncWorkspace) error {
-		return s.store.SetState(ctx, workspace.ID, domain.SyncPaused)
-	}); err != nil {
+// Pause stops the sync of this device. The round it wakes closes the live stream.
+func (s *Sync) Pause(ctx context.Context) (SyncStatus, error) { return s.setPaused(ctx, true) }
+
+// Resume lets the sync of this device go on.
+func (s *Sync) Resume(ctx context.Context) (SyncStatus, error) { return s.setPaused(ctx, false) }
+
+func (s *Sync) setPaused(ctx context.Context, paused bool) (SyncStatus, error) {
+	if err := s.store.SetSyncPaused(ctx, paused); err != nil {
 		return SyncStatus{}, err
 	}
-
-	s.mu.Lock()
-	if s.stream != nil {
-		s.stream.cancel()
-		s.stream = nil
-	}
-	s.mu.Unlock()
-
-	return s.Status(ctx)
-}
-
-// Resume resumes syncing for all linked workspaces.
-func (s *Sync) Resume(ctx context.Context) (SyncStatus, error) {
-	if err := s.eachWorkspace(ctx, func(workspace domain.SyncWorkspace) error {
-		state := domain.SyncLocal
-		if workspace.SyncedAt > 0 {
-			state = domain.SyncSynced
-		}
-		return s.store.SetState(ctx, workspace.ID, state)
-	}); err != nil {
-		return SyncStatus{}, err
-	}
-
 	s.Wake()
+	s.publishStatus()
 	return s.Status(ctx)
-}
-
-func (s *Sync) eachWorkspace(ctx context.Context, do func(workspace domain.SyncWorkspace) error) error {
-	workspaces, err := s.store.SyncWorkspaces(ctx)
-	if err != nil {
-		return err
-	}
-	for _, workspace := range workspaces {
-		if workspace.RemoteID == "" {
-			continue
-		}
-		if err := do(workspace); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // SyncStatus represents the current sync engine snapshot for UI.
 type SyncStatus struct {
-	Running    bool                             `json:"running"`
-	SignedIn   bool                             `json:"signedIn"`
+	// Paused is the sync stopped by a person, for every workspace of this device.
+	Paused     bool                             `json:"paused"`
 	Round      bool                             `json:"round"`
 	Pushed     int                              `json:"pushed"`
 	Pulled     int                              `json:"pulled"`
@@ -442,26 +391,29 @@ type Conflict struct {
 	At          int64             `json:"at"`
 }
 
+// SyncSession is who the rounds are run for.
+type SyncSession interface {
+	// Session is the signed-in account, and a context whose calls are refused once it has signed out.
+	Session(ctx context.Context) (context.Context, domain.Account, error)
+}
+
 // SyncServer defines remote sync API operations.
 type SyncServer interface {
-	Workspaces(ctx context.Context, caller domain.Caller) (domain.AccountWorkspaces, error)
+	Workspaces(ctx context.Context) (domain.AccountWorkspaces, error)
 	Create(
 		ctx context.Context,
-		caller domain.Caller,
 		orgID, id, name, colour string,
 		kind domain.WorkspaceKind,
 	) (domain.RemoteWorkspace, error)
 
-	Limits(ctx context.Context, caller domain.Caller) (domain.Limits, error)
+	Limits(ctx context.Context) (domain.Limits, error)
 	Push(
 		ctx context.Context,
-		caller domain.Caller,
 		workspaceID string,
 		entities []domain.Pushed,
 	) ([]domain.Verdict, error)
 	Pull(
 		ctx context.Context,
-		caller domain.Caller,
 		workspaceID string,
 		cursor int64,
 		limit int,
@@ -470,7 +422,6 @@ type SyncServer interface {
 	// ListRecords fetches history metadata sorted by time descending, omitting bodies.
 	ListRecords(
 		ctx context.Context,
-		caller domain.Caller,
 		workspaceID string,
 		from, to int64,
 		limit int,
@@ -479,7 +430,6 @@ type SyncServer interface {
 
 	PullRecords(
 		ctx context.Context,
-		caller domain.Caller,
 		workspaceID string,
 		afterSeq int64,
 		limit int,
@@ -488,7 +438,6 @@ type SyncServer interface {
 	// Connect opens a live stream for remote workspace updates and invokes on for each signal.
 	Connect(
 		ctx context.Context,
-		caller domain.Caller,
 		cursors []domain.WorkspaceCursor,
 		on func(domain.Signal) error,
 	) error
@@ -496,34 +445,18 @@ type SyncServer interface {
 	// Sent files records and runs in one `history/v1.Append` and answers about each list in turn.
 	Sent(
 		ctx context.Context,
-		caller domain.Caller,
 		workspaceID string,
 		records, runs []domain.Pushed,
 	) ([]domain.RecordVerdict, []domain.RecordVerdict, error)
 	Retract(
 		ctx context.Context,
-		caller domain.Caller,
 		workspaceID string,
 		ids []string,
 	) (int, error)
 	Fetched(
 		ctx context.Context,
-		caller domain.Caller,
 		workspaceID, recordID string,
 	) (domain.RecordFetched, error)
-}
-
-func (s *Sync) recordFailure(workspace domain.SyncWorkspace, err error) {
-	state := workspace.State
-	if state == domain.SyncSynced && workspace.SyncedAt == 0 {
-		state = domain.SyncLocal
-	}
-	if back := s.store.RecordRound(context.Background(), workspace.ID, state, 0, domain.CodeOf(err),
-		workspace.Attempts+1); back != nil {
-		// Losing this row costs the state its memory across a restart, and the window its reason: the
-		// round's own failure still goes out, so it is the log that has to say this one went missing.
-		log.Printf("[sync] recording the failed round of %s: %v", workspace.ID, back)
-	}
 }
 
 // recordRetry writes down that the next attempt is `wait` away — or that nothing is being waited
@@ -576,29 +509,14 @@ func (s *Sync) addProgress(pushed, pulled int) {
 
 func (s *Sync) finishRound(err error) {
 	s.mu.Lock()
-	before := s.failure
-	wasRound := s.inRound
 	s.inRound = false
 	s.roundAt = s.now().UnixMilli()
 	s.failure = nil
 	if err != nil {
 		s.failure = domain.FailureOf(err, domain.CodeServerRefused)
 	}
-	failed := (before == nil) != (s.failure == nil) ||
-		(before != nil && s.failure != nil && before.Code != s.failure.Code)
 	s.mu.Unlock()
-
-	// The round closing is itself news: a window drawing "syncing" has to be told it is over even
-	// when nothing else about the engine moved.
-	if failed || wasRound {
-		s.publishStatus()
-	}
-}
-
-func (s *Sync) setSignedIn(in bool) {
-	s.mu.Lock()
-	s.signedIn = in
-	s.mu.Unlock()
+	s.publishStatus()
 }
 
 func (s *Sync) recordConflict(workspaceID string, change domain.PendingChange) {
@@ -626,55 +544,12 @@ func (s *Sync) publishStatus() {
 	s.notifier.Publish(TopicSyncChanged, status)
 }
 
-func (s *Sync) activeWorkspaces(workspaces []domain.SyncWorkspace) []domain.SyncWorkspace {
-	s.mu.Lock()
-	known, seen, mine := s.known, s.seen, s.mine
-	s.mu.Unlock()
-
-	if !known {
-		return workspaces
-	}
-	out := make([]domain.SyncWorkspace, 0, len(workspaces))
-	for _, workspace := range workspaces {
-		if workspace.LinkPending {
-			continue
-		}
-		if isMissingFromAccount(known, seen, mine, workspace) || isForeign(workspace, mine) {
-			continue
-		}
-		out = append(out, workspace)
-	}
-	return out
-}
-
-func allLinkedWorkspacesPaused(workspaces []domain.SyncWorkspace) bool {
-	linked := 0
-	for _, workspace := range workspaces {
-		if workspace.RemoteID == "" {
-			continue
-		}
-		linked++
-		if workspace.State != domain.SyncPaused {
-			return false
-		}
-	}
-	return linked > 0
-}
-
-func isMissingFromAccount(known bool, seen map[string]bool, mine string, workspace domain.SyncWorkspace) bool {
-	return known && belongsToAccount(workspace, mine) && workspace.RemoteID != "" && !seen[workspace.RemoteID]
+func isWaitingToLink(workspace domain.SyncWorkspace) bool {
+	return workspace.RemoteID == "" || workspace.LinkPending
 }
 
 func isForeign(workspace domain.SyncWorkspace, mine string) bool {
 	return workspace.RemoteID != "" && workspace.RemoteAccount != mine
-}
-
-func belongsToAccount(workspace domain.SyncWorkspace, mine string) bool {
-	return workspace.RemoteID != "" && workspace.RemoteAccount == mine
-}
-
-func isWaitingToLink(workspace domain.SyncWorkspace) bool {
-	return workspace.RemoteID == "" || workspace.LinkPending
 }
 
 func findWorkspace(workspaces []domain.SyncWorkspace, id string) *domain.SyncWorkspace {

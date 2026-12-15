@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import Button from '../ui/Button.vue'
+import Input from '../ui/Input.vue'
 import Checkbox from '../ui/Checkbox.vue'
 import ManagerHeader from '../ui/ManagerHeader.vue'
 import Segment from '../ui/Segment.vue'
@@ -100,9 +101,9 @@ function save() {
       <div class="row">
         <label class="field">
           <span class="field-label">{{ t('cookies.name') }}</span>
-          <input
-            :value="name"
-            class="input"
+          <Input
+            :model-value="name"
+            variant="panel" mono
             spellcheck="false"
             autocorrect="off"
             autocapitalize="off"
@@ -113,16 +114,16 @@ function save() {
         </label>
         <label class="field">
           <span class="field-label">{{ t('cookies.value') }}</span>
-          <input v-model="value" class="input" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" />
+          <Input v-model="value" variant="panel" mono spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" />
         </label>
       </div>
 
       <div class="row">
         <label class="field">
           <span class="field-label">{{ t('cookies.domain') }}</span>
-          <input
+          <Input
             v-model="domain"
-            class="input"
+            variant="panel" mono
             spellcheck="false"
             autocorrect="off"
             autocapitalize="off"
@@ -132,16 +133,16 @@ function save() {
         </label>
         <label class="field path">
           <span class="field-label">{{ t('cookies.path') }}</span>
-          <input v-model="path" class="input" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" placeholder="/" />
+          <Input v-model="path" variant="panel" mono spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" placeholder="/" />
         </label>
       </div>
 
       <div class="row">
         <label class="field">
           <span class="field-label">{{ t('cookies.expires') }}</span>
-          <input
+          <Input
             v-model="expires"
-            class="input"
+            variant="panel" mono
             spellcheck="false"
             autocorrect="off"
             autocapitalize="off"
@@ -181,42 +182,14 @@ function save() {
   gap: 16px;
 }
 
-.field {
-  @apply flex flex-col gap-2 flex-1 min-w-0;
-}
-
-.field.path {
+.manager-body .field.path {
   @apply flex-none;
   width: 140px;
 }
 
-.field.same-site {
+.manager-body .field.same-site {
   @apply flex-none;
   width: 260px;
-}
-
-.field-label {
-  @apply section-label;
-}
-
-.field-hint {
-  @apply text-12 text-text-tertiary;
-}
-
-.input {
-  @apply w-full h-8 px-2.5 rounded-lg text-13 text-text outline-none;
-  font-family: var(--mono);
-  background: var(--bg-panel);
-  border: 1px solid var(--border-strong);
-}
-
-.input::placeholder {
-  @apply text-text-tertiary;
-}
-
-.input:focus {
-  border-color: var(--accent);
-  box-shadow: var(--ring-accent);
 }
 
 .flags {

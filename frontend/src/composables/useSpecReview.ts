@@ -93,7 +93,7 @@ export function useSpecReview() {
   const unsaved = computed(() =>
     editorsOf(inside.value)
       .filter((editor) => editor.unsaved.value)
-      .map((editor) => editor.node.value?.node.name ?? '')
+      .map((editor) => editor.node.value?.name ?? '')
   )
 
   function chooseSource() {

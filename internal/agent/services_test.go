@@ -92,6 +92,7 @@ func workspaceTools(t *testing.T) (appTools, *db.Store) {
 		t.Fatal(err)
 	}
 	return appTools{
+		workspaces:   workspace.NewWorkspaces(store, platform.NewIDGen(), nil, nil, nil),
 		collections:  workspace.NewCollections(store, store, platform.NewIDGen()),
 		environments: workspace.NewEnvironments(store, store, platform.NewIDGen()),
 	}, store
@@ -330,12 +331,6 @@ type quiet struct{}
 
 func (quiet) Publish(string, any) {}
 
-type requestBodyTools struct{ appTools }
-
-func (requestBodyTools) Workspaces(context.Context) ([]Workspace, error) {
-	return []Workspace{{ID: "other", Name: "Other", Kind: "personal"}}, nil
-}
-
 func TestMCPRequestBodies(t *testing.T) {
 	tools, _ := workspaceTools(t)
 	ctx := context.Background()
@@ -346,7 +341,7 @@ func TestMCPRequestBodies(t *testing.T) {
 	port := freePort(t)
 	settings := on(port)
 	settings.Write = true
-	start(t, requestBodyTools{tools}, settings, newRecorder())
+	start(t, &app{tools: tools}, settings, newRecorder())
 	session := dial(t, port, settings.Token, "JSON agent")
 	created := call(t, session, "create_request", map[string]any{
 		"workspace": "other", "collection": collection.ID, "name": "Create role",
@@ -420,7 +415,7 @@ func TestMCPFormAndBinaryBodies(t *testing.T) {
 	port := freePort(t)
 	settings := on(port)
 	settings.Write = true
-	start(t, requestBodyTools{tools}, settings, newRecorder())
+	start(t, &app{tools: tools}, settings, newRecorder())
 	session := dial(t, port, settings.Token, "Form agent")
 	created := call(t, session, "create_request", map[string]any{
 		"workspace": "other", "collection": collection.ID, "name": "Form request",

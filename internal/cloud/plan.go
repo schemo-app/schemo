@@ -6,24 +6,22 @@ import (
 	"schemo/internal/domain"
 
 	planv1 "github.com/schemo-app/proto/go/plan/v1"
-	"google.golang.org/grpc"
 )
 
 // PlanServer is the account's side of the question: what the organisation the caller works in is
 // entitled to (`plan/v1.GetPlan`). The server resolves the organisation from the caller.
 type PlanServer interface {
-	Plan(ctx context.Context, caller domain.Caller) (domain.Plan, error)
+	Plan(ctx context.Context) (domain.Plan, error)
 }
 
 // Plan is the plan as the window reads it.
 type Plan struct {
 	store  *db.Store
 	server PlanServer
-	caller domain.Principal
 }
 
-func NewPlan(store *db.Store, server PlanServer, caller domain.Principal) *Plan {
-	return &Plan{store: store, server: server, caller: caller}
+func NewPlan(store *db.Store, server PlanServer) *Plan {
+	return &Plan{store: store, server: server}
 }
 
 // Current is what the server last said, without asking it. A device that has never asked answers
@@ -35,18 +33,8 @@ func (s *Plan) Current(ctx context.Context) (domain.Plan, error) {
 // Refresh asks the server and keeps the answer. There is no timer: a plan changes when somebody buys
 // one. An unreachable server keeps the stored plan; signing out forgets it.
 func (s *Plan) Refresh(ctx context.Context) (domain.Plan, error) {
-	caller, err := s.caller.Caller(ctx)
-	if domain.CodeOf(err) == domain.CodeNotSignedIn {
-		if err := s.store.SavePlan(ctx, domain.Plan{}); err != nil {
-			return domain.Plan{}, err
-		}
-		return domain.Plan{}, nil
-	}
-	if err != nil {
-		return s.store.Plan(ctx)
-	}
-	held, err := s.server.Plan(ctx, caller)
-	if err != nil {
+	held, err := s.server.Plan(ctx)
+	if err != nil && domain.CodeOf(err) != domain.CodeNotSignedIn {
 		return s.store.Plan(ctx)
 	}
 	if err := s.store.SavePlan(ctx, held); err != nil {
@@ -56,12 +44,9 @@ func (s *Plan) Refresh(ctx context.Context) (domain.Plan, error) {
 }
 
 // Plan asks for the caller's organisation's entitlement; the server resolves the organisation.
-func (c *Client) Plan(ctx context.Context, caller domain.Caller) (domain.Plan, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*planv1.GetPlanResponse, error) {
-			return planv1.NewPlanServiceClient(conn).GetPlan(ctx,
-				planv1.GetPlanRequest_builder{}.Build())
-		})
+func (c *Client) Plan(ctx context.Context) (domain.Plan, error) {
+	answer, err := callServer(c, ctx, planv1.NewPlanServiceClient, planv1.PlanServiceClient.GetPlan,
+		planv1.GetPlanRequest_builder{}.Build())
 	if err != nil {
 		return domain.Plan{}, err
 	}

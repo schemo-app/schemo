@@ -617,8 +617,7 @@
     "parseError": {
       "no-url": "der Befehl enthält keine Adresse",
       "bad-quotes": "ein Anführungszeichen wurde nicht geschlossen",
-      "leftover": "einige Argumente wurden nicht verstanden — prüfen Sie die Optionen des Befehls",
-      "unsupported-multipart": "Datei-Uploads (multipart) werden nicht unterstützt"
+      "leftover": "einige Argumente wurden nicht verstanden — prüfen Sie die Optionen des Befehls"
     },
     "missingHeader": "Nicht definiert — {n}",
     "missingNote": "Statt des Werts wird eine leere Zeichenkette gesendet.",
@@ -1683,7 +1682,8 @@
       "serverRefused": "Der Server hat die Anfrage abgelehnt.",
       "signInFailed": "Die Anmeldung wurde nicht abgeschlossen.",
       "skippedTemplateTag": "Insomnia-Template-Tags wurden als Text belassen.",
-      "skippedVariableClash": "Eine Variable, deren Name bereits vergeben war, hat den ersten Wert behalten."
+      "skippedVariableClash": "Eine Variable, deren Name bereits vergeben war, hat den ersten Wert behalten.",
+      "skippedCommand": "Befehle, die nicht gelesen werden konnten, wurden ausgelassen."
     },
     "features": {
       "shared_spaces": "Geteilte Arbeitsbereiche",

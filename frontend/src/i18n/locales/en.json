@@ -617,8 +617,7 @@
     "parseError": {
       "no-url": "the command has no address in it",
       "bad-quotes": "a quote is left open",
-      "leftover": "some arguments were not understood — check the command’s flags",
-      "unsupported-multipart": "file uploads (multipart) are not supported"
+      "leftover": "some arguments were not understood — check the command’s flags"
     },
     "missingHeader": "Not defined — {n}",
     "missingNote": "An empty string will be sent instead of the value.",
@@ -1683,7 +1682,8 @@
       "serverRefused": "The server refused the request.",
       "signInFailed": "The sign-in did not finish.",
       "skippedTemplateTag": "Insomnia template tags were left as text.",
-      "skippedVariableClash": "A variable whose name was already taken kept the first value."
+      "skippedVariableClash": "A variable whose name was already taken kept the first value.",
+      "skippedCommand": "Commands that could not be read were left out."
     },
     "features": {
       "shared_spaces": "Shared workspaces",

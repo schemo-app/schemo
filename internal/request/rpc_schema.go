@@ -318,5 +318,9 @@ func (s *Drafts) schemaInput(ctx context.Context, draft domain.Draft) (SendInput
 	if err != nil {
 		return SendInput{}, err
 	}
-	return s.Prepared(ctx, draft, above.Auth, above.Levels)
+	active, err := s.scope.ActiveWorkspace(ctx)
+	if err != nil {
+		return SendInput{}, err
+	}
+	return s.prepare(ctx, active, draft, above)
 }

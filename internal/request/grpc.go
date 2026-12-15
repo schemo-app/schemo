@@ -167,7 +167,7 @@ type rpcCall struct {
 	descriptors string
 }
 
-func (e *Engine) callRPC(ctx context.Context, spec Spec, cfg EngineConfig, started time.Time) *domain.Response {
+func (e *Engine) callRPC(ctx context.Context, spec Request, cfg EngineConfig, started time.Time) *domain.Response {
 	response := &domain.Response{ContentType: domain.MediaJSON}
 	defer func() { response.DurationUs = time.Since(started).Microseconds() }()
 
@@ -232,7 +232,7 @@ func (e *Engine) callRPC(ctx context.Context, spec Spec, cfg EngineConfig, start
 // resolveRPCMethod finds the method a call names and the types its messages are read with: from the
 // descriptors the request carries, or else by asking the server.
 func resolveRPCMethod(
-	ctx context.Context, client *grpc.ClientConn, spec Spec, service, method string,
+	ctx context.Context, client *grpc.ClientConn, spec Request, service, method string,
 ) (protoreflect.MethodDescriptor, *rpcResolver, error) {
 	var file protoreflect.FileDescriptor
 	resolver, err := rpcDescriptors(spec.rpc.descriptors)

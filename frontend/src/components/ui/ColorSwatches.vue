@@ -1,30 +1,42 @@
 <script setup lang="ts">
-defineProps<{
+import { RadioGroupItem, RadioGroupRoot } from 'reka-ui'
+
+// A row of colours of which one is picked, as a radio group: each swatch is named by its label, and
+// the arrow keys move along the row. `ground` is what the ring around the picked one is cut from.
+const { size = 'md' } = defineProps<{
   colors: readonly string[]
   tints: Record<string, string>
   labels?: Record<string, string>
   value: string
+  label?: string
   ground?: string
   disabled?: boolean
+  size?: 'md' | 'lg'
 }>()
 
 const emit = defineEmits<{ (e: 'pick', color: string): void }>()
 </script>
 
 <template>
-  <div class="swatches">
-    <button
+  <RadioGroupRoot
+    class="swatches"
+    orientation="horizontal"
+    :model-value="value"
+    :aria-label="label"
+    :disabled
+    @update:model-value="(color) => emit('pick', String(color))"
+  >
+    <RadioGroupItem
       v-for="color in colors"
       :key="color"
-      type="button"
+      :value="color"
       class="swatch"
-      :class="{ chosen: value === color }"
-      :disabled
+      :class="[size, { chosen: value === color }]"
       :title="labels?.[color]"
+      :aria-label="labels?.[color]"
       :style="{ background: tints[color], '--tint': tints[color], '--ground': ground }"
-      @click="emit('pick', color)"
-    ></button>
-  </div>
+    />
+  </RadioGroupRoot>
 </template>
 
 <style scoped>
@@ -36,6 +48,11 @@ const emit = defineEmits<{ (e: 'pick', color: string): void }>()
 
 .swatch {
   @apply w-5 h-5 flex-none rounded-full border-0 p-0 cursor-pointer;
+}
+
+.swatch.lg {
+  width: 1.375rem;
+  height: 1.375rem;
 }
 
 .swatch:disabled {

@@ -19,7 +19,6 @@ import { markStep } from '../composables/useGettingStarted'
 import { useTabsStore } from './tabs'
 import { useWorkspacesStore } from './workspaces'
 import {
-  askUnsaved as askCardUnsaved,
   draftById,
   recordInto,
 } from './content'
@@ -74,11 +73,6 @@ export const useCollectionsStore = defineStore('collections', () => {
   const levelName = computed(() => trail.value?.node?.name ?? trail.value?.collection?.name ?? '')
   // A collection runs everything inside it and answers with the empty id; a request is itself.
   const runNodeId = computed(() => selected.value?.id ?? '')
-
-  /** Whether leaving the tab may go ahead unanswered; the dialog is the tabs' own. */
-  function askUnsaved(): Promise<boolean> {
-    return tabs.activeId ? askCardUnsaved(tabs.activeId) : Promise.resolve(true)
-  }
 
   // The tree is Go's: it is read whole after every change, ours or anyone's, and the strip closes
   // the tabs whose content was removed.
@@ -137,7 +131,7 @@ export const useCollectionsStore = defineStore('collections', () => {
 
   async function createNode(collection: string, name: string, method = 'GET') {
     const signal = snapshot.signal()
-    const created = await write(Collections.CreateNode({ collectionId: collection, name, method }))
+    const created = await write(Collections.CreateNode(collection, name, method))
     if (!created || signal.aborted) return
     expanded.value[collection] = true
     // A new request opens straight away: it was made to be filled in.
@@ -342,7 +336,6 @@ export const useCollectionsStore = defineStore('collections', () => {
     toggleExpand,
     inCollections,
     select,
-    askUnsaved,
     // Runs.
     running,
     lastRun,

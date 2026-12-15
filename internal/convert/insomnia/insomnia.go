@@ -273,12 +273,7 @@ func applyBody(node *domain.CollectionNode, from *body, out *domain.Document) {
 			}
 			node.Form = append(node.Form, row)
 		}
-	case mime == domain.MediaForm:
-		node.BodyKind = domain.BodyRaw
-		if strings.TrimSpace(from.Text) != "" {
-			node.Body = templated(from.Text, out)
-			return
-		}
+	case mime == domain.MediaForm && strings.TrimSpace(from.Text) == "":
 		parts := []string{}
 		for _, param := range from.Params {
 			if param.Disabled {
@@ -286,16 +281,9 @@ func applyBody(node *domain.CollectionNode, from *body, out *domain.Document) {
 			}
 			parts = append(parts, param.Name+"="+templated(param.Value, out))
 		}
-		node.Body = strings.Join(parts, "&")
-	case strings.Contains(mime, "json"):
-		node.BodyKind = domain.BodyJSON
-		node.Body = templated(from.Text, out)
-	case strings.Contains(mime, "xml"):
-		node.BodyKind = domain.BodyXML
-		node.Body = templated(from.Text, out)
+		node.SetBody(from.MimeType, strings.Join(parts, "&"))
 	default:
-		node.BodyKind = domain.BodyRaw
-		node.Body = templated(from.Text, out)
+		node.SetBody(from.MimeType, templated(from.Text, out))
 	}
 }
 

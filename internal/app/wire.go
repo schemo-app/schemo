@@ -78,7 +78,8 @@ func Assemble(cfg Config) (*Services, error) {
 		browser = cfg.Browser
 	}
 
-	engine := request.NewEngine(request.EngineConfig{UserAgent: info.UserAgent()}, ids)
+	cookies := request.NewCookies(store, store, ids)
+	engine := request.NewEngine(request.EngineConfig{UserAgent: info.UserAgent()}, cookies)
 	reader := platform.NewFileReader()
 	sandbox := script.NewEngine()
 	auth := request.NewAuthorizer(engine.Client(), host)
@@ -90,12 +91,11 @@ func Assemble(cfg Config) (*Services, error) {
 
 	settings := workspace.NewSettings(store, notifier, engine, reader, host.PickRootCertificate)
 	environments := workspace.NewEnvironments(store, store, ids)
-	cookies := request.NewCookies(store, store, ids)
 	scripts := script.NewScripts(sandbox, store,
 		func(workspace string) script.Variables { return environments.InWorkspace(workspace) }, store, ids)
 	sync := cloud.NewSync(store, client, account, notifier, ids)
 	history := request.NewHistory(request.HistoryDeps{
-		Store: store, Scope: store, Jar: cookies, Executor: engineExecutor{engine: engine, jar: cookies},
+		Store: store, Scope: store, Jar: cookies, Executor: engine,
 		Notifier: notifier, Retention: store, Source: sync, Screen: scripts, Secrets: environments, IDs: ids,
 		Build: info, Dialogs: host,
 	})
@@ -103,22 +103,21 @@ func Assemble(cfg Config) (*Services, error) {
 	drafts := request.NewDrafts(request.DraftDeps{
 		Engine: engine,
 		Store:  store, Scope: store, Vars: environments, Jar: cookies,
-		Files: reader, Auth: auth, Net: engine, IDs: ids, Collections: collections, History: history,
+		Files: reader, Auth: auth, IDs: ids, Collections: collections, History: history,
 		Dialogs: host,
 	})
 	runs := request.NewRuns(store, collections, environments, drafts, history, scripts, notifier, ids)
 	members := cloud.NewMembers(store, client, account)
-	plan := cloud.NewPlan(store, client, account)
+	plan := cloud.NewPlan(store, client)
 	publications := cloud.NewPublications(store, collections, environments, client, account, keyring)
-	workspaces := workspace.NewWorkspaces(store, ids, workspaceRemote{client: client, account: account},
-		sync, inviteSender{members: members})
+	workspaces := workspace.NewWorkspaces(store, ids, client, sync, inviteSender{members: members})
 	fetcher := convert.NewFetcher(engine.Client())
 	specs := convert.NewSpecs(collections, environments, reader, fetcher, ids, host)
 	transfer := convert.NewTransfer(collections, environments, workspaces, reader,
 		fetcher, commandCopies{drafts}, ids, host, specs)
 
 	extension := agent.NewExtension(agent.NewCapture(host, history, settings), dir, info)
-	mcp := agent.NewMCP(agent.NewTools(workspaces, collections, runs, history, environments), notifier, info)
+	mcp := agent.NewMCP(workspaces, collections, environments, runs, history, notifier, info)
 	watchSettings(settings, engine, host, mcp, extension, history)
 
 	store.SetWake(sync.WakeWorkspace)

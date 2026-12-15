@@ -4,5 +4,6 @@
   "method": "PUT",
   "url": "https://api.example.com/uploads",
   "headers": [],
-  "body": ""
+  "body": "",
+  "bodyFile": "report.csv"
 }

@@ -5,6 +5,7 @@ import { t } from '../../i18n'
 import NoMatches from '../ui/NoMatches.vue'
 import Icon from '../ui/Icon.vue'
 import PopoverContent from '../ui/PopoverContent.vue'
+import SearchField from '../ui/SearchField.vue'
 import type { OperationGroup, SchemaOperation } from '../../lib/schemaEditor'
 import { isComposing } from '../../lib/keys'
 
@@ -80,14 +81,12 @@ function toSchema() {
       </button>
     </PopoverTrigger>
     <PopoverContent class="operation-popover" align="end" :side-offset="4" :aria-label="placeholder" @close-auto-focus.prevent>
-      <label class="navigation-popover-search">
-        <Icon name="Search" :size="12" />
-        <input
-          v-model="query" :placeholder="searchLabel" :aria-label="searchLabel" spellcheck="false" autocorrect="off" autocapitalize="off"
-          @keydown.enter.prevent="!isComposing($event) && chooseFirst()"
-        />
+      <SearchField
+        v-model="query" look="navigation" :label="searchLabel"
+        @keydown.enter.prevent="!isComposing($event) && chooseFirst()"
+      >
         <span v-if="loaded" class="navigation-popover-count">{{ search ? `${found} / ${total}` : total }}</span>
-      </label>
+      </SearchField>
       <!-- Focus stays in the search field, so typing goes on after a group is unfolded. -->
       <div class="navigation-popover-list" @mousedown.prevent>
         <template v-for="row in rows" :key="row.key">

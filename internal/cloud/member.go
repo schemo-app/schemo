@@ -8,7 +8,6 @@ import (
 	invitev1 "github.com/schemo-app/proto/go/invite/v1"
 	rolev1 "github.com/schemo-app/proto/go/role/v1"
 	workspacev1 "github.com/schemo-app/proto/go/workspace/v1"
-	"google.golang.org/grpc"
 )
 
 // Members is the team of a workspace as the window sees it. Every call returns the whole team again,
@@ -16,11 +15,11 @@ import (
 type Members struct {
 	store  *db.Store
 	server MemberServer
-	caller domain.Principal
+	me     Principal
 }
 
-func NewMembers(store *db.Store, server MemberServer, caller domain.Principal) *Members {
-	return &Members{store: store, server: server, caller: caller}
+func NewMembers(store *db.Store, server MemberServer, me Principal) *Members {
+	return &Members{store: store, server: server, me: me}
 }
 
 // Team is the team of one workspace. A workspace that is not in the account answers as a workspace with no team
@@ -34,21 +33,13 @@ func (s *Members) Team(ctx context.Context, workspaceID string) (Team, error) {
 		return Team{WorkspaceID: workspace.ID, Personal: workspace.Kind == domain.WorkspacePersonal}, nil
 	}
 
-	caller, err := s.caller.Caller(ctx)
-	if err != nil {
-		return Team{}, err
-	}
-	return s.of(ctx, caller, workspace)
+	return s.of(ctx, workspace)
 }
 
 // Roles lists the roles of the caller's organisation, for a form that picks them before the
 // workspace exists.
 func (s *Members) Roles(ctx context.Context) ([]domain.Role, error) {
-	caller, err := s.caller.Caller(ctx)
-	if err != nil {
-		return nil, err
-	}
-	account, err := s.server.Workspaces(ctx, caller)
+	account, err := s.server.Workspaces(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +47,7 @@ func (s *Members) Roles(ctx context.Context) ([]domain.Role, error) {
 		// Normal right after sign-in: the organisation appears with the next round.
 		return nil, domain.Refuse(domain.CodeWorkspaceMissing, domain.ErrNotFound, nil)
 	}
-	return s.server.Roles(ctx, caller, account.OwnOrgID, domain.ScopeWorkspace)
+	return s.server.Roles(ctx, account.OwnOrgID, domain.ScopeWorkspace)
 }
 
 // Invite makes an invitation link with a role; an empty address makes a link to share by hand.
@@ -66,10 +57,10 @@ func (s *Members) Invite(ctx context.Context, workspaceID, email, roleID string)
 		return Team{}, err
 	}
 	asked := domain.Invitation{Email: email, RoleID: roleID}
-	if _, err := s.server.Invite(ctx, held.caller, held.remote.OrgID, held.local.RemoteID, asked); err != nil {
+	if _, err := s.server.Invite(ctx, held.remote.OrgID, held.local.RemoteID, asked); err != nil {
 		return Team{}, err
 	}
-	return s.of(ctx, held.caller, held.local)
+	return s.of(ctx, held.local)
 }
 
 // Revoke takes a link back before anybody has used it.
@@ -78,10 +69,10 @@ func (s *Members) Revoke(ctx context.Context, workspaceID, inviteID string) (Tea
 	if err != nil {
 		return Team{}, err
 	}
-	if _, err := s.server.RevokeInvite(ctx, held.caller, held.remote.OrgID, inviteID); err != nil {
+	if _, err := s.server.RevokeInvite(ctx, held.remote.OrgID, inviteID); err != nil {
 		return Team{}, err
 	}
-	return s.of(ctx, held.caller, held.local)
+	return s.of(ctx, held.local)
 }
 
 // SetRole gives somebody another role here. Their place in the organisation is untouched: the two
@@ -94,10 +85,10 @@ func (s *Members) SetRole(
 	if err != nil {
 		return Team{}, err
 	}
-	if _, err := s.server.ChangeRole(ctx, held.caller, held.local.RemoteID, userID, roleID); err != nil {
+	if _, err := s.server.ChangeRole(ctx, held.local.RemoteID, userID, roleID); err != nil {
 		return Team{}, err
 	}
-	return s.of(ctx, held.caller, held.local)
+	return s.of(ctx, held.local)
 }
 
 // Remove takes somebody out of the workspace. They stay in the organisation, and their devices stop
@@ -107,30 +98,29 @@ func (s *Members) Remove(ctx context.Context, workspaceID, userID string) (Team,
 	if err != nil {
 		return Team{}, err
 	}
-	if err := s.server.RemoveMember(ctx, held.caller, held.local.RemoteID, userID); err != nil {
+	if err := s.server.RemoveMember(ctx, held.local.RemoteID, userID); err != nil {
 		return Team{}, err
 	}
-	return s.of(ctx, held.caller, held.local)
+	return s.of(ctx, held.local)
 }
 
 // of reads a workspace's members, invitations and roles together; invitations are filtered to this workspace.
 func (s *Members) of(
 	ctx context.Context,
-	caller domain.Caller,
 	local domain.Workspace,
 ) (Team, error) {
 	accountID := local.RemoteID
-	held, err := s.workspace(ctx, caller, accountID)
+	held, err := s.workspace(ctx, accountID)
 	if err != nil {
 		return Team{}, err
 	}
 
-	people, err := s.server.Members(ctx, caller, accountID)
+	people, err := s.server.Members(ctx, accountID)
 	if err != nil {
 		return Team{}, err
 	}
 	// The server does not mark "you", so the reader's row is found here and not offered for removal.
-	mine, err := s.caller.Me(ctx)
+	mine, err := s.me.Me(ctx)
 	if err != nil {
 		return Team{}, err
 	}
@@ -138,11 +128,11 @@ func (s *Members) of(
 		people[at].Self = people[at].UserID == mine.UserID
 	}
 
-	waiting, err := s.pendingInvites(ctx, caller, held, accountID)
+	waiting, err := s.pendingInvites(ctx, held, accountID)
 	if err != nil {
 		return Team{}, err
 	}
-	roles, err := s.workspaceRoles(ctx, caller, held)
+	roles, err := s.workspaceRoles(ctx, held)
 	if err != nil {
 		return Team{}, err
 	}
@@ -160,14 +150,13 @@ func (s *Members) of(
 // not invite sees none.
 func (s *Members) pendingInvites(
 	ctx context.Context,
-	caller domain.Caller,
 	held domain.RemoteWorkspace,
 	accountID string,
 ) ([]domain.Invite, error) {
 	if !held.Access.Invite {
 		return []domain.Invite{}, nil
 	}
-	made, err := s.server.Invites(ctx, caller, held.OrgID)
+	made, err := s.server.Invites(ctx, held.OrgID)
 	if err != nil {
 		return nil, err
 	}
@@ -184,13 +173,12 @@ func (s *Members) pendingInvites(
 // beyond workspace membership, so a refusal of those is no roles rather than an error.
 func (s *Members) workspaceRoles(
 	ctx context.Context,
-	caller domain.Caller,
 	held domain.RemoteWorkspace,
 ) ([]domain.Role, error) {
 	if !held.Access.ManageMembers {
 		return nil, nil
 	}
-	roles, err := s.server.Roles(ctx, caller, held.OrgID, domain.ScopeWorkspace)
+	roles, err := s.server.Roles(ctx, held.OrgID, domain.ScopeWorkspace)
 	if err == nil {
 		return roles, nil
 	}
@@ -204,10 +192,9 @@ func (s *Members) workspaceRoles(
 // workspace reads the workspace from the account, which owns its organisation and kind.
 func (s *Members) workspace(
 	ctx context.Context,
-	caller domain.Caller,
 	accountID string,
 ) (domain.RemoteWorkspace, error) {
-	account, err := s.server.Workspaces(ctx, caller)
+	account, err := s.server.Workspaces(ctx)
 	if err != nil {
 		return domain.RemoteWorkspace{}, err
 	}
@@ -224,7 +211,6 @@ func (s *Members) workspace(
 type linkedWorkspace struct {
 	local  domain.Workspace
 	remote domain.RemoteWorkspace
-	caller domain.Caller
 }
 
 // linked resolves a workspace's account row and the caller. An unlinked workspace has no team, which
@@ -237,15 +223,11 @@ func (s *Members) linked(ctx context.Context, workspaceID string) (linkedWorkspa
 	if local.RemoteID == "" {
 		return linkedWorkspace{}, domain.Refuse(domain.CodeWorkspaceMissing, domain.ErrNotFound, nil)
 	}
-	caller, err := s.caller.Caller(ctx)
+	remote, err := s.workspace(ctx, local.RemoteID)
 	if err != nil {
 		return linkedWorkspace{}, err
 	}
-	remote, err := s.workspace(ctx, caller, local.RemoteID)
-	if err != nil {
-		return linkedWorkspace{}, err
-	}
-	return linkedWorkspace{local: local, remote: remote, caller: caller}, nil
+	return linkedWorkspace{local: local, remote: remote}, nil
 }
 
 // Team is a workspace's members and invitations; every change returns it whole from the server.
@@ -266,52 +248,45 @@ type Team struct {
 	Roles []domain.Role `json:"roles"`
 }
 
-// MemberServer is the account's member API. Every method takes the caller, since the token refreshes
-// behind the account.
+// MemberServer is the member API of the account.
 type MemberServer interface {
 	// Workspaces is the workspaces of the account. It is how the organisation a workspace stands in is read: an
 	// invitation is made in it, and the roles that may be handed out are its own.
-	Workspaces(ctx context.Context, caller domain.Caller) (domain.AccountWorkspaces, error)
+	Workspaces(ctx context.Context) (domain.AccountWorkspaces, error)
 
-	Members(ctx context.Context, caller domain.Caller, workspaceID string) ([]domain.Member, error)
+	Members(ctx context.Context, workspaceID string) ([]domain.Member, error)
 	ChangeRole(
 		ctx context.Context,
-		caller domain.Caller,
 		workspaceID, userID, roleID string,
 	) (domain.Member, error)
-	RemoveMember(ctx context.Context, caller domain.Caller, workspaceID, userID string) error
+	RemoveMember(ctx context.Context, workspaceID, userID string) error
 
 	// Invites is the invitations an organisation has made; the ones for one workspace are those that
 	// name it. Invite makes one, and the letter goes out inside the call.
-	Invites(ctx context.Context, caller domain.Caller, orgID string) ([]domain.Invite, error)
+	Invites(ctx context.Context, orgID string) ([]domain.Invite, error)
 	Invite(
 		ctx context.Context,
-		caller domain.Caller,
 		orgID, workspaceID string,
 		asked domain.Invitation,
 	) (domain.Invite, error)
 	RevokeInvite(
-		ctx context.Context, caller domain.Caller, orgID, inviteID string,
+		ctx context.Context, orgID, inviteID string,
 	) (domain.Invite, error)
 
 	// Roles is the roles of an organisation in one scope: what may be handed to somebody in a workspace.
-	Roles(ctx context.Context, caller domain.Caller, orgID, scope string) ([]domain.Role, error)
+	Roles(ctx context.Context, orgID, scope string) ([]domain.Role, error)
 }
 
 // Members is the people in a workspace.
 func (c *Client) Members(
 	ctx context.Context,
-	caller domain.Caller,
 	workspaceID string,
 ) ([]domain.Member, error) {
-	held, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) ([]*workspacev1.WorkspaceMember, error) {
-			client := workspacev1.NewWorkspaceMembershipServiceClient(conn)
-			return allPages(func(token string) ([]*workspacev1.WorkspaceMember, string, error) {
-				page, err := client.ListMembers(ctx, workspacev1.ListMembersRequest_builder{WorkspaceId: workspaceID, PageToken: token}.Build())
-				return page.GetMembers(), page.GetNextPageToken(), err
-			})
-		})
+	held, err := allPages(func(token string) ([]*workspacev1.WorkspaceMember, string, error) {
+		page, err := callServer(c, ctx, workspacev1.NewWorkspaceMembershipServiceClient, workspacev1.WorkspaceMembershipServiceClient.ListMembers,
+			workspacev1.ListMembersRequest_builder{WorkspaceId: workspaceID, PageToken: token}.Build())
+		return page.GetMembers(), page.GetNextPageToken(), err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -327,20 +302,14 @@ func (c *Client) Members(
 // untouched, because the two are separate and a workspace's owner is not an org's.
 func (c *Client) ChangeRole(
 	ctx context.Context,
-	caller domain.Caller,
 	workspaceID, userID, roleID string,
 ) (domain.Member, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (
-			*workspacev1.ChangeMemberRoleResponse, error,
-		) {
-			return workspacev1.NewWorkspaceMembershipServiceClient(conn).ChangeMemberRole(ctx,
-				workspacev1.ChangeMemberRoleRequest_builder{
-					WorkspaceId:  workspaceID,
-					TargetUserId: userID,
-					RoleId:       roleID,
-				}.Build())
-		})
+	answer, err := callServer(c, ctx, workspacev1.NewWorkspaceMembershipServiceClient, workspacev1.WorkspaceMembershipServiceClient.ChangeMemberRole,
+		workspacev1.ChangeMemberRoleRequest_builder{
+			WorkspaceId:  workspaceID,
+			TargetUserId: userID,
+			RoleId:       roleID,
+		}.Build())
 	if err != nil {
 		return domain.Member{}, err
 	}
@@ -351,47 +320,32 @@ func (c *Client) ChangeRole(
 // syncing the workspace because they are no longer in it.
 func (c *Client) RemoveMember(
 	ctx context.Context,
-	caller domain.Caller,
 	workspaceID, userID string,
 ) error {
-	_, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (
-			*workspacev1.RemoveMemberResponse, error,
-		) {
-			return workspacev1.NewWorkspaceMembershipServiceClient(conn).RemoveMember(ctx,
-				workspacev1.RemoveMemberRequest_builder{
-					WorkspaceId:  workspaceID,
-					TargetUserId: userID,
-				}.Build())
-		})
+	_, err := callServer(c, ctx, workspacev1.NewWorkspaceMembershipServiceClient, workspacev1.WorkspaceMembershipServiceClient.RemoveMember,
+		workspacev1.RemoveMemberRequest_builder{
+			WorkspaceId:  workspaceID,
+			TargetUserId: userID,
+		}.Build())
 	return err
 }
 
 // Leave takes the caller out of a workspace. Whether they are its last manager is the server's rule.
-func (c *Client) Leave(ctx context.Context, caller domain.Caller, workspaceID string) error {
-	_, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (
-			*workspacev1.LeaveResponse, error,
-		) {
-			return workspacev1.NewWorkspaceMembershipServiceClient(conn).Leave(ctx,
-				workspacev1.LeaveRequest_builder{
-					WorkspaceId: workspaceID,
-				}.Build())
-		})
+func (c *Client) Leave(ctx context.Context, workspaceID string) error {
+	_, err := callServer(c, ctx, workspacev1.NewWorkspaceMembershipServiceClient, workspacev1.WorkspaceMembershipServiceClient.Leave,
+		workspacev1.LeaveRequest_builder{
+			WorkspaceId: workspaceID,
+		}.Build())
 	return err
 }
 
 // Roles lists an organisation's roles in one scope; the app asks for workspace roles to hand out.
 func (c *Client) Roles(
 	ctx context.Context,
-	caller domain.Caller,
 	orgID, scope string,
 ) ([]domain.Role, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*rolev1.ListRolesResponse, error) {
-			return rolev1.NewRoleServiceClient(conn).ListRoles(ctx,
-				rolev1.ListRolesRequest_builder{OrgId: orgID, Scope: roleScopeOut(scope)}.Build())
-		})
+	answer, err := callServer(c, ctx, rolev1.NewRoleServiceClient, rolev1.RoleServiceClient.ListRoles,
+		rolev1.ListRolesRequest_builder{OrgId: orgID, Scope: roleScopeOut(scope)}.Build())
 	if err != nil {
 		return nil, err
 	}
@@ -411,17 +365,13 @@ func (c *Client) Roles(
 // Invites lists an organisation's invitations; the server answers per organisation.
 func (c *Client) Invites(
 	ctx context.Context,
-	caller domain.Caller,
 	orgID string,
 ) ([]domain.Invite, error) {
-	held, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) ([]*invitev1.Invite, error) {
-			client := invitev1.NewInviteServiceClient(conn)
-			return allPages(func(token string) ([]*invitev1.Invite, string, error) {
-				page, err := client.ListInvites(ctx, invitev1.ListInvitesRequest_builder{OrgId: orgID, PageToken: token}.Build())
-				return page.GetInvites(), page.GetNextPageToken(), err
-			})
-		})
+	held, err := allPages(func(token string) ([]*invitev1.Invite, string, error) {
+		page, err := callServer(c, ctx, invitev1.NewInviteServiceClient, invitev1.InviteServiceClient.ListInvites,
+			invitev1.ListInvitesRequest_builder{OrgId: orgID, PageToken: token}.Build())
+		return page.GetInvites(), page.GetNextPageToken(), err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -436,21 +386,17 @@ func (c *Client) Invites(
 // Invite makes a link; the email goes out within the call, so a failed letter is not reported here.
 func (c *Client) Invite(
 	ctx context.Context,
-	caller domain.Caller,
 	orgID, workspaceID string,
 	asked domain.Invitation,
 ) (domain.Invite, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*invitev1.CreateInviteResponse, error) {
-			return invitev1.NewInviteServiceClient(conn).CreateInvite(ctx,
-				invitev1.CreateInviteRequest_builder{
-					OrgId:          orgID,
-					WorkspaceId:    workspaceID,
-					RoleId:         asked.RoleID,
-					InviteeEmail:   asked.Email,
-					ExpiresInHours: asked.ExpiresHours,
-				}.Build())
-		})
+	answer, err := callServer(c, ctx, invitev1.NewInviteServiceClient, invitev1.InviteServiceClient.CreateInvite,
+		invitev1.CreateInviteRequest_builder{
+			OrgId:          orgID,
+			WorkspaceId:    workspaceID,
+			RoleId:         asked.RoleID,
+			InviteeEmail:   asked.Email,
+			ExpiresInHours: asked.ExpiresHours,
+		}.Build())
 	if err != nil {
 		return domain.Invite{}, err
 	}
@@ -460,14 +406,10 @@ func (c *Client) Invite(
 // RevokeInvite kills a link that has not been used up.
 func (c *Client) RevokeInvite(
 	ctx context.Context,
-	caller domain.Caller,
 	orgID, inviteID string,
 ) (domain.Invite, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*invitev1.RevokeInviteResponse, error) {
-			return invitev1.NewInviteServiceClient(conn).RevokeInvite(ctx,
-				invitev1.RevokeInviteRequest_builder{OrgId: orgID, InviteId: inviteID}.Build())
-		})
+	answer, err := callServer(c, ctx, invitev1.NewInviteServiceClient, invitev1.InviteServiceClient.RevokeInvite,
+		invitev1.RevokeInviteRequest_builder{OrgId: orgID, InviteId: inviteID}.Build())
 	if err != nil {
 		return domain.Invite{}, err
 	}

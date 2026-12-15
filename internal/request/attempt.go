@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"schemo/internal/domain"
+	"schemo/internal/workspace"
 )
 
 type attempt struct {
@@ -16,10 +17,9 @@ type attempt struct {
 	cancel    context.CancelFunc
 	done      chan struct{}
 	stream    *Stream
-	message   messageResolver
+	values    workspace.Values
+	senderID  string
 }
-
-type messageResolver func(string) (value, masked string)
 
 func (s *History) startAttempt(ctx context.Context, workspace string, in SendInput) (context.Context, *attempt, error) {
 	s.attemptMu.Lock()
@@ -30,7 +30,7 @@ func (s *History) startAttempt(ctx context.Context, workspace string, in SendInp
 	ctx, cancel := context.WithCancel(ctx)
 	active := &attempt{
 		id: s.ids(), workspace: workspace, started: time.Now().UnixMilli(),
-		cancel: cancel, done: make(chan struct{}), message: in.message,
+		cancel: cancel, done: make(chan struct{}), values: in.values,
 	}
 	if in.Protocol.Live() {
 		active.stream = &Stream{limit: domain.MaxBodyBytes}

@@ -14,7 +14,6 @@ import (
 
 	publicationv1 "github.com/schemo-app/proto/go/publication/v1"
 	snapshotv1 "github.com/schemo-app/proto/snapshot/v1"
-	"google.golang.org/grpc"
 )
 
 // Publications answers what a page would carry and what this device knows about it, offline, so the
@@ -24,7 +23,7 @@ type Publications struct {
 	collections  Collections
 	environments Environments
 	server       PublicationServer
-	caller       domain.Principal
+	me           Principal
 	passwords    Passwords
 	now          func() time.Time
 }
@@ -34,7 +33,7 @@ func NewPublications(
 	collections Collections,
 	environments Environments,
 	server PublicationServer,
-	caller domain.Principal,
+	me Principal,
 	passwords Passwords,
 ) *Publications {
 	return &Publications{
@@ -42,7 +41,7 @@ func NewPublications(
 		collections:  collections,
 		environments: environments,
 		server:       server,
-		caller:       caller,
+		me:           me,
 		passwords:    passwords,
 		now:          time.Now,
 	}
@@ -124,19 +123,17 @@ type Environments interface {
 
 // PublicationServer is the publication API of the account.
 type PublicationServer interface {
-	Details(ctx context.Context, caller domain.Caller, publicationID string, period domain.ActivityPeriod) (domain.PublicationDetails, error)
-	Restore(ctx context.Context, caller domain.Caller, publicationID string, revision int) (domain.Publication, []byte, error)
+	Details(ctx context.Context, publicationID string, period domain.ActivityPeriod) (domain.PublicationDetails, error)
+	Restore(ctx context.Context, publicationID string, revision int) (domain.Publication, []byte, error)
 	Publish(
 		ctx context.Context,
-		caller domain.Caller,
 		draft domain.PublicationDraft,
 	) (domain.Publication, error)
-	Unpublish(ctx context.Context, caller domain.Caller, publicationID string) error
+	Unpublish(ctx context.Context, publicationID string) error
 	// Document is the document a page shows now, gzipped, with the page it belongs to.
-	Document(ctx context.Context, caller domain.Caller, publicationID string) (domain.Publication, []byte, error)
+	Document(ctx context.Context, publicationID string) (domain.Publication, []byte, error)
 	Published(
 		ctx context.Context,
-		caller domain.Caller,
 		workspace string,
 	) ([]domain.Publication, error)
 }
@@ -170,7 +167,7 @@ type PublishResult struct {
 // Publish puts up or replaces a page. A protected page's password goes to the server and the
 // keyring; a keyring failure does not fail the publish.
 func (s *Publications) Publish(ctx context.Context, request PublishRequest) (PublishResult, error) {
-	account, err := s.caller.Me(ctx)
+	account, err := s.me.Me(ctx)
 	if err != nil {
 		return PublishResult{}, err
 	}
@@ -189,10 +186,6 @@ func (s *Publications) Publish(ctx context.Context, request PublishRequest) (Pub
 
 func (s *Publications) publish(ctx context.Context, request PublishRequest) (domain.Publication, error) {
 	if err := checkVisibility(request.Visibility, request.Password); err != nil {
-		return domain.Publication{}, err
-	}
-	caller, err := s.caller.Caller(ctx)
-	if err != nil {
 		return domain.Publication{}, err
 	}
 	workspace, err := s.remoteWorkspace(ctx, request.Workspace)
@@ -221,7 +214,7 @@ func (s *Publications) publish(ctx context.Context, request PublishRequest) (dom
 		return domain.Publication{}, err
 	}
 
-	held, err := s.server.Publish(ctx, caller, domain.PublicationDraft{
+	held, err := s.server.Publish(ctx, domain.PublicationDraft{
 		Collection:  owner.Collection,
 		Workspace:   workspace.RemoteID,
 		Visibility:  request.Visibility,
@@ -308,12 +301,8 @@ func (s *Publications) Unpublish(ctx context.Context, collectionID string) error
 	if !known || held.ID == "" {
 		return domain.Refuse(domain.CodeNotFound, domain.ErrNotFound, nil)
 	}
-	caller, err := s.caller.Caller(ctx)
-	if err != nil {
-		return err
-	}
 	held.Status = domain.PublicationRevoked
-	if err := s.server.Unpublish(ctx, caller, held.ID); err != nil {
+	if err := s.server.Unpublish(ctx, held.ID); err != nil {
 		if domain.CodeOf(err) != domain.CodeServerUnreachable {
 			return err
 		}
@@ -332,14 +321,10 @@ func (s *Publications) Replay(ctx context.Context) error {
 	if err != nil || len(waiting) == 0 {
 		return err
 	}
-	caller, err := s.caller.Caller(ctx)
-	if err != nil {
-		// Not signed in: the takedown is waiting for a session and not for a person to come back.
-		return nil
-	}
 	for _, held := range waiting {
-		if err := s.server.Unpublish(ctx, caller, held.ID); err != nil {
-			if domain.CodeOf(err) == domain.CodeServerUnreachable {
+		if err := s.server.Unpublish(ctx, held.ID); err != nil {
+			switch domain.CodeOf(err) {
+			case domain.CodeServerUnreachable, domain.CodeNotSignedIn:
 				return nil
 			}
 			return err
@@ -361,11 +346,7 @@ func (s *Publications) Details(ctx context.Context, collectionID string, period 
 	if !known {
 		return domain.PublicationDetails{}, domain.ErrNotFound
 	}
-	caller, err := s.caller.Caller(ctx)
-	if err != nil {
-		return domain.PublicationDetails{}, err
-	}
-	details, err := s.server.Details(ctx, caller, page.ID, period)
+	details, err := s.server.Details(ctx, page.ID, period)
 	if err != nil {
 		return domain.PublicationDetails{}, err
 	}
@@ -423,11 +404,7 @@ func (s *Publications) Restore(ctx context.Context, workspace, collectionID stri
 	if !owner.Held || !owner.Page.Runnable() {
 		return domain.Publication{}, domain.ErrNotFound
 	}
-	caller, err := s.caller.Caller(ctx)
-	if err != nil {
-		return domain.Publication{}, err
-	}
-	page, document, err := s.server.Restore(ctx, caller, owner.Page.ID, revision)
+	page, document, err := s.server.Restore(ctx, owner.Page.ID, revision)
 	if err != nil {
 		return domain.Publication{}, err
 	}
@@ -546,7 +523,7 @@ func methodOf(method string) (string, error) {
 }
 
 func (s *Publications) passwordOwner(ctx context.Context, collection string) (domain.Account, domain.Publication, error) {
-	account, err := s.caller.Me(ctx)
+	account, err := s.me.Me(ctx)
 	if err != nil {
 		return domain.Account{}, domain.Publication{}, err
 	}
@@ -600,33 +577,27 @@ func (s *Publications) rememberPassword(ctx context.Context, collection, passwor
 // Publish uploads the whole document with its digest, which lets devices tell a page is behind.
 func (c *Client) Publish(
 	ctx context.Context,
-	caller domain.Caller,
 	draft domain.PublicationDraft,
 ) (domain.Publication, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*publicationv1.PublishResponse, error) {
-			return publicationv1.NewPublicationServiceClient(conn).Publish(ctx,
-				publicationv1.PublishRequest_builder{
-					CollectionId: draft.Collection,
-					WorkspaceId:  draft.Workspace,
-					Visibility:   visibilityOf(draft.Visibility),
-					Document:     draft.Document,
-					ContentHash:  draft.ContentHash,
-					Confirmed:    draft.Confirmed,
-					Password:     draft.Password,
-				}.Build())
-		})
+	answer, err := callServer(c, ctx, publicationv1.NewPublicationServiceClient, publicationv1.PublicationServiceClient.Publish,
+		publicationv1.PublishRequest_builder{
+			CollectionId: draft.Collection,
+			WorkspaceId:  draft.Workspace,
+			Visibility:   visibilityOf(draft.Visibility),
+			Document:     draft.Document,
+			ContentHash:  draft.ContentHash,
+			Confirmed:    draft.Confirmed,
+			Password:     draft.Password,
+		}.Build())
 	if err != nil {
 		return domain.Publication{}, err
 	}
 	return publicationOf(answer.GetPublication()), nil
 }
 
-func (c *Client) Details(ctx context.Context, caller domain.Caller, id string, period domain.ActivityPeriod) (domain.PublicationDetails, error) {
-	answer, err := callServer(c, ctx, caller, func(ctx context.Context, conn *grpc.ClientConn) (*publicationv1.GetPublicationDetailsResponse, error) {
-		return publicationv1.NewPublicationServiceClient(conn).GetPublicationDetails(ctx,
-			publicationv1.GetPublicationDetailsRequest_builder{PublicationId: id, Period: activityPeriod(period)}.Build())
-	})
+func (c *Client) Details(ctx context.Context, id string, period domain.ActivityPeriod) (domain.PublicationDetails, error) {
+	answer, err := callServer(c, ctx, publicationv1.NewPublicationServiceClient, publicationv1.PublicationServiceClient.GetPublicationDetails,
+		publicationv1.GetPublicationDetailsRequest_builder{PublicationId: id, Period: activityPeriod(period)}.Build())
 	if err != nil {
 		return domain.PublicationDetails{}, err
 	}
@@ -669,11 +640,9 @@ func activityOf(held *publicationv1.PublicationActivity) domain.PublicationActiv
 	return activity
 }
 
-func (c *Client) Restore(ctx context.Context, caller domain.Caller, id string, revision int) (domain.Publication, []byte, error) {
-	answer, err := callServer(c, ctx, caller, func(ctx context.Context, conn *grpc.ClientConn) (*publicationv1.RestorePublicationResponse, error) {
-		return publicationv1.NewPublicationServiceClient(conn).RestorePublication(ctx,
-			publicationv1.RestorePublicationRequest_builder{PublicationId: id, Revision: int64(revision)}.Build())
-	})
+func (c *Client) Restore(ctx context.Context, id string, revision int) (domain.Publication, []byte, error) {
+	answer, err := callServer(c, ctx, publicationv1.NewPublicationServiceClient, publicationv1.PublicationServiceClient.RestorePublication,
+		publicationv1.RestorePublicationRequest_builder{PublicationId: id, Revision: int64(revision)}.Build())
 	if err != nil {
 		return domain.Publication{}, nil, err
 	}
@@ -684,22 +653,16 @@ func (c *Client) Restore(ctx context.Context, caller domain.Caller, id string, r
 // a link that was handed out once must never come to mean something else.
 func (c *Client) Unpublish(
 	ctx context.Context,
-	caller domain.Caller,
 	publicationID string,
 ) error {
-	_, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*publicationv1.UnpublishResponse, error) {
-			return publicationv1.NewPublicationServiceClient(conn).Unpublish(ctx,
-				publicationv1.UnpublishRequest_builder{PublicationId: publicationID}.Build())
-		})
+	_, err := callServer(c, ctx, publicationv1.NewPublicationServiceClient, publicationv1.PublicationServiceClient.Unpublish,
+		publicationv1.UnpublishRequest_builder{PublicationId: publicationID}.Build())
 	return err
 }
 
-func (c *Client) Document(ctx context.Context, caller domain.Caller, id string) (domain.Publication, []byte, error) {
-	answer, err := callServer(c, ctx, caller, func(ctx context.Context, conn *grpc.ClientConn) (*publicationv1.GetPublicationDocumentResponse, error) {
-		return publicationv1.NewPublicationServiceClient(conn).GetPublicationDocument(ctx,
-			publicationv1.GetPublicationDocumentRequest_builder{PublicationId: id}.Build())
-	})
+func (c *Client) Document(ctx context.Context, id string) (domain.Publication, []byte, error) {
+	answer, err := callServer(c, ctx, publicationv1.NewPublicationServiceClient, publicationv1.PublicationServiceClient.GetPublicationDocument,
+		publicationv1.GetPublicationDocumentRequest_builder{PublicationId: id}.Build())
 	if err != nil {
 		return domain.Publication{}, nil, err
 	}
@@ -709,17 +672,13 @@ func (c *Client) Document(ctx context.Context, caller domain.Caller, id string) 
 // Published is the pages of one workspace, newest first.
 func (c *Client) Published(
 	ctx context.Context,
-	caller domain.Caller,
 	workspace string,
 ) ([]domain.Publication, error) {
-	held, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) ([]*publicationv1.Publication, error) {
-			client := publicationv1.NewPublicationServiceClient(conn)
-			return allPages(func(token string) ([]*publicationv1.Publication, string, error) {
-				page, err := client.ListPublications(ctx, publicationv1.ListPublicationsRequest_builder{WorkspaceId: workspace, PageToken: token}.Build())
-				return page.GetPublications(), page.GetNextPageToken(), err
-			})
-		})
+	held, err := allPages(func(token string) ([]*publicationv1.Publication, string, error) {
+		page, err := callServer(c, ctx, publicationv1.NewPublicationServiceClient, publicationv1.PublicationServiceClient.ListPublications,
+			publicationv1.ListPublicationsRequest_builder{WorkspaceId: workspace, PageToken: token}.Build())
+		return page.GetPublications(), page.GetNextPageToken(), err
+	})
 	if err != nil {
 		return nil, err
 	}

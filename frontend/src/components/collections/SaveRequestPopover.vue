@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { DraftID } from '../../../bindings/schemo/internal/domain'
 import Icon from '../ui/Icon.vue'
+import SearchField from '../ui/SearchField.vue'
 import PopoverContent from '../ui/PopoverContent.vue'
 import { PopoverRoot as Popover, PopoverAnchor } from 'reka-ui'
 import { useCollectionsStore } from '../../stores/collections'
@@ -76,7 +77,7 @@ const targetName = computed(() => {
 
 const canSave = computed(() => !!target.value && url.trim().length > 0)
 
-const searchInput = useTemplateRef<HTMLInputElement>('searchInput')
+const searchInput = useTemplateRef<InstanceType<typeof SearchField>>('searchInput')
 
 watch(
   open,
@@ -165,19 +166,13 @@ async function save() {
 
         <div class="head">{{ t('collections.saveCollection') }}</div>
 
-        <label class="search">
-          <Icon name="Search" :size="14" />
-          <input
-            ref="searchInput"
-            v-model="query"
-            type="text"
-            :placeholder="t('collections.saveFindPlace')"
-            spellcheck="false"
-            autocorrect="off"
-            autocapitalize="off"
-            @keydown="onSearchKeydown"
-          />
-        </label>
+        <SearchField
+          ref="searchInput"
+          v-model="query"
+          class="search"
+          :label="t('collections.saveFindPlace')"
+          @keydown="onSearchKeydown"
+        />
 
         <div class="places">
           <button
@@ -244,22 +239,8 @@ async function save() {
 }
 
 .search {
-  @apply flex items-center gap-[0.5625rem] h-7.5 text-text-tertiary;
   margin: 0 0 0.25rem;
-  padding: 0 0.5rem;
-  border-radius: 0.4375rem;
   background: var(--bg-inset);
-  border: 1px solid var(--border-strong);
-}
-
-.search:focus-within {
-  border-color: var(--accent);
-}
-
-.search input {
-  @apply flex-1 min-w-0 bg-transparent border-0 outline-none text-13 text-text;
-  font: inherit;
-  font-size: var(--text-13);
 }
 
 .places {

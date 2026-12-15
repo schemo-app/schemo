@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import ConfirmSheet from '../ui/ConfirmSheet.vue'
+import Confirm from '../ui/Confirm.vue'
 import { useSheetLines } from '../../composables/useSheetLines'
 import { useCookiesStore } from '../../stores/cookies'
 import { t } from '../../i18n'
@@ -19,9 +19,9 @@ const rows = computed(() => [
 </script>
 
 <template>
-  <ConfirmSheet
+  <Confirm
     :title="t('cookies.deleteDomain')"
-    :sub="t('cookies.deleteSheetSub')"
+    :description="t('cookies.deleteSheetSub')"
     :rows
     :action="t('common.delete')"
     @close="emit('close')"

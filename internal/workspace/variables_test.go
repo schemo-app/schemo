@@ -30,15 +30,15 @@ func setupVarsTree(t *testing.T) varsTree {
 	collectionID := only(t, tree).ID
 	nestedID := nestCollection(t, collections, "Nested", collectionID)
 
-	_, tree, err = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: nestedID, Name: "Inside"}))
+	_, tree, err = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: nestedID, Name: "Inside"}))
 	if err != nil {
-		t.Fatalf("CreateNode inside: %v", err)
+		t.Fatalf("AddNode inside: %v", err)
 	}
 	insideID := findInTree(t, tree, "Inside").ID
 
-	_, tree, err = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: collectionID, Name: "Sibling"}))
+	_, tree, err = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: collectionID, Name: "Sibling"}))
 	if err != nil {
-		t.Fatalf("CreateNode beside: %v", err)
+		t.Fatalf("AddNode beside: %v", err)
 	}
 	besideID := findInTree(t, tree, "Sibling").ID
 

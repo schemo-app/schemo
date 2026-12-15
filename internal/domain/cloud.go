@@ -1,17 +1,9 @@
 package domain
 
 import (
-	"context"
 	"strings"
 	"time"
 )
-
-// Principal is who this device is signed in as: the token every call to the cloud carries, and who
-// the person is. An account that is gone is the answer, not a question to keep asking.
-type Principal interface {
-	Caller(ctx context.Context) (Caller, error)
-	Me(ctx context.Context) (Account, error)
-}
 
 type Account struct {
 	Server     string    `json:"server"`
@@ -336,15 +328,6 @@ const (
 	ActionDelete Action = "delete"
 )
 
-// SyncState defines current synchronization state of a workspace.
-type SyncState string
-
-const (
-	SyncLocal  SyncState = "local"
-	SyncSynced SyncState = "synced"
-	SyncPaused SyncState = "paused"
-)
-
 // SyncWorkspace contains synchronization metadata for a local workspace.
 type SyncWorkspace struct {
 	ID            string        `json:"id"`
@@ -353,26 +336,19 @@ type SyncWorkspace struct {
 	Kind          WorkspaceKind `json:"kind,omitempty"`
 	RemoteID      string        `json:"remoteId"`
 	RemoteAccount string        `json:"remoteAccount,omitempty"`
-	State         SyncState     `json:"state"`
 	Cursor        int64         `json:"cursor"`
 	HistoryCursor int64         `json:"historyCursor"`
 	SyncedAt      int64         `json:"syncedAt"`
-	Failed        Code          `json:"failed,omitempty"`
-	Attempts      int           `json:"attempts"`
 	// LinkPending indicates workspace creation confirmation is in flight.
 	LinkPending bool `json:"linkPending,omitzero"`
-	// Gone indicates remote workspace was deleted or unassigned.
-	Gone bool `json:"gone,omitzero"`
-	// Live indicates active SSE/WebSocket stream status.
-	Live bool `json:"live"`
 	// ReadOnly is whether the account last said this person may not write in the workspace; a round
 	// does not push into one that would only refuse it. The zero value is a writer's.
 	ReadOnly bool `json:"-"`
 }
 
-// Exchangeable reports whether the workspace is linked and active for sync operations.
-func (s SyncWorkspace) Exchangeable() bool {
-	return s.RemoteID != "" && s.State != SyncPaused
+// Linked reports whether the workspace has its copy in an account, confirmed by the server.
+func (s SyncWorkspace) Linked() bool {
+	return s.RemoteID != "" && !s.LinkPending
 }
 
 // SyncEntity is one row on the wire. For content kinds Data is JSON with secret slots named by Secrets
@@ -543,13 +519,6 @@ type RemoteWorkspace struct {
 type AccountWorkspaces struct {
 	Workspaces []RemoteWorkspace `json:"workspaces"`
 	OwnOrgID   string            `json:"ownOrgId,omitempty"`
-}
-
-// Caller carries API endpoint configuration and client credentials for sync requests.
-type Caller struct {
-	Address   string
-	Access    string
-	SessionID string
 }
 
 // SyncCounts aggregates sync queue state counts for UI display.

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import Sheet from '../ui/Sheet.vue'
+import DialogButton from '../ui/DialogButton.vue'
+import Modal from '../ui/Modal.vue'
 import SheetRow from '../ui/SheetRow.vue'
 import Switch from '../ui/Switch.vue'
 import ChipField from '../settings/ChipField.vue'
 import { useFailure } from '../../composables/useFailure'
 import { useSetting, useSettings } from '../../composables/useSettings'
 import { t } from '../../i18n'
+import { captureRules } from '../../lib/captureFilters'
 import type { CaptureFilters } from '../../../bindings/schemo/internal/domain'
 
 // What the extension lets through, changed where it is read: the page draws the rules, so the
@@ -40,15 +42,7 @@ async function save() {
 </script>
 
 <template>
-  <Sheet
-    :title="t('extension.filters')"
-    :sub="t('extension.filtersSub')"
-    :cancel="t('common.cancel')"
-    :action="t('common.save')"
-    @close="emit('close')"
-    @cancel="emit('close')"
-    @action="save"
-  >
+  <Modal :open="true" :title="t('extension.filters')" :description="t('extension.filtersSub')" @close="emit('close')">
     <div class="rows">
       <div class="hosts">
         <span class="row-label">{{ t('extension.hosts') }}</span>
@@ -60,33 +54,17 @@ async function save() {
         />
       </div>
 
-      <SheetRow :label="t('extension.skipStatic')" :note="t('extension.skipStaticNote')">
-        <Switch
-          :model-value="draft.static"
-          :aria-label="t('extension.skipStatic')"
-          @update:model-value="draft.static = !!$event"
-        />
-      </SheetRow>
-
-      <SheetRow :label="t('extension.skipAnalytics')" :note="t('extension.skipAnalyticsNote')">
-        <Switch
-          :model-value="draft.analytics"
-          :aria-label="t('extension.skipAnalytics')"
-          @update:model-value="draft.analytics = !!$event"
-        />
-      </SheetRow>
-
-      <SheetRow :label="t('extension.onlyJson')" :note="t('extension.onlyJsonNote')">
-        <Switch
-          :model-value="draft.json"
-          :aria-label="t('extension.onlyJson')"
-          @update:model-value="draft.json = !!$event"
-        />
+      <SheetRow v-for="rule in captureRules()" :key="rule.key" :label="rule.title" :note="rule.note">
+        <Switch v-model="draft[rule.key]" :aria-label="rule.title" />
       </SheetRow>
 
       <span v-if="failure" class="notice">{{ failure }}</span>
     </div>
-  </Sheet>
+    <template #foot>
+      <DialogButton @click="emit('close')">{{ t('common.cancel') }}</DialogButton>
+      <DialogButton primary @click="save">{{ t('common.save') }}</DialogButton>
+    </template>
+  </Modal>
 </template>
 
 <style scoped>

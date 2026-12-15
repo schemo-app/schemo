@@ -2,8 +2,8 @@ package cloud
 
 import (
 	"context"
-	"errors"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,7 +24,6 @@ type streams struct {
 
 func (s *streams) Connect(
 	ctx context.Context,
-	_ domain.Caller,
 	cursors []domain.WorkspaceCursor,
 	on func(domain.Signal) error,
 ) error {
@@ -63,9 +62,7 @@ func newLive(t *testing.T) (*Sync, *db.Store, *streams, *syncEvents) {
 	engine, store, server, notifier := bareEngine(t, w)
 	live := &streams{fakeSyncServer: server, called: make(chan struct{}, 8)}
 	engine.server = live
-	engine.till = time.Millisecond
-	// A stream follows only the workspaces of the signed-in account.
-	engine.mine = accountOf()
+	engine.life = t.Context()
 	return engine, store, live, notifier
 }
 
@@ -79,7 +76,7 @@ func TestAPokeAsksForARoundAndAppliesNothing(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
+	engine.watch([]domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
 
 	select {
 	case <-engine.wake:
@@ -115,7 +112,7 @@ func TestAPokeBelowTheCursorsAsksForNothing(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
+	engine.watch([]domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
 
 	select {
 	case <-server.called:
@@ -135,7 +132,7 @@ func TestAPokeOfTheHistoryAsksForARound(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
+	engine.watch([]domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
 
 	select {
 	case <-engine.wake:
@@ -148,18 +145,17 @@ func TestAStreamIsOpenedWithTheCursorsTheDeviceHolds(t *testing.T) {
 	engine, store, server, _ := newLive(t)
 	_, err := store.ApplyHistoryPage(t.Context(), workspaceA, nil, 7)
 	must(t, err)
+	// The round moves the cursor on, and the stream starts from where it got to.
+	server.page = domain.Page{Cursor: 45, Changes: []domain.SyncChange{{Seq: 45}}}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
-
+	round(t, engine)
 	select {
 	case <-server.called:
-	case <-ctx.Done():
+	case <-time.After(2 * time.Second):
 		t.Fatal("no stream was opened")
 	}
 
-	want := []domain.WorkspaceCursor{{WorkspaceID: remote, Content: 40, History: 7}}
+	want := []domain.WorkspaceCursor{{WorkspaceID: remote, Content: 45, History: 7}}
 	if len(server.cursors) != 1 || !slices.Equal(server.cursors[0], want) {
 		t.Errorf("stream opened with %v, want the cursors the device holds: %v", server.cursors, want)
 	}
@@ -171,7 +167,7 @@ func TestAStreamFollowsTheWorkspaceTheServerKnowsItBy(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
+	engine.watch([]domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
 
 	select {
 	case <-engine.wake:
@@ -181,110 +177,6 @@ func TestAStreamFollowsTheWorkspaceTheServerKnowsItBy(t *testing.T) {
 	namedOnce(t, "the stream", server.namedStream, remote)
 }
 
-func TestNoStreamIsOpenedForAWorkspaceTheAccountDoesNotHave(t *testing.T) {
-	engine, _, server, _ := newLive(t)
-	engine.rememberAccountWorkspaces([]domain.RemoteWorkspace{{ID: "theirs", Name: "Payments"}}, accountOf())
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
-
-	time.Sleep(50 * time.Millisecond)
-	if server.opened != 0 {
-		t.Errorf("streams opened = %d, want none for a workspace the account does not have", server.opened)
-	}
-}
-
-func TestAStreamThatEndedIsOpenedAgain(t *testing.T) {
-	engine, _, server, _ := newLive(t)
-	server.refuse = domain.Refuse(domain.CodeServerUnreachable, nil, nil)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
-
-	for range 2 {
-		select {
-		case <-server.called:
-		case <-ctx.Done():
-			t.Fatalf("the stream was opened %d times, want it reopened after it ended", server.opened)
-		}
-	}
-}
-
-func TestAStreamOfASessionThatEndedIsNotOpenedAgain(t *testing.T) {
-	engine, _, server, _ := newLive(t)
-	server.refuse = domain.Refuse(domain.CodeNotSignedIn, domain.ErrNotAllowed, nil)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
-
-	select {
-	case <-server.called:
-	case <-ctx.Done():
-		t.Fatal("the stream was never opened")
-	}
-
-	select {
-	case <-server.called:
-		t.Fatalf("the stream was opened %d times, want it left alone", server.opened)
-	case <-time.After(50 * time.Millisecond):
-	}
-}
-
-func TestAStreamTheServerEndedAsksForARoundAtOnce(t *testing.T) {
-	engine, _, server, _ := newLive(t)
-	server.endFirst = 1
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
-
-	select {
-	case <-engine.wake:
-	case <-ctx.Done():
-		t.Fatal("a stream the server ended of its own accord did not ask for a round")
-	}
-}
-
-func TestAnOrdinaryRefusalWaitsForTheNextRound(t *testing.T) {
-	engine, _, server, _ := newLive(t)
-	server.refuse = domain.Refuse(domain.CodeServerUnreachable, nil, nil)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
-
-	for range 2 {
-		select {
-		case <-server.called:
-		case <-ctx.Done():
-			t.Fatal("the stream was not reopened")
-		}
-	}
-
-	if len(engine.wake) != 0 {
-		t.Error("a stream that ended in an error asked for a round")
-	}
-}
-
-func TestAWorkspaceNobodyLinkedIsNotWatched(t *testing.T) {
-	engine, _, server, _ := newLive(t)
-
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{
-		{ID: workspaceA, Name: "Team"},
-		{ID: "paused", RemoteID: remote, State: domain.SyncPaused},
-	})
-
-	time.Sleep(50 * time.Millisecond)
-	if server.opened != 0 {
-		t.Errorf("streams opened = %d, want none for a workspace with nowhere to go", server.opened)
-	}
-}
-
 func TestAStreamIsOnePerWorkspace(t *testing.T) {
 	engine, _, server, _ := newLive(t)
 
@@ -292,7 +184,7 @@ func TestAStreamIsOnePerWorkspace(t *testing.T) {
 	defer cancel()
 
 	workspaces := []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}}
-	engine.watch(ctx, workspaces)
+	engine.watch(workspaces)
 
 	select {
 	case <-server.called:
@@ -300,7 +192,7 @@ func TestAStreamIsOnePerWorkspace(t *testing.T) {
 		t.Fatal("no stream was opened")
 	}
 
-	engine.watch(ctx, workspaces)
+	engine.watch(workspaces)
 	time.Sleep(50 * time.Millisecond)
 	if server.opened != 1 {
 		t.Errorf("streams opened = %d, want one per workspace", server.opened)
@@ -312,7 +204,7 @@ func TestAStreamIsGivenUpWhenTheEngineStops(t *testing.T) {
 	server.refuse = domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
+	engine.watch([]domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
 
 	select {
 	case <-server.called:
@@ -335,7 +227,7 @@ func twoFollowed(t *testing.T) (*Sync, *streams) {
 	t.Helper()
 	engine, store, server, _ := newLive(t)
 	keep(t, store, domain.SyncWorkspace{
-		ID: "space-b", Name: "Second", RemoteID: "remote-b", State: domain.SyncSynced, Cursor: 5,
+		ID: "space-b", Name: "Second", RemoteID: "remote-b", Cursor: 5,
 		RemoteAccount: accountOf(),
 	})
 	return engine, server
@@ -346,9 +238,9 @@ func TestOneStreamFollowsEveryWorkspace(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{
-		{ID: workspaceA, RemoteID: remote, State: domain.SyncSynced},
-		{ID: "space-b", RemoteID: "remote-b", State: domain.SyncSynced},
+	engine.watch([]domain.SyncWorkspace{
+		{ID: workspaceA, RemoteID: remote},
+		{ID: "space-b", RemoteID: "remote-b"},
 	})
 
 	select {
@@ -369,9 +261,9 @@ func TestAPokeWakesOnlyTheWorkspaceItIsAbout(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{
-		{ID: workspaceA, RemoteID: remote, State: domain.SyncSynced},
-		{ID: "space-b", RemoteID: "remote-b", State: domain.SyncSynced},
+	engine.watch([]domain.SyncWorkspace{
+		{ID: workspaceA, RemoteID: remote},
+		{ID: "space-b", RemoteID: "remote-b"},
 	})
 
 	select {
@@ -390,7 +282,7 @@ func TestAChangeOfTheListAsksForAFullRound(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	engine.watch(ctx, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote, State: domain.SyncSynced}})
+	engine.watch([]domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
 
 	select {
 	case <-engine.wake:
@@ -407,12 +299,12 @@ func TestTheStreamIsOpenedAgainWhenTheWorkspacesChange(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	a := domain.SyncWorkspace{ID: workspaceA, RemoteID: remote, State: domain.SyncSynced}
-	b := domain.SyncWorkspace{ID: "space-b", RemoteID: "remote-b", State: domain.SyncSynced}
-	engine.watch(ctx, []domain.SyncWorkspace{a})
+	a := domain.SyncWorkspace{ID: workspaceA, RemoteID: remote}
+	b := domain.SyncWorkspace{ID: "space-b", RemoteID: "remote-b"}
+	engine.watch([]domain.SyncWorkspace{a})
 	<-server.called
-	engine.watch(ctx, []domain.SyncWorkspace{a})
-	engine.watch(ctx, []domain.SyncWorkspace{a, b})
+	engine.watch([]domain.SyncWorkspace{a})
+	engine.watch([]domain.SyncWorkspace{a, b})
 
 	select {
 	case <-server.called:
@@ -421,25 +313,6 @@ func TestTheStreamIsOpenedAgainWhenTheWorkspacesChange(t *testing.T) {
 	}
 	if server.opened != 2 {
 		t.Errorf("streams opened = %d, want two: the first, and one for the new set", server.opened)
-	}
-}
-
-// A stream that held for a while and then dropped is reopened after the base wait.
-func TestAStreamThatHeldBeforeItFailedIsNotWaitedForLonger(t *testing.T) {
-	base := 5 * time.Second
-	failed := errors.New("unavailable")
-
-	if got := reopenDelay(2*time.Minute, base, time.Hour, failed); got != base {
-		t.Errorf("wait after a stream that held for an hour = %v, want the base %v", got, base)
-	}
-	if got := reopenDelay(base, base, time.Second, failed); got != 2*base {
-		t.Errorf("wait after a stream that failed at once = %v, want it doubled", got)
-	}
-	if got := reopenDelay(maxBackoff, base, time.Second, failed); got != maxBackoff {
-		t.Errorf("wait at the ceiling = %v, want it kept", got)
-	}
-	if got := reopenDelay(2*time.Minute, base, time.Second, nil); got != base {
-		t.Errorf("wait after a clean end = %v, want the base %v", got, base)
 	}
 }
 
@@ -458,33 +331,73 @@ func unwatched(t *testing.T, engine *Sync) {
 	t.Fatal("the stream is still open")
 }
 
-// A stream this device closed is not a server that refused it.
-func TestAStreamClosedHereIsNotAFailure(t *testing.T) {
-	engine, _, _, _ := newEngine(t)
-	closed := make(chan struct{})
-	ctx, cancel := context.WithCancel(t.Context())
-	engine.mine = accountOf()
-	held := &stream{cancel: cancel}
-	go func() {
-		engine.keepLive(ctx, held)
-		close(closed)
-	}()
-	time.Sleep(20 * time.Millisecond)
-	cancel()
-	<-closed
+func TestSigningOutClosesTheStream(t *testing.T) {
+	engine, _, server, _ := newLive(t)
+	engine.watch([]domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
+	<-server.called
 
-	if status, err := engine.Status(t.Context()); err != nil || status.Failure != nil || status.RoundAt != 0 {
-		t.Errorf("status = %+v, %v, want the round left as it was", status, err)
+	engine.session = syncSession{refusal: domain.Refuse(domain.CodeNotSignedIn, nil, nil)}
+	round(t, engine)
+	unwatched(t, engine)
+}
+
+// The stream follows what a round exchanges: a workspace with no copy in the account, or with a copy in
+// somebody else's, has nothing to be told about.
+func TestTheStreamFollowsOnlyTheWorkspacesOfTheAccount(t *testing.T) {
+	engine, store, server, _ := newLive(t)
+	keep(t, store, domain.SyncWorkspace{ID: "foreign", Name: "Theirs", RemoteID: "remote-c", RemoteAccount: "somebody-else"})
+	keep(t, store, domain.SyncWorkspace{ID: "empty"})
+
+	round(t, engine)
+	<-server.called
+	namedOnce(t, "the stream", server.namedStream, remote)
+}
+
+// A stream that held for a while and then ended asks for a round, which opens the next one. The server
+// being away is the round's to find out, so the stream says nothing about the sync.
+func TestAStreamThatHeldAsksForARoundWhenItEnds(t *testing.T) {
+	engine, _, server, notifier := newLive(t)
+	server.refuse = domain.Refuse(domain.CodeServerUnreachable, nil, nil)
+	var reads atomic.Int64
+	engine.now = func() time.Time { return time.UnixMilli(0).Add(time.Duration(reads.Add(1)) * healthyStream) }
+
+	engine.watch([]domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
+	select {
+	case <-engine.wake:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the end of a stream that held did not ask for a round")
+	}
+	if told := notifier.told(); told != 0 {
+		t.Errorf("the windows were told %d times, want the status left to the round", told)
+	}
+	engine.watch([]domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
+	<-server.called
+	<-server.called
+}
+
+// A stream that falls at once would do so again: the round waits rather than going in a circle.
+func TestAStreamThatFellAtOnceIsNotReopenedInACircle(t *testing.T) {
+	engine, _, server, _ := newLive(t)
+	server.refuse = domain.Refuse(domain.CodeServerUnreachable, nil, nil)
+
+	engine.watch([]domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
+	<-server.called
+	unwatched(t, engine)
+	time.Sleep(50 * time.Millisecond)
+	if len(engine.wake) != 0 || server.opened != 1 {
+		t.Errorf("opened %d streams and asked for %d rounds, want one stream and no hurry", server.opened, len(engine.wake))
 	}
 }
 
-// "Sync now" is a call of the window, over as soon as it answers; the stream it opened is not.
+// "Sync now" is a call of the window, over as soon as it answers; the stream it opened is the engine's.
 func TestAStreamOutlivesTheCallThatOpenedIt(t *testing.T) {
 	engine, _, server, _ := newLive(t)
 	life, stop := context.WithCancel(t.Context())
 	engine.life = life
 	call, answered := context.WithCancel(t.Context())
-	engine.watch(call, []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
+	if _, err := engine.RunRound(call); err != nil {
+		t.Fatal(err)
+	}
 	<-server.called
 	answered()
 
@@ -499,12 +412,13 @@ func TestAStreamOutlivesTheCallThatOpenedIt(t *testing.T) {
 	unwatched(t, engine)
 }
 
-func TestSigningOutClosesTheStream(t *testing.T) {
+func TestAPauseClosesTheStream(t *testing.T) {
 	engine, _, server, _ := newLive(t)
-	engine.watch(t.Context(), []domain.SyncWorkspace{{ID: workspaceA, RemoteID: remote}})
+	round(t, engine)
 	<-server.called
-
-	engine.session = syncSession{refusal: domain.Refuse(domain.CodeNotSignedIn, nil, nil)}
+	if _, err := engine.Pause(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	round(t, engine)
 	unwatched(t, engine)
 }

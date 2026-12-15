@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import Modal from '../ui/Modal.vue'
-import DialogButton from '../ui/DialogButton.vue'
-import SheetRow from '../ui/SheetRow.vue'
+import Confirm from '../ui/Confirm.vue'
 import { useSheetLines } from '../../composables/useSheetLines'
 import { useEnvironmentsStore } from '../../stores/environments'
 import { t } from '../../i18n'
@@ -36,29 +34,14 @@ const rows = computed(() =>
 </script>
 
 <template>
-  <Modal
-    :open="true"
+  <Confirm
     :title="target ? t('environments.mergeSheetTitle', names) : t('environments.deleteSheetTitle', names)"
     :description="target ? t('environments.mergeSheetSub', names) : t('environments.deleteSheetSub')"
-    variant="ask"
+    :rows
+    :action="target ? t('environments.merge') : t('common.delete')"
+    :tone="target ? 'primary' : 'danger'"
     @close="emit('close')"
-  >
-    <div class="rows">
-      <SheetRow v-for="row in rows" :key="row.label" v-bind="row" />
-    </div>
-    <template #foot>
-      <DialogButton @click="emit('close')">{{ t('common.cancel') }}</DialogButton>
-      <DialogButton :primary="Boolean(target)" :danger="!target" @click="emit('confirm')">
-        {{ target ? t('environments.merge') : t('common.delete') }}
-      </DialogButton>
-    </template>
-  </Modal>
+    @confirm="emit('confirm')"
+  />
 </template>
 
-<style scoped>
-@reference "../../style.css";
-
-.rows {
-  @apply flex flex-col gap-0.5;
-}
-</style>

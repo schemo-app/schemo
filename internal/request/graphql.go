@@ -123,7 +123,7 @@ func (s *Drafts) introspect(ctx context.Context, draft domain.Draft) (graphQLDef
 	if err != nil {
 		return graphQLDefinitions{}, err
 	}
-	response := s.engine.Do(ctx, Spec{
+	response := s.engine.Do(ctx, Request{
 		Method: input.Method, URL: input.URL, Headers: input.Headers, Body: string(payload), Digest: input.Digest,
 	})
 	if response.Cancelled {

@@ -47,7 +47,7 @@ function openFirst() {
 </script>
 
 <template>
-  <SearchField v-model="query" :label="searchLabel" @keydown.enter.prevent="!isComposing($event) && openFirst()">
+  <SearchField v-model="query" look="navigation" :label="searchLabel" @keydown.enter.prevent="!isComposing($event) && openFirst()">
     <span class="navigation-popover-count">{{ query.trim() ? `${rows.length} / ${count}` : count }}</span>
   </SearchField>
   <div class="navigation-popover-list">

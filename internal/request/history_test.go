@@ -3,6 +3,7 @@ package request
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -120,13 +121,13 @@ type fakeExecutor struct {
 	stopEarly bool
 }
 
-func (f *fakeExecutor) Execute(_ context.Context, req Request) (*domain.Response, error) {
+func (f *fakeExecutor) Do(_ context.Context, req Request) *domain.Response {
 	f.got = append(f.got, req)
 	resp := f.response
 	if f.stopEarly {
 		resp = domain.Response{Cancelled: true}
 	}
-	return &resp, nil
+	return &resp
 }
 
 type fakeNotifier struct {
@@ -202,30 +203,23 @@ func (f *fakeScreen) After(_ context.Context, _ string, pass domain.ScriptPass) 
 	f.passes = append(f.passes, pass)
 }
 
-// historyMask is the mask asked for again, for a request a script made into something else.
+// historyMask is the secrets a capture, or a request a script rewrote, is masked by.
 type historyMask struct {
-	asked  int
-	masked Masked
-	fail   error
-
 	secrets []domain.Variable
-	failAt  error
-}
-
-// remask stands in for the preparation's own; a test hands it to the attempt as the draft would.
-func (f *historyMask) remask(context.Context, domain.ScriptRequest) (Masked, error) {
-	f.asked++
-	if f.fail != nil {
-		return Masked{}, f.fail
-	}
-	return f.masked, nil
+	asked   int
+	fail    error
 }
 
 func (f *historyMask) Values(_ context.Context, _ string, above domain.VarLevels) (workspace.Values, error) {
-	if f.failAt != nil {
-		return workspace.Values{}, f.failAt
+	f.asked++
+	if f.fail != nil {
+		return workspace.Values{}, f.fail
 	}
 	return workspace.NewValues(domain.EnvState{Globals: f.secrets}, above), nil
+}
+
+func secretToken(value string) []domain.Variable {
+	return []domain.Variable{{Name: "token", Value: value, Kind: domain.VariableSecret, Enabled: true}}
 }
 
 // sendNow starts an attempt in the workspace on screen, as the window's sends do.
@@ -246,7 +240,7 @@ func newScriptedHistory(
 	t *testing.T,
 	screen Screener,
 	secrets VariableSource,
-) (*History, *fixture, *fakeExecutor, *fakeNotifier, *undoJar) {
+) (*History, *fixture, *fakeExecutor, *fakeNotifier, *Cookies) {
 	return newScopedHistory(t, domain.WorkspaceScope(domain.WorkspacePersonalID), screen, secrets)
 }
 
@@ -257,7 +251,7 @@ func newScopedHistory(
 	scope domain.Scope,
 	screen Screener,
 	secrets VariableSource,
-) (*History, *fixture, *fakeExecutor, *fakeNotifier, *undoJar) {
+) (*History, *fixture, *fakeExecutor, *fakeNotifier, *Cookies) {
 	store := &fixture{t: t, store: dbtest.New(t)}
 	micros := func(us int64) *int64 { return &us }
 	executor := &fakeExecutor{response: domain.Response{
@@ -265,7 +259,7 @@ func newScopedHistory(
 		WaitUs: micros(9000), DownloadUs: micros(3000),
 	}}
 	notifier := newFakeNotifier()
-	jar := &undoJar{}
+	jar := NewCookies(store.store, scope, platform.NewIDGen())
 	retention := retentionFunc(func(context.Context) (domain.Retention, error) {
 		return domain.RetainWeek, nil
 	})
@@ -300,27 +294,17 @@ func (f *fakeSource) Fetched(_ context.Context, _, id string) (domain.RecordFetc
 	return f.fetched, f.err
 }
 
-// undoJar is the jar seen from a record, which is the half of it this feature still owns: taking
-// a write back. Putting one in is the engine's — it is the side that knows the redirects, and a
-// record keeps the list it was answered with rather than asking the jar itself.
-type undoJar struct {
-	undone []domain.CookieWrite
-	fail   error
-}
-
-func (f *undoJar) Undo(_ context.Context, _ string, writes []domain.CookieWrite) error {
-	f.undone = writes
-	return f.fail
-}
-
 func input() SendInput {
 	return SendInput{
-		Method:        "GET",
-		URL:           "https://api.example.com/articles?token=s3cret",
-		Headers:       []domain.HeaderPair{{Name: "Authorization", Value: "Bearer s3cret"}},
-		Body:          "",
-		MaskedURL:     "https://api.example.com/articles?token=••••",
-		MaskedHeaders: []domain.HeaderPair{{Name: "Authorization", Value: "Bearer ••••"}},
+		Method: "GET",
+		rendered: rendered{
+			URL:     "https://api.example.com/articles?token=s3cret",
+			Headers: []domain.HeaderPair{{Name: "Authorization", Value: "Bearer s3cret"}},
+		},
+		Stored: rendered{
+			URL:     "https://api.example.com/articles?token=••••",
+			Headers: []domain.HeaderPair{{Name: "Authorization", Value: "Bearer ••••"}},
+		},
 	}
 }
 
@@ -334,8 +318,7 @@ func TestSendRecordsWhatTheEngineAdded(t *testing.T) {
 	}
 
 	in := input()
-	in.Headers = nil
-	in.MaskedHeaders = nil
+	in.Headers, in.Stored.Headers = nil, nil
 	in.Digest = &domain.DigestCredentials{Username: "user", Password: "pass"}
 	if _, err := sendNow(context.Background(), history, in); err != nil {
 		t.Fatalf("Send: %v", err)
@@ -387,11 +370,11 @@ func TestSendRecordsWhatTheAnswerDidToTheJar(t *testing.T) {
 // changed, and the window asks by id rather than holding the list itself.
 func TestUndoAsksTheJarWithWhatTheRecordKept(t *testing.T) {
 	history, store, executor, notifier, jar := newScriptedHistory(t, nil, nil)
-	executor.response.CookieWrites = []domain.CookieWrite{
-		{Name: "session", Value: "abc", State: domain.CookieAdded},
-	}
+	ctx := t.Context()
+	executor.response.CookieWrites = jar.Apply(ctx, personal, "https://api.example.com/",
+		[]domain.HeaderPair{{Name: "Set-Cookie", Value: "session=abc"}})
 
-	if _, err := sendNow(context.Background(), history, input()); err != nil {
+	if _, err := sendNow(ctx, history, input()); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	finished := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
@@ -400,8 +383,8 @@ func TestUndoAsksTheJarWithWhatTheRecordKept(t *testing.T) {
 	if err := history.UndoCookieWrites(context.Background(), id); err != nil {
 		t.Fatalf("UndoCookieWrites: %v", err)
 	}
-	if len(jar.undone) != 1 || jar.undone[0].Name != "session" {
-		t.Errorf("undone = %+v, want what the record kept", jar.undone)
+	if left, err := jar.ForURL(ctx, "https://api.example.com/"); err != nil || len(left) != 0 {
+		t.Errorf("jar = %+v, %v; want the cookie taken back", left, err)
 	}
 	if len(store.saved()) != 1 {
 		t.Errorf("saved %d records, want the one the send made", len(store.saved()))
@@ -491,7 +474,7 @@ func TestSendRecordsTheMaskedRequest(t *testing.T) {
 	}
 
 	rec := finished.Record
-	if rec.URL != input().MaskedURL {
+	if rec.URL != input().Stored.URL {
 		t.Errorf("recorded url = %q, want the masked one", rec.URL)
 	}
 	if len(rec.RequestHeaders) != 1 || rec.RequestHeaders[0].Value != "Bearer ••••" {
@@ -519,15 +502,11 @@ func TestTheScriptsRunAroundTheAttempt(t *testing.T) {
 		pass.Request.Headers = append(pass.Request.Headers,
 			domain.HeaderPair{Name: "X-Sign", Value: "signature"})
 	}}
-	mask := &historyMask{masked: Masked{
-		URL:     "https://api.example.com/articles?token=••••&sign=••••",
-		Headers: []domain.HeaderPair{{Name: "X-Sign", Value: "••••"}},
-	}}
+	mask := &historyMask{secrets: secretToken("signature")}
 	history, _, executor, notifier, _ := newScriptedHistory(t, screen, mask)
 
 	in := input()
 	in.Node, in.Run = "r-1", "run-1"
-	in.remask = mask.remask
 	id, err := sendNow(context.Background(), history, in)
 	if err != nil {
 		t.Fatalf("Send: %v", err)
@@ -553,40 +532,60 @@ func TestTheScriptsRunAroundTheAttempt(t *testing.T) {
 	if len(executor.got[0].Headers) != 2 || executor.got[0].Headers[1].Name != "X-Sign" {
 		t.Errorf("sent headers = %+v, want the one the script added", executor.got[0].Headers)
 	}
-	if mask.asked != 1 {
-		t.Errorf("the mask was asked %d times, want once for the request that changed", mask.asked)
-	}
-	if finished.Record.URL != mask.masked.URL {
-		t.Errorf("recorded url = %q, want the request as it went out, masked", finished.Record.URL)
-	}
-	if len(finished.Record.RequestHeaders) != 1 || finished.Record.RequestHeaders[0].Name != "X-Sign" {
-		t.Errorf("recorded headers = %+v, want the masked ones from the second preparation",
-			finished.Record.RequestHeaders)
+	want := []domain.HeaderPair{in.Stored.Headers[0], {Name: "X-Sign", Value: domain.SecretMask}}
+	if !slices.Equal(finished.Record.RequestHeaders, want) || finished.Record.URL != in.Stored.URL {
+		t.Errorf("recorded = %q %+v, want the prepared copy and %+v",
+			finished.Record.URL, finished.Record.RequestHeaders, want)
 	}
 }
 
-// A rewritten request whose mask cannot be made again is written down with the preparation's mask:
-// the unmasked copy would put a secret in clear.
-func TestARewrittenRequestThatCannotBeMaskedKeepsThePreparedMask(t *testing.T) {
+// A request a script rewrote is masked by the secrets of the workspace as the script left them, and its
+// braces are its own text by then. What the script left alone keeps its prepared copy: credentials
+// computed from a secret hold no secret that could be found in them.
+func TestARewrittenRequestIsMaskedAgain(t *testing.T) {
+	mask := &historyMask{}
 	screen := &fakeScreen{change: func(pass *domain.ScriptPass) {
-		pass.Request.URL += "&sign=s3cret"
+		mask.secrets = secretToken("fresh-token")
+		pass.Request.URL = "https://api.example.com/{{var}}?old=s3cret&new=fresh-token"
+		pass.Request.Body = "fresh-token"
 	}}
-	mask := &historyMask{fail: errors.New("no values")}
-	history, _, _, notifier, _ := newScriptedHistory(t, screen, mask)
+	history, _, executor, notifier, _ := newScriptedHistory(t, screen, mask)
 
 	in := input()
-	in.Node = "r-1"
-	in.remask = mask.remask
-	if _, err := sendNow(context.Background(), history, in); err != nil {
+	in.Headers[0].Value, in.Stored.Headers[0].Value = "Basic dXNlcjpzM2NyZXQ=", "Basic ••••"
+	in.values = workspace.NewValues(domain.EnvState{Globals: secretToken("s3cret")}, domain.VarLevels{})
+	if _, err := sendNow(t.Context(), history, in); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	finished, _ := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
 
-	if mask.asked != 1 {
-		t.Errorf("the mask was asked %d times, want once", mask.asked)
+	if executor.got[0].URL != "https://api.example.com/{{var}}?old=s3cret&new=fresh-token" {
+		t.Errorf("sent %q, want what the script left", executor.got[0].URL)
 	}
-	if finished.Record.URL != in.MaskedURL {
-		t.Errorf("recorded url = %q, want the preparation's mask %q", finished.Record.URL, in.MaskedURL)
+	rec := finished.Record
+	if rec.URL != "https://api.example.com/{{var}}?old="+domain.SecretMask+"&new="+domain.SecretMask {
+		t.Errorf("recorded url = %q, want both secrets masked", rec.URL)
+	}
+	if rec.RequestBody == nil || rec.RequestBody.Inline != domain.SecretMask {
+		t.Errorf("recorded body = %+v, want the secret the script set masked", rec.RequestBody)
+	}
+	if rec.RequestHeaders[0].Value != "Basic ••••" {
+		t.Errorf("recorded headers = %+v, want the prepared copy", rec.RequestHeaders)
+	}
+}
+
+// Without the secrets there is nothing safe to write down about a rewritten request, so it is not sent.
+func TestARewrittenRequestThatCannotBeMaskedIsNotSent(t *testing.T) {
+	screen := &fakeScreen{change: func(pass *domain.ScriptPass) { pass.Request.URL += "&sign=s3cret" }}
+	history, store, executor, notifier, _ := newScriptedHistory(t, screen, &historyMask{fail: errors.New("no values")})
+
+	if _, err := sendNow(t.Context(), history, input()); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	failed, _ := notifier.waitFor(t, TopicRequestFailed).(RequestFailed)
+	if !strings.Contains(failed.Error, "no values") || len(executor.got) != 0 || len(store.saved()) != 0 {
+		t.Errorf("failure = %+v, sent %d, saved %d; want a refusal and nothing else",
+			failed, len(executor.got), len(store.saved()))
 	}
 }
 
@@ -672,7 +671,8 @@ func TestABrowserCaptureIsOfferedOnce(t *testing.T) {
 // A request the scripts did not touch is already masked by the caller's preparation, and asking for
 // the same answer twice would be two substitutions per request of every run.
 func TestAnUnchangedRequestIsNotMaskedAgain(t *testing.T) {
-	history, _, _, notifier, _ := newScriptedHistory(t, &fakeScreen{}, &historyMask{})
+	mask := &historyMask{}
+	history, _, _, notifier, _ := newScriptedHistory(t, &fakeScreen{}, mask)
 
 	in := input()
 	in.Node = "r-1"
@@ -681,7 +681,7 @@ func TestAnUnchangedRequestIsNotMaskedAgain(t *testing.T) {
 	}
 	finished, _ := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
 
-	if finished.Record.URL != in.MaskedURL {
+	if mask.asked != 0 || finished.Record.URL != in.Stored.URL {
 		t.Errorf("recorded url = %q, want the preparation's mask", finished.Record.URL)
 	}
 }
@@ -903,7 +903,7 @@ func TestACaptureIsWrittenWithTheSecretsItCarriesMasked(t *testing.T) {
 // A mask that cannot be made leaves no record behind: a capture written down with the values the
 // browser reported is a secret written out in the clear, and the caller is owed the failure.
 func TestACaptureWhoseMaskCannotBeMadeIsNotWritten(t *testing.T) {
-	history, store, _, _, _ := newScriptedHistory(t, nil, &historyMask{failAt: errors.New("no values")})
+	history, store, _, _, _ := newScriptedHistory(t, nil, &historyMask{fail: errors.New("no values")})
 
 	if _, err := history.Ingest(context.Background(),
 		IngestInput{Method: "GET", URL: "https://api.example.com"}); err == nil {
@@ -963,7 +963,7 @@ func TestPruneUsesTheRetentionWindow(t *testing.T) {
 	store.put(
 		domain.Record{RecordSummary: domain.RecordSummary{ID: "old", Source: domain.SourceManual,
 			Method: "GET", URL: "https://a", StartedAt: now.Add(-8 * 24 * time.Hour).UnixMilli()}},
-		domain.Record{RecordSummary: domain.RecordSummary{ID: "fresh", Source: domain.SourceManual,
+		domain.Record{RecordSummary: domain.RecordSummary{ID: "fresh-token", Source: domain.SourceManual,
 			Method: "GET", URL: "https://a", StartedAt: now.Add(-time.Hour).UnixMilli()}},
 	)
 
@@ -971,7 +971,7 @@ func TestPruneUsesTheRetentionWindow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prune: %v", err)
 	}
-	if left := store.saved(); gone != 1 || len(left) != 1 || left[0].ID != "fresh" {
+	if left := store.saved(); gone != 1 || len(left) != 1 || left[0].ID != "fresh-token" {
 		t.Errorf("pruned %d, left %+v; want the week-old record gone", gone, left)
 	}
 }
@@ -1100,37 +1100,23 @@ func TestThePreparedBodyIsWhatGoesOut(t *testing.T) {
 	}
 }
 
-// A form whose scripts touched nothing is not masked a second time: the prepared copy already
-// describes the request, and asking again would be a round trip for an answer nobody changed.
-func TestAFormBodyIsNotMaskedAgainWhenNothingChanged(t *testing.T) {
-	screen := &fakeScreen{}
-	mask := &historyMask{}
-	history, _, executor, notifier, _ := newScriptedHistory(t, screen, mask)
+// Scripts are shown no form bytes, so a form keeps its prepared copy even when they change the rest.
+func TestAFormKeepsItsPreparedCopyWhenAScriptChangesTheRest(t *testing.T) {
+	screen := &fakeScreen{change: func(pass *domain.ScriptPass) { pass.Request.URL += "&page=2" }}
+	history, _, executor, notifier, _ := newScriptedHistory(t, screen, &historyMask{})
 	in := input()
-	in.remask = mask.remask
 	in.BodyKind = domain.BodyForm
-	in.Body = `--BOUNDARY
-Content-Disposition: form-data; name="token"
+	in.Body, in.Stored.Body = "--B\r\n\r\ns3cret\r\n--B--", "--B\r\n\r\n••••\r\n--B--"
 
-s3cret
---BOUNDARY--`
-	in.MaskedBody = `--BOUNDARY
-Content-Disposition: form-data; name="token"
-
-••••
---BOUNDARY--`
-
-	sendNow(context.Background(), history, in)
-	notifier.waitFor(t, TopicRequestFinished)
-
-	if len(executor.got) != 1 {
-		t.Fatalf("the engine was asked %d times, want once", len(executor.got))
+	if _, err := sendNow(t.Context(), history, in); err != nil {
+		t.Fatalf("Send: %v", err)
 	}
+	finished, _ := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
 	if executor.got[0].Body != in.Body {
 		t.Errorf("sent body = %q, want the prepared one", executor.got[0].Body)
 	}
-	if mask.asked != 0 {
-		t.Errorf("the mask was asked %d times, want none — nothing changed", mask.asked)
+	if body := finished.Record.RequestBody; body == nil || body.Inline != in.Stored.Body {
+		t.Errorf("recorded body = %+v, want the prepared copy", body)
 	}
 }
 

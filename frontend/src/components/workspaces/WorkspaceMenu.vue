@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { DropdownMenuItem } from 'reka-ui'
+import { DropdownMenuRadioGroup } from 'reka-ui'
+import DropdownMenuChoice from '../ui/DropdownMenuChoice.vue'
 import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
+import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
+import DropdownMenuSeparator from '../ui/DropdownMenuSeparator.vue'
 import Icon from '../ui/Icon.vue'
 import WorkspaceAvatar from './WorkspaceAvatar.vue'
 import { useWorkspacesStore, workspaceName } from '../../stores/workspaces'
@@ -20,41 +23,30 @@ async function choose(id: string) {
 
 <template>
   <DropdownMenuContent class="ws-menu" :class="{ 'ws-menu-wide': side !== 'right' }" align="start" :side="side">
-    <DropdownMenuItem
-      v-for="workspace in workspaces.list"
-      :key="workspace.id"
-      class="ws-row"
-      :class="{ active: workspace.id === workspaces.activeId }"
-      @select="choose(workspace.id)"
-    >
-      <span class="ws-mark">
-        <WorkspaceAvatar :workspace size="sm" />
-      </span>
-      <span class="ws-name cap-line" :title="metaOf(workspace)">{{ workspaceName(workspace) }}</span>
-      <Icon
-        v-if="workspace.id === workspaces.activeId"
-        name="Check"
-        :size="12"
-        class="ws-check"
-      />
-    </DropdownMenuItem>
+    <DropdownMenuRadioGroup :model-value="workspaces.activeId">
+      <DropdownMenuChoice
+        v-for="workspace in workspaces.list"
+        :key="workspace.id"
+        :value="workspace.id"
+        :title="metaOf(workspace)"
+        @select="choose(workspace.id)"
+      >
+        <template #lead><span class="ws-mark"><WorkspaceAvatar :workspace size="sm" /></span></template>
+        {{ workspaceName(workspace) }}
+      </DropdownMenuChoice>
+    </DropdownMenuRadioGroup>
 
     <!-- The two ways out are menu items and not plain buttons: a panel that stayed open behind the
     window it just opened would be a second thing on screen, and closing on the way out is what an
-    item does. `as-child` so the rows keep their own look rather than the menu item's. -->
-    <div class="ws-separator"></div>
-
-    <DropdownMenuItem as-child @select="workspaces.openCreate()">
-      <button type="button" class="ws-row">
-        <span class="ws-mark"><Icon name="Plus" :size="14" /></span>
-        <span class="ws-name cap-line">{{ t('workspaces.createMenu') }}</span>
-      </button>
+    item does. -->
+    <DropdownMenuSeparator />
+    <DropdownMenuItem @select="workspaces.openCreate()">
+      <span class="ws-mark"><Icon name="Plus" :size="14" /></span>
+      <span class="menu-label-text cap-line">{{ t('workspaces.createMenu') }}</span>
     </DropdownMenuItem>
-    <DropdownMenuItem as-child @select="workspaces.openSheet()">
-      <button type="button" class="ws-row">
-        <span class="ws-mark"><Icon name="SlidersHorizontal" :size="14" /></span>
-        <span class="ws-name cap-line">{{ t('workspaces.configure') }}</span>
-      </button>
+    <DropdownMenuItem @select="workspaces.openSheet()">
+      <span class="ws-mark"><Icon name="SlidersHorizontal" :size="14" /></span>
+      <span class="menu-label-text cap-line">{{ t('workspaces.configure') }}</span>
     </DropdownMenuItem>
   </DropdownMenuContent>
 </template>
@@ -62,47 +54,10 @@ async function choose(id: string) {
 <style scoped>
 @reference "../../style.css";
 
-.ws-row {
-  @apply flex items-center w-full border-none bg-transparent text-text text-start cursor-pointer;
-  gap: 0.5625rem;
-  height: 1.75rem;
-  padding: 0 0.5rem;
-  border-radius: 0.4375rem;
-  font: inherit;
-  --wails-draggable: no-drag;
-}
-
-.ws-row:hover,
-.ws-row[data-highlighted] {
-  @apply bg-bg-hover;
-  outline: none;
-}
-
-.ws-row.active {
-  @apply bg-bg-hover;
-}
-
 .ws-mark {
   @apply flex items-center justify-center flex-none;
   width: 1.25rem;
   color: var(--text-secondary);
 }
 
-.ws-name {
-  @apply flex-1 min-w-0 fade-end text-13;
-}
-
-.ws-row.active .ws-name {
-  @apply font-medium;
-}
-
-.ws-check {
-  @apply flex-none text-text-secondary;
-}
-
-.ws-separator {
-  height: 1px;
-  margin: 0.25rem 0.3125rem;
-  background: var(--border);
-}
 </style>

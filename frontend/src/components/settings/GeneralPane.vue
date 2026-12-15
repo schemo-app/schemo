@@ -2,9 +2,9 @@
 import { computed, onMounted, ref } from 'vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSection from './SettingsSection.vue'
+import SettingsSwitch from './SettingsSwitch.vue'
 import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
-import Switch from '../ui/Switch.vue'
 import Icon from '../ui/Icon.vue'
 import Segment from '../ui/Segment.vue'
 import Select from '../ui/Select.vue'
@@ -18,7 +18,7 @@ import { workspaceName } from '../../stores/workspaces'
 
 // What the app does when it starts, what the viewer does with a long line, which language the
 // window is written in, what it accepts from a server, and where the data lives.
-const { loadSettings, save, addRootCertificate } = useSettings()
+const { loadSettings, write, addRootCertificate } = useSettings()
 const { language, setLanguage } = useLocale()
 const { withNotice } = useSheetNotice()
 
@@ -61,7 +61,7 @@ const rootsNote = computed(() =>
 )
 
 function writeCertificates(patch: SettingsPatch['certificates']) {
-  void withNotice(() => save({ certificates: patch }))
+  void write({ certificates: patch })
 }
 
 // A refusal is said rather than swallowed: a trust meant to be added and missing is worst of both.
@@ -70,7 +70,7 @@ function addRoot() {
 }
 
 function removeRoot(name: string) {
-  void withNotice(() => save({ certificates: { roots: roots.value.filter((root) => root.name !== name) } }))
+  void write({ certificates: { roots: roots.value.filter((root) => root.name !== name) } })
 }
 
 // Named rather than described: the answer to "the last workspace" is a name, and the default workspace
@@ -95,46 +95,41 @@ onMounted(async () => {
 <template>
   <div class="pane">
     <SettingsSection :label="t('settings.sec.startup')">
-      <SettingsRow :title="t('settings.reopenWorkspace')" :note="t('settings.reopenNote', { name: lastWorkspace })">
-        <Switch
-          :model-value="reopen"
-          :aria-label="t('settings.reopenWorkspace')"
-          @update:model-value="save({ reopenWorkspace: !!$event })"
-        />
-      </SettingsRow>
+      <SettingsSwitch
+        :title="t('settings.reopenWorkspace')"
+        :note="t('settings.reopenNote', { name: lastWorkspace })"
+        :model-value="reopen"
+        @update:model-value="write({ reopenWorkspace: $event })"
+      />
       <!-- Written the moment it moves: with it off the strip stops being kept, and the launch after
            starts clean rather than restoring a session nobody asked to keep. -->
-      <SettingsRow :title="t('settings.restoreTabs')" :note="t('settings.restoreTabsNote')">
-        <Switch
-          :model-value="restore"
-          :aria-label="t('settings.restoreTabs')"
-          @update:model-value="save({ restoreTabs: !!$event })"
-        />
-      </SettingsRow>
+      <SettingsSwitch
+        :title="t('settings.restoreTabs')"
+        :note="t('settings.restoreTabsNote')"
+        :model-value="restore"
+        @update:model-value="write({ restoreTabs: $event })"
+      />
     </SettingsSection>
 
     <SettingsSection :label="t('settings.sec.editor')">
-      <SettingsRow :title="t('settings.wrapLines')" :note="t('settings.wrapLinesNote')">
-        <Switch
-          :model-value="wrap"
-          :aria-label="t('settings.wrapLines')"
-          @update:model-value="save({ wrapLines: !!$event })"
-        />
-      </SettingsRow>
-      <SettingsRow :title="t('settings.lineNumbers')">
-        <Switch
-          :model-value="numbers"
-          :aria-label="t('settings.lineNumbers')"
-          @update:model-value="save({ lineNumbers: !!$event })"
-        />
-      </SettingsRow>
+      <SettingsSwitch
+        :title="t('settings.wrapLines')"
+        :note="t('settings.wrapLinesNote')"
+        :model-value="wrap"
+        @update:model-value="write({ wrapLines: $event })"
+      />
+      <SettingsSwitch
+        :title="t('settings.lineNumbers')"
+        :model-value="numbers"
+        @update:model-value="write({ lineNumbers: $event })"
+      />
       <SettingsRow :title="t('settings.indent')">
         <Segment
           size="sm"
           :grow="false"
           :options="indents"
           :value="indent"
-          @pick="save({ indent: $event as Indent })"
+          @pick="write({ indent: $event as Indent })"
         />
       </SettingsRow>
       <SettingsRow :title="t('settings.interfaceLanguage')">
@@ -143,28 +138,20 @@ onMounted(async () => {
     </SettingsSection>
 
     <SettingsSection :label="t('settings.sec.certificates')">
-      <SettingsRow
+      <SettingsSwitch
         :title="t('settings.certificates.verify')"
         :note="verifyNote"
         :alarm="!verify"
-      >
-        <Switch
-          :model-value="verify"
-          :aria-label="t('settings.certificates.verify')"
-          @update:model-value="writeCertificates({ verify: !!$event })"
-        />
-      </SettingsRow>
-      <SettingsRow
+        :model-value="verify"
+        @update:model-value="writeCertificates({ verify: $event })"
+      />
+      <SettingsSwitch
         :title="t('settings.certificates.trustLocal')"
         :note="t('settings.certificates.trustLocalNote')"
-      >
-        <Switch
-          :model-value="trustLocalhost"
-          :disabled="!verify"
-          :aria-label="t('settings.certificates.trustLocal')"
-          @update:model-value="writeCertificates({ trustLocalhost: !!$event })"
-        />
-      </SettingsRow>
+        :model-value="trustLocalhost"
+        :disabled="!verify"
+        @update:model-value="writeCertificates({ trustLocalhost: $event })"
+      />
       <SettingsRow :title="t('settings.certificates.roots')" :note="rootsNote">
         <Button size="field" @click="addRoot">
           {{ t('settings.certificates.addRoot') }}

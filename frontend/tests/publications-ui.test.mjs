@@ -14,7 +14,7 @@ const boxedUi = /\/ui\/(PopoverContent|TabsList|TabsTrigger|DropdownMenuContent|
 const emptyTabs = /\/collections\/(CollectionAuth|DescriptionEditor|CollectionOverview|CollectionRuns|CollectionScripts|CollectionVariables)\.vue$/
 
 const load = await vite({
-  'reka-ui': box + 'export const DialogTitle = Box, PopoverRoot = Box, PopoverTrigger = Box, TabsRoot = Box, DropdownMenuRoot = Box, DropdownMenuTrigger = Box, DropdownMenuCheckboxItem = Box;',
+  'reka-ui': box + 'export const DialogTitle = Box, PopoverRoot = Box, PopoverTrigger = Box, TabsRoot = Box, DropdownMenuRoot = Box, DropdownMenuTrigger = Box, DropdownMenuCheckboxItem = Box, DropdownMenuRadioGroup = Box, DropdownMenuRadioItem = Box, DropdownMenuItemIndicator = Box;',
   '/src/stores/publications.ts': 'export const usePublicationsStore = () => globalThis.publicationUi; export const hostOf = () => "share.example.com"',
   '/src/stores/workspaces.ts': 'export const useWorkspacesStore = () => ({activeId: "workspace", canWrite: true})',
   '/bindings/schemo/internal/cloud/index.ts': 'export const Publications = {Details: () => Promise.resolve(globalThis.publicationDetails)}',

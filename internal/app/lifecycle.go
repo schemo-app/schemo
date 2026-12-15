@@ -31,7 +31,7 @@ func newStartup(s *Services, host *desktop.Host) (start, stop func(context.Conte
 			return err
 		}
 		if current.MCP.Enabled {
-			startupError("MCP", s.MCP.Apply(current.MCP))
+			s.MCP.Apply(current.MCP)
 		}
 		jobs.Go(func() error {
 			_, err := s.History.Prune(lifetime)

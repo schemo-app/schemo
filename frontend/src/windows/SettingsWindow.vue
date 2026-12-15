@@ -27,7 +27,7 @@ const { loadSettings } = useSettings()
 const { notice, clearNotice } = useSheetNotice()
 // The sign-in is the account pane's own in this window, which draws the code there, so the only
 // dialog left here is the way out.
-const { signOutOpen, closeSignOut, signOut } = useAccount()
+const { signOutOpen } = useAccount()
 
 const active = ref<CategoryId>(asCategory(new URLSearchParams(location.search).get('tab')))
 const query = ref('')
@@ -100,7 +100,7 @@ useWailsEvent('settings-tab', (event) => {
       </main>
     </div>
 
-    <SignOutSheet v-if="signOutOpen" @close="closeSignOut()" @confirm="signOut($event)" />
+    <SignOutSheet v-if="signOutOpen" />
   </div>
 </template>
 

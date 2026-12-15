@@ -93,7 +93,7 @@ func TestCreateCollectionRejectsAnEmptyName(t *testing.T) {
 	}
 }
 
-func TestCreateNodeLandsAtTheEndOfItsLevel(t *testing.T) {
+func TestAddNodeLandsAtTheEndOfItsLevel(t *testing.T) {
 	collections, _ := newCollections(t)
 	ctx := context.Background()
 
@@ -103,15 +103,15 @@ func TestCreateNodeLandsAtTheEndOfItsLevel(t *testing.T) {
 	}
 	id := only(t, tree).ID
 
-	if _, err = collections.CreateNode(ctx, RequestDraft{CollectionID: id, Name: "First"}); err != nil {
-		t.Fatalf("CreateNode: %v", err)
+	if _, err = collections.AddNode(ctx, domain.CollectionNode{CollectionID: id, Name: "First"}); err != nil {
+		t.Fatalf("AddNode: %v", err)
 	}
 	// Dropped in at the top of the level, so the request that was there is now second.
 	nestedID := nestCollection(t, collections, "Nested", id)
 
-	_, tree, err = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: id, Name: "Second", Method: "post"}))
+	_, tree, err = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: id, Name: "Second", Method: "post"}))
 	if err != nil {
-		t.Fatalf("CreateNode: %v", err)
+		t.Fatalf("AddNode: %v", err)
 	}
 
 	collection := only(t, tree)
@@ -166,7 +166,7 @@ func nestCollectionAt(t *testing.T, collections *Collections, name string, paren
 // A request saved from a composer is written whole: the row that comes back is the one that
 // appeared, with everything the request already had, so nothing depends on finding it again by
 // name.
-func TestCreateNodeTakesAWholeRequest(t *testing.T) {
+func TestAddNodeTakesAWholeRequest(t *testing.T) {
 	collections, store := newCollections(t)
 	ctx := context.Background()
 
@@ -176,7 +176,7 @@ func TestCreateNodeTakesAWholeRequest(t *testing.T) {
 	}
 	collectionID := only(t, tree).ID
 
-	created, tree, err := collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{
+	created, tree, err := collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{
 		CollectionID: collectionID,
 		Name:         "Saved",
 		Method:       "patch",
@@ -188,7 +188,7 @@ func TestCreateNodeTakesAWholeRequest(t *testing.T) {
 		Auth: bearerRef("{{token}}"),
 	}))
 	if err != nil {
-		t.Fatalf("CreateNode: %v", err)
+		t.Fatalf("AddNode: %v", err)
 	}
 
 	if created.ID == "" || created.Name != "Saved" {
@@ -219,7 +219,7 @@ func TestRenameReachesBothKinds(t *testing.T) {
 
 	_, tree, _ := collections.collectionAndTree(collections.CreateCollection(ctx, "Collection", "", ""))
 	collectionID := only(t, tree).ID
-	_, tree, _ = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: collectionID, Name: "Request"}))
+	_, tree, _ = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: collectionID, Name: "Request"}))
 	requestID := only(t, tree).Items[0].ID
 
 	tree, err := collections.after(collections.Update(ctx, collectionID, patchName("Renamed")))
@@ -318,7 +318,7 @@ func TestDuplicateCopiesTheSubtree(t *testing.T) {
 	collectionID := only(t, tree).ID
 	nestedID := nestCollection(t, collections, "Nested", collectionID)
 	// The tree is read again: the row looked up on the next line is the one this call adds.
-	_, tree, _ = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: nestedID, Name: "Inside"}))
+	_, tree, _ = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: nestedID, Name: "Inside"}))
 	requestID := findIn(t, tree, nestedID).Items[0].ID
 
 	// A request inside a collection is more than the tree row the copy starts from, and a copy that
@@ -386,7 +386,7 @@ func TestDuplicateCopiesTheRequestItself(t *testing.T) {
 
 	_, tree, _ := collections.collectionAndTree(collections.CreateCollection(ctx, "Collection", "", ""))
 	collectionID := only(t, tree).ID
-	_, tree, _ = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: collectionID, Name: "Request"}))
+	_, tree, _ = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: collectionID, Name: "Request"}))
 	requestID := only(t, tree).Items[0].ID
 
 	bearer := bearerRef("{{token}}")
@@ -452,7 +452,7 @@ func TestSavingARequestKeepsItsScripts(t *testing.T) {
 
 	_, tree, _ := collections.collectionAndTree(collections.CreateCollection(ctx, "Collection", "", ""))
 	collectionID := only(t, tree).ID
-	_, tree, _ = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: collectionID, Name: "Request"}))
+	_, tree, _ = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: collectionID, Name: "Request"}))
 	requestID := only(t, tree).Items[0].ID
 
 	if err := store.SaveScripts(ctx, ws, requestID,
@@ -510,7 +510,7 @@ func TestDuplicateCopiesACollection(t *testing.T) {
 
 	_, tree, _ := collections.collectionAndTree(collections.CreateCollection(ctx, "Collection", "description", ""))
 	collectionID := only(t, tree).ID
-	_, tree, _ = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: collectionID, Name: "First"}))
+	_, tree, _ = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: collectionID, Name: "First"}))
 	nestedID := nestCollection(t, collections, "Nested", collectionID)
 	// A request is a tree row too, and a copy that took the row for the content would lose the
 	// request behind it — the same trap the request duplicate had.
@@ -629,8 +629,8 @@ func TestDeleteTakesTheWholeSubtree(t *testing.T) {
 	nestedID := nestCollection(t, collections, "Nested", collectionID)
 	// The node has to exist for the cascade below to have something to take: what the tree looks like
 	// after this call is what Delete reads.
-	if _, err := collections.CreateNode(ctx, RequestDraft{CollectionID: nestedID, Name: "Inside"}); err != nil {
-		t.Fatalf("CreateNode: %v", err)
+	if _, err := collections.AddNode(ctx, domain.CollectionNode{CollectionID: nestedID, Name: "Inside"}); err != nil {
+		t.Fatalf("AddNode: %v", err)
 	}
 
 	// A collection inside another is a row of its own, so removing it is what takes its requests with
@@ -659,7 +659,7 @@ func TestSaveNodeKeepsWhereItLives(t *testing.T) {
 	_, tree, _ := collections.collectionAndTree(collections.CreateCollection(ctx, "Collection", "", ""))
 	collectionID := only(t, tree).ID
 	nestedID := nestCollection(t, collections, "Nested", collectionID)
-	_, tree, _ = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: nestedID, Name: "Request"}))
+	_, tree, _ = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: nestedID, Name: "Request"}))
 	requestID := findIn(t, tree, nestedID).Items[0].ID
 
 	before, err := store.Node(ctx, requestID)
@@ -701,7 +701,7 @@ func TestSaveNodeRejectsAnEmptyName(t *testing.T) {
 
 	_, tree, _ := collections.collectionAndTree(collections.CreateCollection(ctx, "Collection", "", ""))
 	collectionID := only(t, tree).ID
-	_, tree, _ = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: collectionID, Name: "Request"}))
+	_, tree, _ = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: collectionID, Name: "Request"}))
 	requestID := only(t, tree).Items[0].ID
 
 	err := collections.SaveNode(ctx, domain.CollectionNode{ID: requestID, Name: "   "})
@@ -720,9 +720,9 @@ func TestMoveNodeTakesTheDropIndex(t *testing.T) {
 	}
 	collectionID := only(t, tree).ID
 	for _, name := range []string{"First", "Second", "Third"} {
-		if _, tree, err = collections.nodeAndTree(collections.CreateNode(ctx,
-			RequestDraft{CollectionID: collectionID, Name: name})); err != nil {
-			t.Fatalf("CreateNode %s: %v", name, err)
+		if _, tree, err = collections.nodeAndTree(collections.AddNode(ctx,
+			domain.CollectionNode{CollectionID: collectionID, Name: name})); err != nil {
+			t.Fatalf("AddNode %s: %v", name, err)
 		}
 	}
 	second := only(t, tree).Items[1].ID
@@ -766,7 +766,7 @@ func TestMoveNodeBetweenCollections(t *testing.T) {
 	_, tree, _ := collections.collectionAndTree(collections.CreateCollection(ctx, "Collection", "", ""))
 	collectionID := only(t, tree).ID
 	nestedID := nestCollection(t, collections, "Nested", collectionID)
-	_, tree, _ = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: collectionID, Name: "Outside"}))
+	_, tree, _ = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: collectionID, Name: "Outside"}))
 	requestID := only(t, tree).Items[0].ID
 
 	if err := collections.Move(ctx, requestID, nestedID, 0); err != nil {
@@ -1025,13 +1025,13 @@ func TestFullReadsTheRequestsWhole(t *testing.T) {
 		t.Fatalf("CreateCollection: %v", err)
 	}
 	collectionID := only(t, tree).ID
-	_, tree, err = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{
+	_, tree, err = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{
 		CollectionID: collectionID, Name: "Request", Method: "GET",
 		URL: "https://api.example.com/users", Body: `{"a": 1}`,
 		Headers: []domain.Row{{Name: "Accept", Value: "application/vnd.api+json", Enabled: true}},
 	}))
 	if err != nil {
-		t.Fatalf("CreateNode: %v", err)
+		t.Fatalf("AddNode: %v", err)
 	}
 	requestID := only(t, tree).Items[0].ID
 
@@ -1068,11 +1068,11 @@ func TestFullReadsNestedCollectionsWhole(t *testing.T) {
 	_, tree, _ := collections.collectionAndTree(collections.CreateCollection(ctx, "Collection", "", ""))
 	collectionID := only(t, tree).ID
 	nestedID := nestCollection(t, collections, "Nested", collectionID)
-	if _, err := collections.CreateNode(ctx, RequestDraft{
+	if _, err := collections.AddNode(ctx, domain.CollectionNode{
 		CollectionID: nestedID, Name: "Inside", Method: "GET", URL: "https://api.example.com/inside",
 		Body: `{"b": 2}`,
 	}); err != nil {
-		t.Fatalf("CreateNode: %v", err)
+		t.Fatalf("AddNode: %v", err)
 	}
 
 	full, _, err := collections.Full(ctx, collectionID)
@@ -1123,12 +1123,12 @@ func TestPathOfAnswersNothingForAnIDTheTreeDoesNotHold(t *testing.T) {
 	ctx := context.Background()
 
 	_, tree, _ := collections.collectionAndTree(collections.CreateCollection(ctx, "Collection", "", ""))
-	node, err := collections.CreateNode(ctx, RequestDraft{
+	node, err := collections.AddNode(ctx, domain.CollectionNode{
 		CollectionID: only(t, tree).ID, Name: "Request", Method: "GET",
 		URL: "https://api.example.com/v1",
 	})
 	if err != nil {
-		t.Fatalf("CreateNode: %v", err)
+		t.Fatalf("AddNode: %v", err)
 	}
 
 	path, err := collections.PathOf(ctx, domain.WorkspacePersonalID, node.ID)

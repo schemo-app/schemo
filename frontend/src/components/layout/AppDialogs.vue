@@ -29,8 +29,7 @@ const environments = useEnvironmentsStore()
 const search = useSearchStore()
 const workspaces = useWorkspacesStore()
 const cookies = useCookiesStore()
-const { state: accountState, signInOpen, signOutOpen, beginSignIn, cancelSignIn, closeSignIn, closeSignOut, signOut } =
-  useAccount()
+const { state: accountState, signInOpen, signOutOpen, beginSignIn, cancelSignIn, closeSignIn } = useAccount()
 const account = computed(() => accountState.value?.account ?? null)
 
 function closeEnvironments() {
@@ -65,7 +64,7 @@ async function answerLeave(action: 'save' | 'discard' | 'cancel') {
     @cancel="cancelSignIn"
     @close="closeSignIn()"
   />
-  <SignOutSheet v-if="signOutOpen" @close="closeSignOut()" @confirm="signOut" />
+  <SignOutSheet v-if="signOutOpen" />
   <McpConfirmSheet />
   <UnpublishDialog />
   <ImportDialog />

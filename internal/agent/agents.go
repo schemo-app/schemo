@@ -28,14 +28,13 @@ type tracked struct {
 // agentRegistry is who has called, and through which sessions. It is in memory on purpose: a
 // connection's history is about right now, and a restart ends every connection there was.
 type agentRegistry struct {
-	mu      sync.Mutex
-	agents  map[string]*tracked
-	bySess  map[string]string
-	changed func()
+	mu     sync.Mutex
+	agents map[string]*tracked
+	bySess map[string]string
 }
 
-func newAgentRegistry(changed func()) *agentRegistry {
-	return &agentRegistry{agents: map[string]*tracked{}, bySess: map[string]string{}, changed: changed}
+func newAgentRegistry() *agentRegistry {
+	return &agentRegistry{agents: map[string]*tracked{}, bySess: map[string]string{}}
 }
 
 // track records a call: the agent appears on its first one, which is what the window promises, and

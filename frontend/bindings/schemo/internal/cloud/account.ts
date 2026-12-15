@@ -20,21 +20,22 @@ import * as domain$0 from "../domain/models.js";
 import * as $models from "./models.js";
 
 /**
- * Begin initiates the browser-based auth flow and starts background code polling.
+ * Begin starts a sign-in: it opens the browser on a code and waits for the person in the background.
  */
 export function Begin(address: string): $CancellablePromise<$models.AccountStatus> {
     return $Call.ByID(1155378304, address);
 }
 
 /**
- * Cancel aborts the active sign-in polling process locally.
+ * Cancel gives up the sign-in under way.
  */
 export function Cancel(): $CancellablePromise<$models.AccountStatus> {
     return $Call.ByID(3015001);
 }
 
 /**
- * Check pings the server via Me() request to refresh cached profile data and reachability state.
+ * Check asks the server about the account, which refreshes the profile kept here and says whether the
+ * server is in reach.
  */
 export function Check(): $CancellablePromise<$models.AccountStatus> {
     return $Call.ByID(1029039473);
@@ -56,28 +57,14 @@ export function Delete(): $CancellablePromise<$models.AccountStatus> {
 }
 
 /**
- * EndOthers revokes all active sessions except the current device's session.
- */
-export function EndOthers(): $CancellablePromise<domain$0.Session[] | null> {
-    return $Call.ByID(4014489463);
-}
-
-/**
- * EndSession terminates a specific session ID on the server and signs out if it matches local.
- */
-export function EndSession(sessionID: string): $CancellablePromise<domain$0.Session[] | null> {
-    return $Call.ByID(6993256, sessionID);
-}
-
-/**
- * Sessions returns all active sessions associated with the current account.
+ * Sessions is the devices signed in to the account.
  */
 export function Sessions(): $CancellablePromise<domain$0.Session[] | null> {
     return $Call.ByID(2418990158);
 }
 
 /**
- * SetServer updates the target server address for future sign-in attempts.
+ * SetServer chooses the server of the next sign-in. Another server than the one in use ends the session.
  */
 export function SetServer(address: string): $CancellablePromise<$models.AccountStatus> {
     return $Call.ByID(366545714, address);

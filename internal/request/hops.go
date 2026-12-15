@@ -8,7 +8,7 @@ import (
 )
 
 type hopJar struct {
-	jar       EngineJar
+	jar       *Cookies
 	workspace string
 	ctx       context.Context
 	writes    []domain.CookieWrite

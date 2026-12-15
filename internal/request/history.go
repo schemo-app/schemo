@@ -8,6 +8,7 @@ import (
 	"schemo/internal/db"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
+	"schemo/internal/workspace"
 )
 
 // Event topics. There is no "started" topic: Send returns the id.
@@ -22,7 +23,7 @@ const (
 type History struct {
 	store     *db.Store
 	scope     domain.Scope
-	jar       CookieUndo
+	jar       *Cookies
 	executor  Executor
 	notifier  domain.Notifier
 	retention RetentionSource
@@ -45,7 +46,7 @@ type History struct {
 type HistoryDeps struct {
 	Store     *db.Store
 	Scope     domain.Scope
-	Jar       CookieUndo
+	Jar       *Cookies
 	Executor  Executor
 	Notifier  domain.Notifier
 	Retention RetentionSource
@@ -114,24 +115,21 @@ type Request struct {
 	Protocol domain.Protocol
 	rpc      rpcCall
 	Stream   *Stream
-	// ID uniquely identifies the request attempt and is used for cancellation.
-	ID      string
-	Method  string
-	URL     string
-	Headers []domain.HeaderPair
-	Body    string
+	Method   string
+	URL      string
+	Headers  []domain.HeaderPair
+	Body     string
 
-	// Workspace specifies the cookie jar scope for the request chain.
+	// Workspace is whose cookie jar the request reads and fills; without one it leaves the jar alone.
 	Workspace string
-	Jar       EngineJar
 
 	// Digest holds credentials passed directly to the HTTP engine.
 	Digest *domain.DigestCredentials
 }
 
-// Executor sends a request with the attempt's context.
+// Executor is the network: it sends a request with the attempt's context.
 type Executor interface {
-	Execute(ctx context.Context, req Request) (*domain.Response, error)
+	Do(ctx context.Context, req Request) *domain.Response
 }
 
 // Screener runs collection pre/post-request scripts for an attempt.
@@ -140,53 +138,40 @@ type Screener interface {
 	After(ctx context.Context, workspace string, pass domain.ScriptPass)
 }
 
-// SendInput is the request to send and the masked copy for history; only the draft knows what a
-// secret was, so it supplies both.
-type SendInput struct {
-	Protocol domain.Protocol `json:"-"`
-	rpc      rpcCall
-	message  messageResolver
-	// remask masks the request again once a pre-request script rewrote it: only the preparation
-	// knows the workspace and levels its secrets came from.
-	remask        func(context.Context, domain.ScriptRequest) (Masked, error)
-	RecordOptions *domain.ReplayOptions `json:"-"`
-	Method        string                `json:"method"`
-	URL           string                `json:"url"`
-	Headers       []domain.HeaderPair   `json:"headers"`
-	Body          string                `json:"body"`
-	// BodyKind and the next two are what the body was rendered from: forms and files must be
-	// re-rendered to mask, not read from text.
-	BodyKind domain.BodyKind  `json:"bodyKind,omitempty"`
-	Form     []domain.FormRow `json:"form,omitempty"`
-	BodyFile string           `json:"bodyFile,omitempty"`
-
-	MaskedURL     string              `json:"maskedUrl"`
-	MaskedHeaders []domain.HeaderPair `json:"maskedHeaders"`
-	MaskedBody    string              `json:"maskedBody"`
-
-	// Digest is a credential the request cannot carry and the engine has to: see Prepared.
-	Digest *domain.DigestCredentials `json:"-"`
-
-	// Node is the source request and Run the scope of the run's variables; both find the scripts
-	// around the attempt and are empty for a command-line request.
-	Node string `json:"node,omitempty"`
-	Run  string `json:"run,omitempty"`
-
-	// Agent names the MCP agent that sent this; empty for the person's own sends.
-	Agent string `json:"agent,omitempty"`
-}
-
-// Masked represents a request payload with sensitive values redacted.
-type Masked struct {
+// rendered is a request's texts: as they go out, or as history keeps them.
+type rendered struct {
 	URL     string
 	Headers []domain.HeaderPair
 	Body    string
 }
 
-// CookieUndo provides cookie mutation rollbacks for history records.
-type CookieUndo interface {
-	// Undo reverts cookie changes made by a specific record response.
-	Undo(ctx context.Context, workspace string, writes []domain.CookieWrite) error
+// SendInput is a request ready to go out, and the copy of it history keeps: the same texts with the
+// secrets masked.
+type SendInput struct {
+	rendered
+	Stored rendered
+
+	Protocol domain.Protocol
+	rpc      rpcCall
+	Method   string
+	// BodyKind tells a body a script may have rewritten from one only its own rows or file describe.
+	BodyKind      domain.BodyKind
+	RecordOptions *domain.ReplayOptions
+
+	// values and levels are what the texts were filled from: a message of an open WebSocket is
+	// filled the same way, and a request a script rewrote is masked by them again.
+	values workspace.Values
+	levels domain.VarLevels
+
+	// Digest is a credential only the engine can answer with, once the server has asked.
+	Digest *domain.DigestCredentials
+
+	// Node is the source request and Run the scope of the run's variables; both find the scripts
+	// around the attempt and are empty for a request in no tree.
+	Node string
+	Run  string
+	// Agent names the MCP agent that sent this; empty for the person's own sends.
+	Agent string
 }
 
 // RetentionSource provides retention policy settings for history pruning.

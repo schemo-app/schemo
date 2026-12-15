@@ -30,17 +30,14 @@ import (
 
 // Workspaces lists the account's workspaces and the organisation the caller owns. Only workspaces in
 // that organisation are synced; invited ones are listed but never filled.
-func (c *Client) Workspaces(ctx context.Context, caller domain.Caller) (domain.AccountWorkspaces, error) {
+func (c *Client) Workspaces(ctx context.Context) (domain.AccountWorkspaces, error) {
 	own := ""
-	held, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) ([]*workspacev1.Workspace, error) {
-			client := workspacev1.NewWorkspaceServiceClient(conn)
-			return allPages(func(token string) ([]*workspacev1.Workspace, string, error) {
-				page, err := client.List(ctx, workspacev1.ListRequest_builder{PageToken: token}.Build())
-				own = page.GetOwnOrgId()
-				return page.GetWorkspaces(), page.GetNextPageToken(), err
-			})
-		})
+	held, err := allPages(func(token string) ([]*workspacev1.Workspace, string, error) {
+		page, err := callServer(c, ctx, workspacev1.NewWorkspaceServiceClient, workspacev1.WorkspaceServiceClient.List,
+			workspacev1.ListRequest_builder{PageToken: token}.Build())
+		own = page.GetOwnOrgId()
+		return page.GetWorkspaces(), page.GetNextPageToken(), err
+	})
 	if err != nil {
 		return domain.AccountWorkspaces{}, err
 	}
@@ -104,21 +101,17 @@ func accessOf(workspace *workspacev1.Workspace) domain.WorkspaceAccess {
 // makes the call idempotent: retrying after a lost answer returns the same workspace.
 func (c *Client) Create(
 	ctx context.Context,
-	caller domain.Caller,
 	orgID, id, name, colour string,
 	kind domain.WorkspaceKind,
 ) (domain.RemoteWorkspace, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*workspacev1.CreateResponse, error) {
-			return workspacev1.NewWorkspaceServiceClient(conn).Create(ctx,
-				workspacev1.CreateRequest_builder{
-					OrgId: orgID,
-					Id:    id,
-					Name:  name,
-					Color: colour,
-					Kind:  workspaceKindOut(kind),
-				}.Build())
-		})
+	answer, err := callServer(c, ctx, workspacev1.NewWorkspaceServiceClient, workspacev1.WorkspaceServiceClient.Create,
+		workspacev1.CreateRequest_builder{
+			OrgId: orgID,
+			Id:    id,
+			Name:  name,
+			Color: colour,
+			Kind:  workspaceKindOut(kind),
+		}.Build())
 	if err != nil {
 		return domain.RemoteWorkspace{}, err
 	}
@@ -128,48 +121,37 @@ func (c *Client) Create(
 	return created, nil
 }
 
-// DeleteWorkspace ends a workspace in the account; the server trashes it and lets every device learn
+// Delete ends a workspace in the account; the server trashes it and lets every device learn
 // of the deletion.
-func (c *Client) DeleteWorkspace(
+func (c *Client) Delete(
 	ctx context.Context,
-	caller domain.Caller,
 	workspaceID string,
 ) error {
-	_, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*workspacev1.DeleteResponse, error) {
-			return workspacev1.NewWorkspaceServiceClient(conn).Delete(ctx,
-				workspacev1.DeleteRequest_builder{WorkspaceId: workspaceID}.Build())
-		})
+	_, err := callServer(c, ctx, workspacev1.NewWorkspaceServiceClient, workspacev1.WorkspaceServiceClient.Delete,
+		workspacev1.DeleteRequest_builder{WorkspaceId: workspaceID}.Build())
 	return err
 }
 
-// SetKind changes a workspace's kind; the server refuses (e.g. `workspacePersonal`) when others work in it.
-func (c *Client) SetKind(
+// ChangeKind changes a workspace's kind; the server refuses (e.g. `workspacePersonal`) when others work in it.
+func (c *Client) ChangeKind(
 	ctx context.Context,
-	caller domain.Caller,
 	workspaceID string,
 	kind domain.WorkspaceKind,
 ) error {
 	wanted := workspaceKindOut(kind)
-	_, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*workspacev1.UpdateResponse, error) {
-			return workspacev1.NewWorkspaceServiceClient(conn).Update(ctx,
-				workspacev1.UpdateRequest_builder{
-					WorkspaceId: workspaceID,
-					Kind:        &wanted,
-				}.Build())
-		})
+	_, err := callServer(c, ctx, workspacev1.NewWorkspaceServiceClient, workspacev1.WorkspaceServiceClient.Update,
+		workspacev1.UpdateRequest_builder{
+			WorkspaceId: workspaceID,
+			Kind:        &wanted,
+		}.Build())
 	return err
 }
 
 // Limits is what this server takes: the batch it accepts and the body it stores. A device that
 // guessed would send a batch it has to split, or a body that comes back refused.
-func (c *Client) Limits(ctx context.Context, caller domain.Caller) (domain.Limits, error) {
-	answer, err := callServer(c, ctx, caller,
-		func(ctx context.Context, conn *grpc.ClientConn) (*platformv1.GetInfoResponse, error) {
-			return platformv1.NewPlatformServiceClient(conn).GetInfo(ctx,
-				platformv1.GetInfoRequest_builder{}.Build())
-		})
+func (c *Client) Limits(ctx context.Context) (domain.Limits, error) {
+	answer, err := callServer(c, ctx, platformv1.NewPlatformServiceClient, platformv1.PlatformServiceClient.GetInfo,
+		platformv1.GetInfoRequest_builder{}.Build())
 	if err != nil {
 		return domain.Limits{}, err
 	}
@@ -197,8 +179,7 @@ func workspaceKindOut(kind domain.WorkspaceKind) workspacev1.WorkspaceKind {
 	return workspacev1.WorkspaceKind_WORKSPACE_KIND_TEAM
 }
 
-// Client is the gRPC API of the account's server. A call refused for the session tells the account,
-// which refreshes or ends it.
+// Client is the gRPC API of the account's server. The account supplies the token of every call.
 type Client struct {
 	dialer  *Dialer
 	account *Account
@@ -210,73 +191,83 @@ func NewClient(dialer *Dialer, account *Account) *Client {
 
 const callTimeout = 2 * time.Minute
 
-func callServer[T any](
+// callServer makes one call of the API as the signed-in account.
+func callServer[Service, Request, Answer any](
 	c *Client,
 	ctx context.Context,
-	caller domain.Caller,
-	do func(context.Context, *grpc.ClientConn) (T, error),
-) (T, error) {
-	timed, cancel := context.WithTimeout(ctx, callTimeout)
+	service func(grpc.ClientConnInterface) Service,
+	method func(Service, context.Context, Request, ...grpc.CallOption) (Answer, error),
+	request Request,
+) (Answer, error) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-
-	answer, err := call(timed, c.dialer, caller.Address, caller.Access, do)
-	if err != nil {
-		return answer, c.refusal(ctx, caller, err)
-	}
-	return answer, nil
+	var answer Answer
+	_, err := c.account.call(ctx, func(address, access string) error {
+		var err error
+		answer, err = call(ctx, c.dialer, address, access, service, method, request)
+		return err
+	})
+	return answer, err
 }
 
 // call is one RPC on the connection shared by everything that talks to address.
-func call[T any](
+func call[Service, Request, Answer any](
 	ctx context.Context,
 	dialer *Dialer,
 	address, access string,
-	do func(context.Context, *grpc.ClientConn) (T, error),
-) (T, error) {
-	var nothing T
+	service func(grpc.ClientConnInterface) Service,
+	method func(Service, context.Context, Request, ...grpc.CallOption) (Answer, error),
+	request Request,
+) (Answer, error) {
+	var none Answer
 	conn, err := dialer.Client(address)
 	if err != nil {
-		return nothing, err
+		return none, err
 	}
-	answer, err := do(Authorized(ctx, access), conn)
+	answer, err := method(service(conn), Authorized(ctx, access), request)
 	if err != nil {
-		return nothing, FromStatus(err)
+		return none, FromStatus(err)
 	}
 	return answer, nil
 }
 
-func (c *Client) refusal(ctx context.Context, caller domain.Caller, err error) error {
-	held := FromStatus(err)
-	if domain.CodeOf(held) == domain.CodeNotSignedIn {
-		c.account.Refused(ctx, caller.SessionID)
-	}
-	return held
-}
-
-// Connect opens a stream to receive real-time sync signals for the provided workspace cursors.
-// It blocks until the context cancels, the stream closes, or the callback returns an error.
+// Connect opens the stream that says when something changed in the workspaces. It blocks until the
+// stream ends, the context is cancelled or the callback returns an error.
 func (c *Client) Connect(
 	ctx context.Context,
-	caller domain.Caller,
 	cursors []domain.WorkspaceCursor,
 	on func(domain.Signal) error,
 ) error {
-	conn, err := c.dialer.Client(caller.Address)
+	held, access, err := c.account.access(ctx)
 	if err != nil {
 		return err
 	}
+	err = c.listen(ctx, held.address(), access, cursors, on)
+	if domain.CodeOf(err) == domain.CodeNotSignedIn {
+		// A session ended on another device is found out now rather than by the next round.
+		held.refused(access)
+		_, _, _ = c.account.access(ctx)
+	}
+	return err
+}
 
+func (c *Client) listen(
+	ctx context.Context,
+	address, access string,
+	cursors []domain.WorkspaceCursor,
+	on func(domain.Signal) error,
+) error {
 	held := make([]*syncv1.WorkspaceCursor, 0, len(cursors))
 	for _, one := range cursors {
 		held = append(held, syncv1.WorkspaceCursor_builder{
 			WorkspaceId: one.WorkspaceID, SyncSeq: one.Content, HistorySeq: one.History,
 		}.Build())
 	}
-	stream, err := syncv1.NewSyncServiceClient(conn).Connect(
-		Authorized(ctx, caller.Access),
+	stream, err := call(ctx, c.dialer, address, access,
+		syncv1.NewSyncServiceClient, syncv1.SyncServiceClient.Connect,
 		syncv1.ConnectRequest_builder{Workspaces: held}.Build())
 	if err != nil {
-		return c.refusal(ctx, caller, err)
+		return err
 	}
 
 	for {
@@ -285,13 +276,10 @@ func (c *Client) Connect(
 			return nil
 		}
 		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return c.refusal(ctx, caller, err)
+			return FromStatus(err)
 		}
 
-		// Ignore heartbeat messages used to keep the idle connection alive.
+		// Heartbeats only keep an idle connection alive.
 		var signal domain.Signal
 		switch {
 		case answer.GetPoke() != nil:

@@ -2,14 +2,16 @@ package schemofile
 
 import (
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 
 	"schemo/internal/domain"
 )
 
 // sample is a document with everything the format has to keep: folders in their order, a request
-// with rows and a body, authorization both ways, scripts on a level and on a request, and an
-// environment with a secret in it.
+// with rows and a body, authorization both ways, scripts on a level and on a request, what an API
+// description says of a request, and an environment with a secret in it.
 func sample() domain.Document {
 	return domain.Document{
 		Collections: []domain.Collection{
@@ -32,7 +34,8 @@ func sample() domain.Document {
 						Name: "List", Position: 2, Method: "GET",
 						URL: "https://api.example.com/products/:product?page[size]=25",
 						Params: []domain.Row{
-							{Name: "page[size]", Value: "25", Enabled: true, Description: "Page size"},
+							{Name: "page[size]", Value: "25", Enabled: true, Description: "Page size",
+								Schema: &domain.Schema{Type: "integer", Required: true}},
 						},
 						PathParams: []domain.Row{
 							{Name: "product", Value: "42", Enabled: true, Description: "Which product"},
@@ -41,7 +44,9 @@ func sample() domain.Document {
 							{Name: "Accept", Value: "application/vnd.api+json", Enabled: true,
 								Description: "The media type"},
 						},
-						BodyKind: domain.BodyRaw, Body: `{"a":1}`,
+						BodyKind: domain.BodyRaw, Body: `{"a":1}`, Deprecated: true,
+						BodyFields:  []domain.SchemaField{{Name: "a", Schema: domain.Schema{Type: "string", Format: "uuid"}}},
+						Form:        []domain.FormRow{{Name: "logo", Src: "/tmp/logo.png", File: true, Enabled: true}},
 						Scripts:     &domain.Scripts{Post: "pm.test('ok', () => {});", PostOff: true},
 						Description: "One page of them.",
 						Responses: []domain.ResponseExample{{
@@ -78,7 +83,8 @@ func sample() domain.Document {
 }
 
 // The round trip is the whole point of the format: a document written out and read back is the
-// document it was, folders and scripts and the kinds of its variables included.
+// document it was, folders and scripts and the kinds of its variables included. The rows of this
+// database it came from are not named in it.
 func TestWriteAndReadKeepEverything(t *testing.T) {
 	data, err := Write(sample(), true)
 	if err != nil {
@@ -88,52 +94,15 @@ func TestWriteAndReadKeepEverything(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
-
-	if len(back.Collections) != 1 || len(back.Environments) != 1 {
-		t.Fatalf("document = %+v, want a collection and an environment", back)
+	if !reflect.DeepEqual(back, sample()) {
+		t.Errorf("read back = %+v\nwant %+v", back, sample())
 	}
-	collection := back.Collections[0]
-	if collection.Name != "Storefront" || collection.Description != "Everything a shop needs." {
-		t.Errorf("collection = %+v, want its name and description", collection)
+	for _, key := range []string{`"id"`, `"createdAt"`, `"collectionId"`, `"hasValue"`, `"items"`} {
+		if strings.Contains(string(data), key) {
+			t.Errorf("file holds %s:\n%s", key, data)
+		}
 	}
-	if collection.Auth == nil || collection.Auth.Answer("token") != "{{token}}" {
-		t.Errorf("auth = %+v, want it as it was", collection.Auth)
-	}
-	if len(collection.Variables) != 1 || collection.Variables[0].Value != "https://api.example.com" {
-		t.Errorf("variables = %+v, want the value kept", collection.Variables)
-	}
-	if collection.Scripts == nil || collection.Scripts.Pre != "vars.set('a', '1')" {
-		t.Errorf("scripts = %+v, want the level's code kept", collection.Scripts)
-	}
-
-	node := collection.Items[0]
-	if node.URL != "https://api.example.com/products/:product?page[size]=25" ||
-		node.Body != `{"a":1}` {
-		t.Errorf("request = %+v, want the address and the body", node)
-	}
-	if len(node.PathParams) != 1 || node.PathParams[0].Value != "42" ||
-		node.PathParams[0].Description != "Which product" {
-		t.Errorf("path params = %+v, want the row kept with its value", node.PathParams)
-	}
-	if node.Scripts == nil || !node.Scripts.PostOff || node.Description != "One page of them." {
-		t.Errorf("request = %+v, want its scripts and description", node)
-	}
-	if len(node.Headers) != 1 || node.Headers[0].Name != "Accept" ||
-		node.Headers[0].Description != "The media type" {
-		t.Errorf("headers = %+v, want the row kept with its description", node.Headers)
-	}
-	if len(node.Responses) != 1 || node.Responses[0].Name != "The list" ||
-		node.Responses[0].Status != 200 || node.Responses[0].Body != `{"data":[]}` ||
-		len(node.Responses[0].Headers) != 1 {
-		t.Errorf("responses = %+v, want the saved example kept", node.Responses)
-	}
-
-	// The two kinds of row share one number line, so the order the tree draws comes back as it was.
-	if len(collection.Children) != 1 || collection.Children[0].Name != "Admin" ||
-		collection.Children[0].Position != 1 {
-		t.Fatalf("children = %+v, want the folder where it stood", collection.Children)
-	}
-	order := collection.Level()
+	order := back.Collections[0].Level()
 	if order[0].Collection == nil || order[1].Node == nil {
 		t.Errorf("level = %+v, want the folder first", order)
 	}
@@ -216,29 +185,5 @@ func TestWriteAndReadKeepBlocks(t *testing.T) {
 		if token := block.Variables[1]; token.Kind != domain.VariableSecret || token.Value != want {
 			t.Errorf("secrets %v: token = %+v, want value %q", secrets, token, want)
 		}
-	}
-}
-
-// What an API description says of a request is the request's: it is kept like the rest.
-func TestWriteAndReadKeepWhatAnAPIDescriptionSays(t *testing.T) {
-	doc := domain.Document{Collections: []domain.Collection{{Name: "API", Items: []domain.CollectionNode{{
-		Name: "Old", Method: "POST", Deprecated: true,
-		Params:     []domain.Row{{Name: "page", Schema: &domain.Schema{Type: "integer", Required: true}}},
-		BodyFields: []domain.SchemaField{{Name: "id", Schema: domain.Schema{Type: "string", Format: "uuid"}}},
-	}}}}}
-	data, err := Write(doc, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	back, err := Read(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	node := back.Collections[0].Items[0]
-	if !node.Deprecated || len(node.BodyFields) != 1 || node.BodyFields[0].Schema.Format != "uuid" {
-		t.Errorf("request = %+v, want its body fields and its deprecation", node)
-	}
-	if schema := node.Params[0].Schema; schema == nil || schema.Type != "integer" || !schema.Required {
-		t.Errorf("schema = %+v, want what the row is declared to be", schema)
 	}
 }

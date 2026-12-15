@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -233,5 +234,48 @@ func TestLocalNameAddsTheNamesUnderLocalhost(t *testing.T) {
 		if got := LocalName(host); got != want {
 			t.Errorf("LocalName(%q) = %v, want %v", host, got, want)
 		}
+	}
+}
+
+func TestQueryRows(t *testing.T) {
+	cases := []struct {
+		name string
+		url  string
+		want []Row
+	}{
+		{
+			name: "a token and an encoded letter",
+			url:  "https://api.example.com/a?x={{b}}&c=%C3%A9",
+			want: []Row{{Name: "x", Value: "{{b}}", Enabled: true}, {Name: "c", Value: "é", Enabled: true}},
+		},
+		{
+			name: "order is the order of the URL",
+			url:  "/a?b=2&a=1",
+			want: []Row{{Name: "b", Value: "2", Enabled: true}, {Name: "a", Value: "1", Enabled: true}},
+		},
+		{
+			name: "a name with no value, and a value with no name",
+			url:  "/a?flag&=orphan",
+			want: []Row{{Name: "flag", Value: "", Enabled: true}, {Name: "", Value: "orphan", Enabled: true}},
+		},
+		{
+			name: "a plus is a space on the way in",
+			url:  "/a?q=one+two",
+			want: []Row{{Name: "q", Value: "one two", Enabled: true}},
+		},
+		{
+			name: "a trailing separator is not a parameter",
+			url:  "/a?x=1&",
+			want: []Row{{Name: "x", Value: "1", Enabled: true}},
+		},
+		{name: "nothing to read", url: "/a", want: nil},
+		{name: "an empty query", url: "/a?", want: nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := QueryRows(tc.url); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("QueryRows(%q) = %+v, want %+v", tc.url, got, tc.want)
+			}
+		})
 	}
 }

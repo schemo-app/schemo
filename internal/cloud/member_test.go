@@ -184,7 +184,7 @@ type invitation struct {
 }
 
 func (f *fakeMemberServer) Workspaces(
-	context.Context, domain.Caller,
+	context.Context,
 ) (domain.AccountWorkspaces, error) {
 	if f.refuse != nil {
 		return domain.AccountWorkspaces{}, f.refuse
@@ -202,7 +202,7 @@ func (f *fakeMemberServer) Workspaces(
 }
 
 func (f *fakeMemberServer) Members(
-	context.Context, domain.Caller, string,
+	context.Context, string,
 ) ([]domain.Member, error) {
 	return []domain.Member{
 		{UserID: me, Email: "me@acme.com", RoleID: "role-owner", RoleName: "Owner"},
@@ -211,17 +211,17 @@ func (f *fakeMemberServer) Members(
 }
 
 func (f *fakeMemberServer) ChangeRole(
-	context.Context, domain.Caller, string, string, string,
+	context.Context, string, string, string,
 ) (domain.Member, error) {
 	return domain.Member{}, nil
 }
 
-func (f *fakeMemberServer) RemoveMember(context.Context, domain.Caller, string, string) error {
+func (f *fakeMemberServer) RemoveMember(context.Context, string, string) error {
 	return nil
 }
 
 func (f *fakeMemberServer) Invites(
-	context.Context, domain.Caller, string,
+	context.Context, string,
 ) ([]domain.Invite, error) {
 	f.inviteReads++
 	if f.invitations != nil {
@@ -237,7 +237,6 @@ func (f *fakeMemberServer) Invites(
 
 func (f *fakeMemberServer) Invite(
 	_ context.Context,
-	_ domain.Caller,
 	orgID, workspaceID string,
 	asked domain.Invitation,
 ) (domain.Invite, error) {
@@ -250,13 +249,13 @@ func (f *fakeMemberServer) Invite(
 }
 
 func (f *fakeMemberServer) RevokeInvite(
-	context.Context, domain.Caller, string, string,
+	context.Context, string, string,
 ) (domain.Invite, error) {
 	return domain.Invite{}, f.refuse
 }
 
 func (f *fakeMemberServer) Roles(
-	_ context.Context, _ domain.Caller, _, scope string,
+	_ context.Context, _, scope string,
 ) ([]domain.Role, error) {
 	f.roleReads++
 	if scope != domain.ScopeWorkspace {
@@ -267,10 +266,6 @@ func (f *fakeMemberServer) Roles(
 
 // The fake session: whoever this device is signed in as.
 type memberSession struct{}
-
-func (memberSession) Caller(context.Context) (domain.Caller, error) {
-	return domain.Caller{Address: "schemo.local", Access: "token", SessionID: "s-1"}, nil
-}
 
 func (memberSession) Me(context.Context) (domain.Account, error) {
 	return domain.Account{UserID: me, Email: "me@acme.com"}, nil

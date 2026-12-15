@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import Modal from '../ui/Modal.vue'
-import DialogButton from '../ui/DialogButton.vue'
+import Confirm from '../ui/Confirm.vue'
 import { useShownWhileOpen } from '../../composables/useShownWhileOpen'
 import { t } from '../../i18n'
 import type { TreeRow } from '../../lib/treeRows'
@@ -33,10 +32,5 @@ const body = computed(() => {
 </script>
 
 <template>
-  <Modal :open :title :description="body" variant="ask" @close="emit('cancel')">
-    <template #foot>
-      <DialogButton @click="emit('cancel')">{{ t('common.cancel') }}</DialogButton>
-      <DialogButton danger @click="emit('confirm')">{{ t('common.delete') }}</DialogButton>
-    </template>
-  </Modal>
+  <Confirm :open :title :description="body" :action="t('common.delete')" @close="emit('cancel')" @confirm="emit('confirm')" />
 </template>

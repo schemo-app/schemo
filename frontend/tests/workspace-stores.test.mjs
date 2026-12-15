@@ -279,7 +279,7 @@ function setupTabs() {
     written.push(['save', saved.tabs.map(tab => tab.id), saved.active])
     return CancellablePromise.resolve()
   }
-  globalThis.draftServices.Discard = (id) => { written.push(['discard', id]); return CancellablePromise.resolve() }
+  globalThis.draftServices.Discard = (workspace, id) => { written.push(['discard', workspace, id]); return CancellablePromise.resolve() }
   store = useTabsStore()
   return store
 }
@@ -304,7 +304,7 @@ test('a related request fills its address after the draft loads and keeps the so
 
   draft.resolve({
     kind: 'request',
-    node: { value: { node: { id: 'product' } } },
+    node: { value: { id: 'product' } },
     draft: { setUrl: (value) => addresses.push(value) },
   })
   await opening
@@ -412,7 +412,7 @@ test('saving a draft adopts the original tab even if another tab becomes active'
   assert.equal(original.draftId, 'saved')
   assert.notEqual(tabs.activeId, 'original')
   await settle()
-  assert.ok(written.some(entry => entry[0] === 'discard' && entry[1] === 'tab:draft'))
+  assert.ok(written.some(entry => entry[0] === 'discard' && entry[2] === 'tab:draft'))
 })
 
 test('finished collection runs supersede old reads and ignore other workspaces', async () => {
@@ -738,7 +738,7 @@ test('a strip read with restore off starts fresh once per workspace and discards
   assert.notEqual(store.activeId, 'current')
   assert.ok(store.tabs[0].draftId.startsWith('tab:'))
   await settle()
-  assert.deepEqual(written.filter(entry => entry[0] === 'discard'), [['discard', 'tab:current']])
+  assert.deepEqual(written.filter(entry => entry[0] === 'discard'), [['discard', 'workspace', 'tab:current']])
   globalThis.workspaceServices.Tabs = () => CancellablePromise.resolve(strip('again'))
   await store.load()
   assert.equal(store.activeId, 'again')
@@ -873,7 +873,7 @@ test('a closed tab takes its draft with it once the strip is saved', async () =>
   await store.close('current')
   await settle()
   assert.deepEqual(store.tabs, [])
-  assert.deepEqual(written, [['save', [], ''], ['discard', 'tab:current']])
+  assert.deepEqual(written, [['save', [], ''], ['discard', 'workspace', 'tab:current']])
 })
 
 test('failed draft flushing prevents a tab close', async () => {
@@ -911,17 +911,21 @@ test('failed draft flushing prevents duplication', async () => {
   assert.equal(copied, false)
 })
 
-function draftForTest(persisted = true) {
-  const draft = useDraft({ persisted: () => persisted, finished: async () => {}, scriptsLevel: () => null })
+function blankDraft(id) {
+  return { id, method: 'GET', url: '', body: '', params: [], headers: [], pathParams: [], form: [] }
+}
+
+function draftForTest(id = 'tab:draft', saved) {
+  const draft = useDraft({ finished: async () => {}, scriptsLevel: () => null })
   globalThis.draftServices.Preview = () => CancellablePromise.resolve({ missing: [], projected: [], auto: [] })
-  draft.load({ id: 'tab:draft', method: 'GET', url: '', body: '', params: [], headers: [], pathParams: [], form: [] })
+  draft.load({ workspace: 'workspace', draft: blankDraft(id), saved })
   return draft
 }
 
 test('switching protocols preserves each editor across a saved draft reload', async () => {
   const draft = draftForTest()
   let saved
-  globalThis.draftServices.Save = value => {
+  globalThis.draftServices.Save = (workspace, value) => {
     saved = JSON.parse(JSON.stringify(value))
     return CancellablePromise.resolve()
   }
@@ -933,7 +937,7 @@ test('switching protocols preserves each editor across a saved draft reload', as
   draft.setMethod('POST', 'grpc')
   draft.setBody('{"rpc":true}')
   await draft.flush()
-  draft.load(saved)
+  draft.load({ workspace: 'workspace', draft: saved })
   draft.setMethod('POST', 'gql')
   assert.equal(draft.body.value, 'query Lookup { id }')
   assert.equal(draft.options.value.variables, '{"id":7}')
@@ -945,7 +949,7 @@ test('switching protocols preserves each editor across a saved draft reload', as
 })
 
 test('an event from an older attempt cannot end a newer send', async () => {
-  const draft = draftForTest(false)
+  const draft = draftForTest()
   globalThis.draftServices.Send = () => CancellablePromise.resolve('first')
   globalThis.recordServices.Cancel = () => CancellablePromise.resolve(false)
   await draft.send()
@@ -964,7 +968,7 @@ test('an event from an older attempt cannot end a newer send', async () => {
 })
 
 test('adding a response check keeps the latest script edits and their disabled flags', async () => {
-  const draft = useDraft({ persisted: () => true, finished: async () => {}, scriptsLevel: () => 'draft' })
+  const draft = useDraft({ finished: async () => {}, scriptsLevel: () => 'draft' })
   const editorSave = deferred()
   const writes = []
   let saved = { pre: 'oldPre()', post: 'oldPost()' }
@@ -988,7 +992,7 @@ test('adding a response check keeps the latest script edits and their disabled f
 })
 
 test('bulk row replacement updates the query atomically and leaves header edits out of the URL', () => {
-  const draft = draftForTest(false)
+  const draft = draftForTest()
   draft.setUrl('https://api.example.test/users?old=1#results')
   const rows = [
     { id: 'one', name: 'tag', value: 'one two', enabled: true, description: 'A note' },
@@ -1009,7 +1013,7 @@ test('bulk row replacement updates the query atomically and leaves header edits 
 test('an edit stands at once and the whole draft is written a pause later', async (context) => {
   context.mock.timers.enable({ apis: ['setTimeout'] })
   const saved = []
-  globalThis.draftServices.Save = (d) => { saved.push(d); return CancellablePromise.resolve() }
+  globalThis.draftServices.Save = (workspace, d) => { saved.push(d); return CancellablePromise.resolve() }
   const draft = draftForTest()
   draft.setUrl('https://api.example.test/users?page=2')
   await draft.setMethod('POST')
@@ -1030,22 +1034,90 @@ test('a failed save is written again by the next flush', async () => {
   globalThis.draftServices.Save = () => CancellablePromise.reject(new Error('database write failed'))
   assert.equal(await draft.flush(), false)
   const saved = []
-  globalThis.draftServices.Save = (d) => { saved.push(d.body); return CancellablePromise.resolve() }
+  globalThis.draftServices.Save = (workspace, d) => { saved.push(d.body); return CancellablePromise.resolve() }
   assert.equal(await draft.flush(), true)
   assert.deepEqual(saved, ['{"a":1}'])
 })
 
-test("a saved request's draft is never written down as a tab's", async () => {
-  let saved = false
-  globalThis.draftServices.Save = () => { saved = true; return CancellablePromise.resolve() }
-  const draft = draftForTest(false)
-  draft.setUrl('https://api.example.test')
-  assert.equal(await draft.flush(), true)
-  assert.equal(saved, false)
+// What the window asked Go to write, with the workspace each write names.
+function draftWrites() {
+  const writes = []
+  globalThis.draftServices.Save = (workspace, d) => { writes.push(['save', workspace, d.url]); return CancellablePromise.resolve() }
+  globalThis.draftServices.Discard = (workspace, id) => { writes.push(['discard', workspace, id]); return CancellablePromise.resolve() }
+  return writes
+}
+
+test('edits of a saved request are kept while they differ from it', async () => {
+  const writes = draftWrites()
+  const draft = draftForTest('saved', blankDraft('saved'))
+  draft.setUrl('/edited')
+  await draft.flush()
+  draft.setUrl('')
+  assert.equal(draft.changed.value, false)
+  await draft.flush()
+  assert.deepEqual(writes, [['save', 'workspace', '/edited'], ['discard', 'workspace', 'saved']])
+})
+
+test('edits of a saved request come back unsaved, and a send or a paste does not settle them', async () => {
+  draftWrites()
+  const draft = draftForTest('saved', blankDraft('saved'))
+  draft.load({ workspace: 'workspace', draft: { ...blankDraft('saved'), url: '/kept' }, saved: blankDraft('saved') })
+  assert.equal(draft.changed.value, true)
+  globalThis.draftServices.Send = () => CancellablePromise.resolve('sent')
+  await draft.send()
+  assert.equal(draft.changed.value, true)
+
+  const pasted = draftForTest('saved', blankDraft('saved'))
+  globalThis.draftServices.Paste = () => CancellablePromise.resolve({ draft: { ...blankDraft(''), url: '/pasted' }, reading: {} })
+  await pasted.pasteCommand('curl /pasted')
+  assert.equal(pasted.changed.value, true)
+})
+
+test('a send settles a new request', async () => {
+  draftWrites()
+  const draft = draftForTest()
+  draft.setUrl('/new')
+  assert.equal(draft.changed.value, true)
+  globalThis.draftServices.Send = () => CancellablePromise.resolve('sent')
+  await draft.send()
+  assert.equal(draft.changed.value, false)
+})
+
+test('a saved request read with other row ids is not changed', () => {
+  const row = id => ({ id, name: 'A', value: '1', enabled: true })
+  const draft = draftForTest('saved', blankDraft('saved'))
+  draft.load({
+    workspace: 'workspace', draft: { ...blankDraft('saved'), headers: [row('one')] },
+    saved: { ...blankDraft('saved'), headers: [row('two')] },
+  })
+  assert.equal(draft.changed.value, false)
+})
+
+test('keystrokes left in a closed tab go to the workspace they were typed in', async () => {
+  const writes = draftWrites()
+  const draft = draftForTest('saved', blankDraft('saved'))
+  draft.setUrl('/last')
+  draft.abandon()
+  await draft.flush()
+  assert.deepEqual(writes, [['save', 'workspace', '/last']])
+})
+
+test('what is typed while a request is being saved stays unsaved', async () => {
+  const writes = draftWrites()
+  const draft = draftForTest('saved', blankDraft('saved'))
+  draft.setUrl('/sent')
+  const sent = draft.current.value
+  draft.setUrl('/sent/later')
+  const saved = { ...blankDraft('saved'), url: '/sent' }
+  draft.settle({ workspace: 'workspace', draft: saved, saved }, sent)
+  assert.equal(draft.url.value, '/sent/later')
+  assert.equal(draft.changed.value, true)
+  await draft.flush()
+  assert.deepEqual(writes, [['save', 'workspace', '/sent/later']])
 })
 
 test('a parameter edited as a row writes the address', async () => {
-  const draft = draftForTest(false)
+  const draft = draftForTest()
   draft.setUrl('/a?include=x&page[number]=2')
   const [include, page] = draft.params.value
   await draft.patchRow('params', include.id, { value: 'author,comments' })
@@ -1064,7 +1136,7 @@ test('sending sends the draft as it stands', async (context) => {
   const original = globalThis.draftServices.Send
   context.after(() => { globalThis.draftServices.Send = original })
   globalThis.draftServices.Send = (d) => { sent.push(d.method); return CancellablePromise.resolve('sent') }
-  const draft = draftForTest(false)
+  const draft = draftForTest()
   await draft.setMethod('POST')
   await draft.send()
   assert.deepEqual(sent, ['POST'])
@@ -1072,7 +1144,7 @@ test('sending sends the draft as it stands', async (context) => {
 })
 
 test('a preview answer for a draft that has moved on is dropped', async () => {
-  const draft = draftForTest(false)
+  const draft = draftForTest()
   await settle()
   const first = deferred()
   globalThis.draftServices.Preview = () => first.promise
@@ -1085,7 +1157,7 @@ test('a preview answer for a draft that has moved on is dropped', async () => {
 })
 
 test("a pasted command replaces the request and keeps the draft's id", async () => {
-  const draft = draftForTest(false)
+  const draft = draftForTest()
   globalThis.draftServices.Paste = () => CancellablePromise.resolve({
     reading: { kind: 'ok' },
     draft: { id: '', method: 'POST', url: 'https://api.example.test/a?x=1', body: 'b', headers: [], params: [], pathParams: [], form: [] },

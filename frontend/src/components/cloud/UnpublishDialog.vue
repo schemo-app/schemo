@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import Modal from '../ui/Modal.vue'
-import DialogButton from '../ui/DialogButton.vue'
+import Confirm from '../ui/Confirm.vue'
 import { useShownWhileOpen } from '../../composables/useShownWhileOpen'
 import { usePublicationsStore } from '../../stores/publications'
 import { useCollectionsStore } from '../../stores/collections'
@@ -34,18 +33,12 @@ const shown = useShownWhileOpen(open, () => ({ name: name.value, url: url.value 
 </script>
 
 <template>
-  <Modal
-    :open="open"
+  <Confirm
+    :open
     :title="t('publications.unpublishQuestion', { name: shown.name })"
     :description="t('publications.unpublishBody', { url: shown.url })"
-    variant="ask"
+    :action="t('publications.unpublish')"
     @close="publications.cancelUnpublish()"
-  >
-    <template #foot>
-      <DialogButton @click="publications.cancelUnpublish()">{{ t('common.cancel') }}</DialogButton>
-      <DialogButton danger @click="publications.confirmUnpublish()">
-        {{ t('publications.unpublish') }}
-      </DialogButton>
-    </template>
-  </Modal>
+    @confirm="publications.confirmUnpublish()"
+  />
 </template>

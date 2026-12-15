@@ -16,30 +16,18 @@ type fakePlanServer struct {
 	err  error
 }
 
-func (s fakePlanServer) Plan(context.Context, domain.Caller) (domain.Plan, error) {
+func (s fakePlanServer) Plan(context.Context) (domain.Plan, error) {
 	return s.held, s.err
 }
 
-// planCaller is the account: a caller, or the refusal of one.
-type planCaller struct{ err error }
-
-func (s planCaller) Caller(context.Context) (domain.Caller, error) {
-	if s.err != nil {
-		return domain.Caller{}, s.err
-	}
-	return domain.Caller{Address: "https://api.example.com"}, nil
-}
-
-func (s planCaller) Me(context.Context) (domain.Account, error) { return domain.Account{}, nil }
-
 // newTest is a plan service whose store already keeps a team plan.
-func newPlan(t *testing.T, server fakePlanServer, session planCaller) *Plan {
+func newPlan(t *testing.T, server fakePlanServer) *Plan {
 	t.Helper()
 	store := dbtest.New(t)
 	if err := store.SavePlan(context.Background(), domain.Plan{Tier: "team", Seats: 4}); err != nil {
 		t.Fatal(err)
 	}
-	return NewPlan(store, server, session)
+	return NewPlan(store, server)
 }
 
 func current(t *testing.T, s *Plan) domain.Plan {
@@ -53,7 +41,7 @@ func current(t *testing.T, s *Plan) domain.Plan {
 
 // A device that is not signed in has no organisation to ask about: the plan is forgotten.
 func TestASignedOutDeviceForgetsThePlan(t *testing.T) {
-	s := newPlan(t, fakePlanServer{}, planCaller{err: domain.Refuse(domain.CodeNotSignedIn, nil, nil)})
+	s := newPlan(t, fakePlanServer{err: domain.Refuse(domain.CodeNotSignedIn, nil, nil)})
 
 	held, err := s.Refresh(context.Background())
 	if err != nil || held.Tier != "" {
@@ -68,9 +56,8 @@ func TestASignedOutDeviceForgetsThePlan(t *testing.T) {
 // plan stands and is what the window draws.
 func TestAServerThatIsAwayKeepsThePlan(t *testing.T) {
 	for name, s := range map[string]*Plan{
-		"account": newPlan(t, fakePlanServer{},
-			planCaller{err: domain.Refuse(domain.CodeServerUnreachable, nil, nil)}),
-		"server": newPlan(t, fakePlanServer{err: errors.New("unreachable")}, planCaller{}),
+		"away":   newPlan(t, fakePlanServer{err: domain.Refuse(domain.CodeServerUnreachable, nil, nil)}),
+		"broken": newPlan(t, fakePlanServer{err: errors.New("unexpected")}),
 	} {
 		held, err := s.Refresh(context.Background())
 		if err != nil || held.Tier != "team" {
@@ -83,7 +70,7 @@ func TestAServerThatIsAwayKeepsThePlan(t *testing.T) {
 }
 
 func TestTheServersAnswerIsKept(t *testing.T) {
-	s := newPlan(t, fakePlanServer{held: domain.Plan{Tier: "enterprise", Seats: 20}}, planCaller{})
+	s := newPlan(t, fakePlanServer{held: domain.Plan{Tier: "enterprise", Seats: 20}})
 
 	held, err := s.Refresh(context.Background())
 	if err != nil || held.Tier != "enterprise" || held.Seats != 20 {

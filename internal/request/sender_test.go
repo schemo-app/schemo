@@ -8,9 +8,9 @@ import (
 
 type senderExecutor struct{ switchAccount func() }
 
-func (e senderExecutor) Execute(context.Context, Request) (*domain.Response, error) {
+func (e senderExecutor) Do(context.Context, Request) *domain.Response {
 	e.switchAccount()
-	return &domain.Response{Status: 200}, nil
+	return &domain.Response{Status: 200}
 }
 
 func TestHistoryKeepsOnlyTheSenderIDFromBeforeExecution(t *testing.T) {

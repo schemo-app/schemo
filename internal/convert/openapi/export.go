@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,48 +29,39 @@ var schemeNames = map[domain.AuthType]string{
 // Servers are the collection's baseUrl, then each environment's, described by the environment's name.
 // The count is of the requests whose authorization the format has no shape for.
 func Export(collection domain.Collection, environments []domain.EnvironmentDraft) ([]byte, int, error) {
-	w := &writer{
-		paths:   map[string]map[string]any{},
-		schemes: map[string]map[string]any{},
-	}
+	// The format requires a title and a version, and this side knows no version better than the one
+	// a document written by hand starts at.
+	w := &writer{doc: document{
+		OpenAPI: "3.1.0",
+		Info: info{
+			Title:       collection.Name,
+			Description: strings.TrimSpace(collection.Description),
+			Version:     "1.0.0",
+		},
+		Paths: paths{},
+	}}
 	w.collectionAuth(collection.Auth)
 	w.walk(collection)
 
-	// The format requires a title and a version, and this side knows no version better than the one
-	// a document written by hand starts at.
-	info := map[string]any{"title": collection.Name, "version": "1.0.0"}
-	if strings.TrimSpace(collection.Description) != "" {
-		info["description"] = collection.Description
-	}
-	doc := map[string]any{
-		"openapi": "3.1.0",
-		"info":    info,
-		"paths":   w.paths,
-	}
-	servers := []any{}
 	if address := serverAddress(collection.Variables); address != "" {
-		servers = append(servers, map[string]any{"url": address})
+		w.doc.Servers = append(w.doc.Servers, server{URL: address})
 	}
 	for _, environment := range environments {
 		if address := serverAddress(environment.Variables); address != "" {
-			servers = append(servers, map[string]any{"url": address, "description": environment.Name})
+			w.doc.Servers = append(w.doc.Servers, server{URL: address, Description: environment.Name})
 		}
 	}
-	if len(servers) > 0 {
-		doc["servers"] = servers
-	}
-	if len(w.tags) > 0 {
-		doc["tags"] = w.tags
-		doc["x-hoppscotch-folder-tags"] = "slash"
-	}
-	if len(w.security) > 0 {
-		doc["security"] = w.security
-	}
-	if len(w.schemes) > 0 {
-		doc["components"] = map[string]any{"securitySchemes": w.schemes}
+	if len(w.doc.Tags) > 0 {
+		w.doc.FolderTags = "slash"
 	}
 
-	data, err := yaml.Marshal(doc)
+	data, err := json.Marshal(w.doc)
+	if err == nil {
+		var node *yaml.Node
+		if node, err = jsonYAML(data); err == nil {
+			data, err = yaml.Marshal(node)
+		}
+	}
 	if err != nil {
 		return nil, 0, fmt.Errorf("collection %q could not be written: %w", collection.Name, err)
 	}
@@ -87,13 +79,10 @@ func serverAddress(variables []domain.Variable) string {
 	return ""
 }
 
-// writer gathers the document as it is built: the paths the requests became, the schemes declared
-// along the way, and the tags the folders named.
+// writer builds the document: the paths the requests become, the schemes declared along the way,
+// and the tags the folders name.
 type writer struct {
-	paths        map[string]map[string]any
-	schemes      map[string]map[string]any
-	security     []any
-	tags         []any
+	doc          document
 	documentAuth *domain.Auth
 	authLeftOut  int
 }
@@ -106,7 +95,7 @@ func (w *writer) collectionAuth(auth *domain.Auth) {
 	}
 	w.documentAuth = auth
 	if name := w.schemeName(*auth); name != "" {
-		w.security = []any{map[string]any{name: []any{}}}
+		w.doc.Security = []requirement{{name: {}}}
 	}
 }
 
@@ -119,313 +108,241 @@ func (w *writer) walk(collection domain.Collection) {
 		for _, folder := range at.Levels()[1:] {
 			folders = append(folders, folder.Name)
 		}
-		tag := strings.Join(folders, "/")
+		name := strings.Join(folders, "/")
 		switch {
 		case at.Node != nil:
-			w.operation(*at.Node, tag, at.Auth())
+			w.operation(*at.Node, name, at.Auth())
 		case len(at.Above) > 0:
-			w.folder(*at.Collection, tag)
+			// Every folder is declared, empty ones included.
+			w.doc.Tags = append(w.doc.Tags, tag{Name: name, Description: strings.TrimSpace(at.Collection.Description)})
 		}
 	}
-}
-
-// folder declares a folder's tag, empty folders included.
-func (w *writer) folder(folder domain.Collection, path string) {
-	declaration := map[string]any{"name": path}
-	if strings.TrimSpace(folder.Description) != "" {
-		declaration["description"] = folder.Description
-	}
-	w.tags = append(w.tags, declaration)
 }
 
 // operation writes one request as the operation of its path: the name as the summary, the address
 // as the path, and what it carries and asks for beside them.
-func (w *writer) operation(node domain.CollectionNode, tag string, auth *domain.Auth) {
+func (w *writer) operation(node domain.CollectionNode, folder string, auth *domain.Auth) {
 	path, parameters := pathOf(node)
-	item := w.paths[path]
-	if item == nil {
-		item = map[string]any{}
-		w.paths[path] = item
+	op := &operation{
+		Summary:     node.Name,
+		Description: strings.TrimSpace(node.Description),
+		Deprecated:  node.Deprecated,
+		Parameters:  append(parameters, rowParameters(node)...),
+		RequestBody: bodyOf(node),
+		Security:    w.nodeSecurity(auth),
+		// The format demands an answer for every operation: the saved examples where the request has
+		// them, and the plain success where it has none.
+		Responses: writtenResponses(node),
 	}
-
-	parameters = append(parameters, rowParameters(node)...)
-	op := map[string]any{"summary": node.Name}
-	if strings.TrimSpace(node.Description) != "" {
-		op["description"] = node.Description
+	if folder != "" {
+		op.Tags = []string{folder}
 	}
-	if node.Deprecated {
-		op["deprecated"] = true
-	}
-	if tag != "" {
-		op["tags"] = []any{tag}
-	}
-	if len(parameters) > 0 {
-		op["parameters"] = parameters
-	}
-	if body := bodyOf(node); body != nil {
-		op["requestBody"] = body
-	}
-	if security := w.nodeSecurity(auth); security != nil {
-		op["security"] = security
-	}
-	// The format demands an answer for every operation: the saved examples where the request has
-	// them, and the plain success where it has none.
-	op["responses"] = writtenResponses(node)
 	// A path and a method name one operation, and a second request on the same pair is the later
-	// one: the map decides that, rather than an error nobody could act on.
-	item[methodKey(node.Method)] = op
+	// one, rather than an error nobody could act on.
+	item := w.doc.Paths[path]
+	*item.slot(node.Method) = op
+	w.doc.Paths[path] = item
 }
 
 // writtenResponses declares one response per example, keyed by status with the body verbatim; no
 // examples gives the plain success.
-func writtenResponses(node domain.CollectionNode) map[string]any {
+func writtenResponses(node domain.CollectionNode) map[string]response {
 	if len(node.Responses) == 0 {
-		return map[string]any{"200": map[string]any{"description": "Successful response"}}
+		return map[string]response{"200": {Description: "Successful response"}}
 	}
-	out := map[string]any{}
+	out := map[string]response{}
 	for _, one := range node.Responses {
-		status := one.Status
-		if status == 0 {
-			status = 200
-		}
-		description := cmp.Or(strings.TrimSpace(one.Description), strings.TrimSpace(one.Name), "Example")
-		entry := map[string]any{"description": description}
+		entry := response{Description: cmp.Or(strings.TrimSpace(one.Description), strings.TrimSpace(one.Name), "Example")}
 		if one.Body != "" {
-			mime := domain.MediaJSON
-			for _, header := range one.Headers {
-				if strings.EqualFold(header.Name, "Content-Type") &&
-					strings.TrimSpace(header.Value) != "" {
-					mime = header.Value
-				}
-			}
-			media := map[string]any{"example": one.Body}
+			mime := cmp.Or(strings.TrimSpace(domain.HeaderValue(one.Headers, "Content-Type")), domain.MediaJSON)
+			media := mediaType{Example: literal(one.Body, "string")}
 			if len(one.Fields) > 0 {
-				media["schema"] = fieldsSchema(one.Fields)
+				media.Schema = fieldsSchema(one.Fields)
 			}
-			entry["content"] = map[string]any{mime: media}
+			entry.Content = map[string]mediaType{mime: media}
 		}
 		// One answer per status in this format, so a second example of the same code is the later
-		// one — the map decides that, rather than a key nobody could write.
-		out[strconv.Itoa(status)] = entry
+		// one, rather than a key nobody could write.
+		out[strconv.Itoa(cmp.Or(one.Status, 200))] = entry
 	}
 	return out
 }
 
 // pathOf strips the server variable, turns `:name` into `{name}` with a parameter, and leaves the query
 // to the rows; `{{name}}` stays.
-func pathOf(node domain.CollectionNode) (string, []any) {
-	path := strings.TrimPrefix(node.URL, "{{"+domain.BaseURLVariable+"}}")
+func pathOf(node domain.CollectionNode) (string, []parameter) {
+	path := strings.TrimPrefix(node.URL, baseVariable)
 	// A query string is a URL's rows, not part of a path, and the rows are written as parameters.
 	if at := strings.IndexByte(path, '?'); at >= 0 {
 		path = path[:at]
 	}
-	parameters := []any{}
+	parameters := []parameter{}
 	declared := map[string]bool{}
 	path = domain.ReplacePathParams(path, func(name string) string {
 		if !declared[name] {
 			declared[name] = true
-			parameters = append(parameters, pathParameter(name, node.PathParams))
+			one := parameter{Name: name, In: "path", Required: true}
+			at := slices.IndexFunc(node.PathParams, func(row domain.Row) bool { return row.Name == name })
+			if at >= 0 {
+				one = rowParameter(node.PathParams[at], one)
+			} else {
+				one.Schema = &schema{Type: types{"string"}}
+			}
+			parameters = append(parameters, one)
 		}
 		return "{" + name + "}"
 	})
 	return path, parameters
 }
 
-// pathParameter declares one name of a path, with the value and the description the request's row
-// of that name holds.
-func pathParameter(name string, rows []domain.Row) map[string]any {
-	parameter := map[string]any{
-		"name":     name,
-		"in":       "path",
-		"required": true,
-		"schema":   map[string]any{"type": "string"},
-	}
-	for _, row := range rows {
-		if row.Name != name {
-			continue
-		}
-		if row.Value != "" {
-			parameter["example"] = row.Value
-		}
-		if row.Description != "" {
-			parameter["description"] = row.Description
-		}
-		described(parameter, row.Schema)
-	}
-	return parameter
-}
-
-// described writes what a row's schema declares onto the parameter written for it.
-func described(parameter map[string]any, schema *domain.Schema) {
-	if schema == nil {
-		return
-	}
-	if schema.Type != "" {
-		parameter["schema"] = schemaMap(*schema)
-	}
-	if schema.Required {
-		parameter["required"] = true
-	}
-	if schema.Deprecated {
-		parameter["deprecated"] = true
-	}
-}
-
 // headerElsewhere are headers OpenAPI states elsewhere; their rows are dropped, so pasted tokens stay out.
 var headerElsewhere = map[string]bool{"content-type": true, "accept": true, "authorization": true}
 
 // rowParameters writes the enabled rows as the operation's parameters: a query or a header the
-// request would carry, with the value it would carry as the example.
-func rowParameters(node domain.CollectionNode) []any {
-	out := []any{}
+// request would carry, with the value it would carry as the example. Every query parameter is
+// written optional: a document describes what the API accepts, and marking the rows this app filled
+// in as required would be the document lying about the API.
+func rowParameters(node domain.CollectionNode) []parameter {
+	out := []parameter{}
 	for _, row := range node.Params {
-		if !row.Enabled || strings.TrimSpace(row.Name) == "" {
-			continue
+		if row.Enabled && strings.TrimSpace(row.Name) != "" {
+			out = append(out, rowParameter(row, parameter{Name: row.Name, In: "query"}))
 		}
-		// Every query parameter is written optional: a document describes what the API accepts, and
-		// marking the rows this app filled in as required would be the document lying about the API.
-		parameter := map[string]any{
-			"name":     row.Name,
-			"in":       "query",
-			"required": false,
-			"schema":   map[string]any{"type": "string"},
-		}
-		if row.Value != "" {
-			parameter["example"] = row.Value
-		}
-		if row.Description != "" {
-			parameter["description"] = row.Description
-		}
-		described(parameter, row.Schema)
-		out = append(out, parameter)
 	}
 	for _, row := range node.Headers {
-		if !row.Enabled || strings.TrimSpace(row.Name) == "" ||
-			headerElsewhere[strings.ToLower(strings.TrimSpace(row.Name))] {
-			continue
+		name := strings.ToLower(strings.TrimSpace(row.Name))
+		if row.Enabled && name != "" && !headerElsewhere[name] {
+			out = append(out, rowParameter(row, parameter{Name: row.Name, In: "header"}))
 		}
-		parameter := map[string]any{
-			"name":   row.Name,
-			"in":     "header",
-			"schema": map[string]any{"type": "string"},
-		}
-		if row.Value != "" {
-			parameter["example"] = row.Value
-		}
-		if row.Description != "" {
-			parameter["description"] = row.Description
-		}
-		described(parameter, row.Schema)
-		out = append(out, parameter)
 	}
 	return out
 }
 
+// rowParameter is a parameter with what its row holds: the value as the example, the description,
+// and what the row's schema declares.
+func rowParameter(row domain.Row, out parameter) parameter {
+	out.Description = row.Description
+	out.Schema = &schema{Type: types{"string"}}
+	kind := "string"
+	if declared := row.Schema; declared != nil {
+		if declared.Type != "" {
+			out.Schema, kind = schemaFrom(*declared), declared.Type
+		}
+		out.Required = out.Required || declared.Required
+		out.Deprecated = declared.Deprecated
+	}
+	out.Example = literal(row.Value, kind)
+	return out
+}
+
 // bodyOf is the body a request would send as the document describes it: one media type holding the
-// example the request carries. A body that is not there is not described at all.
-func bodyOf(node domain.CollectionNode) map[string]any {
+// example the request carries, under the type its Content-Type row names where it has one. A body
+// that is not there is not described at all.
+func bodyOf(node domain.CollectionNode) *requestBody {
+	named := ""
+	for _, row := range node.Headers {
+		if row.Enabled && strings.EqualFold(strings.TrimSpace(row.Name), "Content-Type") {
+			named = strings.TrimSpace(row.Value)
+		}
+	}
+	var mime string
+	media := mediaType{}
 	switch domain.KindOf(node.BodyKind) {
-	case domain.BodyJSON:
-		if node.Body == "" {
-			return nil
-		}
-		body := mediaOf(domain.MediaJSON, jsonExample(node.Body))
-		if len(node.BodyFields) > 0 {
-			body["content"].(map[string]any)[domain.MediaJSON].(map[string]any)["schema"] = fieldsSchema(node.BodyFields)
-		}
-		return body
-	case domain.BodyXML:
-		if node.Body == "" {
-			return nil
-		}
-		return mediaOf(domain.MediaXML, node.Body)
 	case domain.BodyForm:
-		fields := formExample(node.Form)
-		if len(fields) == 0 {
+		form := &schema{Type: types{"object"}}
+		for _, row := range node.Form {
+			if !row.Enabled || strings.TrimSpace(row.Name) == "" {
+				continue
+			}
+			// A file's bytes are not the collection's to carry: the field says it takes one.
+			field := &schema{Type: types{"string"}, Format: "binary"}
+			if !row.File {
+				field = &schema{Type: types{"string"}, Example: literal(row.Value, "string")}
+			}
+			form.Properties.set(row.Name, field)
+		}
+		if len(form.Properties.names) == 0 {
 			return nil
 		}
-		return mediaOf(domain.MediaMultipart, fields)
+		mime, media.Schema = domain.MediaMultipart, form
 	case domain.BodyBinary:
 		// A file's bytes are not the collection's to carry, so a binary body has nothing to say.
 		return nil
+	case domain.BodyJSON:
+		mime = domain.MediaJSON
+		if domain.IsJSONMedia(domain.MediaTypeOf(named)) {
+			mime = named
+		}
+		media.Example = literal(node.Body, "object")
+		if len(node.BodyFields) > 0 {
+			media.Schema = fieldsSchema(node.BodyFields)
+		}
+	case domain.BodyXML:
+		mime = cmp.Or(named, domain.MediaXML)
+		media.Example = literal(node.Body, "string")
 	default:
-		if node.Body == "" {
-			return nil
-		}
-		return mediaOf(domain.MediaText, node.Body)
+		mime = cmp.Or(named, domain.MediaText)
+		media.Example = literal(node.Body, "string")
 	}
+	if media.Example == nil && media.Schema == nil {
+		return nil
+	}
+	return &requestBody{Content: map[string]mediaType{mime: media}}
 }
 
-func mediaOf(mime string, example any) map[string]any {
-	return map[string]any{
-		"content": map[string]any{mime: map[string]any{"example": example}},
+// literal is a value held as text, written as the JSON it is where the type says it is not a string;
+// text that does not parse, and `null`, stay text.
+func literal(value, kind string) json.RawMessage {
+	if value == "" {
+		return nil
 	}
-}
-
-// jsonExample is a JSON body as the value the document shows. A body that does not parse — and one
-// that parses to nothing, like `null` — is written as the text it was.
-func jsonExample(body string) any {
-	var value any
-	if err := json.Unmarshal([]byte(body), &value); err != nil || value == nil {
-		return body
+	if kind != "string" && kind != "" && value != "null" && json.Valid([]byte(value)) {
+		return json.RawMessage(value)
 	}
-	return value
-}
-
-// formExample is a form body's enabled rows as one object: a name to its value, and a file row to
-// an empty string, since a document carries no file.
-func formExample(form []domain.FormRow) map[string]any {
-	fields := map[string]any{}
-	for _, row := range form {
-		if !row.Enabled || strings.TrimSpace(row.Name) == "" {
-			continue
-		}
-		value := row.Value
-		if row.File {
-			value = ""
-		}
-		fields[row.Name] = value
-	}
-	return fields
+	encoded, _ := json.Marshal(value)
+	return encoded
 }
 
 // nodeSecurity is what one operation asks for: nothing where the document's own security already
 // says it, an empty list where the request asks for nothing, and its scheme otherwise.
-func (w *writer) nodeSecurity(auth *domain.Auth) []any {
+func (w *writer) nodeSecurity(auth *domain.Auth) []requirement {
 	if auth == nil {
 		return nil
 	}
 	if auth.Type == domain.AuthNone {
-		return []any{}
+		return []requirement{}
 	}
 	name := w.schemeName(*auth)
 	switch {
 	case name == "":
 		w.authLeftOut++
-		if len(w.security) == 0 {
+		if len(w.doc.Security) == 0 {
 			return nil
 		}
 		// Saying nothing would claim the document's scheme, which this request does not use.
-		return []any{}
+		return []requirement{}
 	case auth == w.documentAuth:
 		return nil
 	}
-	return []any{map[string]any{name: []any{}}}
+	return []requirement{{name: {}}}
 }
 
 // schemeName declares a scheme and names it: the base name if free or identical, else the first free
 // `_2`, `_3` suffix. Empty is a scheme a document has no shape for.
 func (w *writer) schemeName(auth domain.Auth) string {
-	definition := schemeDefinition(auth)
-	if definition == nil {
+	definition, ok := schemeDefinition(auth)
+	if !ok {
 		return ""
+	}
+	if w.doc.Components.SecuritySchemes == nil {
+		w.doc.Components.SecuritySchemes = map[string]securityScheme{}
 	}
 	base := schemeNames[auth.Type]
 	name := base
 	for number := 2; ; number++ {
-		existing, taken := w.schemes[name]
+		existing, taken := w.doc.Components.SecuritySchemes[name]
 		if !taken || reflect.DeepEqual(existing, definition) {
-			w.schemes[name] = definition
+			w.doc.Components.SecuritySchemes[name] = definition
 			return name
 		}
 		name = base + "_" + strconv.Itoa(number)
@@ -433,65 +350,109 @@ func (w *writer) schemeName(auth domain.Auth) string {
 }
 
 // schemeDefinition is a scheme as a document declares it, written the way the reader answers it back:
-// the same type, scheme name or key. Nil is a scheme the format has no shape for.
-func schemeDefinition(auth domain.Auth) map[string]any {
+// the same type, scheme name or key. False is a scheme the format has no shape for.
+func schemeDefinition(auth domain.Auth) (securityScheme, bool) {
 	switch auth.Type {
 	case domain.AuthBearer:
-		return map[string]any{"type": "http", "scheme": "bearer"}
+		return securityScheme{Type: "http", Scheme: "bearer"}, true
 	case domain.AuthBasic:
-		return map[string]any{"type": "http", "scheme": "basic"}
+		return securityScheme{Type: "http", Scheme: "basic"}, true
 	case domain.AuthDigest:
-		return map[string]any{"type": "http", "scheme": "digest"}
+		return securityScheme{Type: "http", Scheme: "digest"}, true
 	case domain.AuthJWT:
 		// A signed token is a bearer token to whoever reads the document, unless it goes in the query.
 		if auth.OrDefault("place") == domain.PlaceQuery {
-			return nil
+			return securityScheme{}, false
 		}
-		return map[string]any{"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+		return securityScheme{Type: "http", Scheme: "bearer", BearerFormat: "JWT"}, true
 	case domain.AuthAPIKey:
-		place := auth.Answer("place")
-		if place == "" {
-			place = domain.PlaceHeader
-		}
 		// A key field nobody filled in leaves the document a name it cannot leave out: the format
 		// demands one, and an empty one would be invalid.
-		name := auth.Answer("key")
-		if name == "" {
-			name = "api_key"
-		}
-		return map[string]any{"type": "apiKey", "name": name, "in": place}
+		return securityScheme{
+			Type: "apiKey",
+			Name: cmp.Or(auth.Answer("key"), "api_key"),
+			In:   cmp.Or(auth.Answer("place"), domain.PlaceHeader),
+		}, true
 	case domain.AuthOAuth2:
 		// One flow, the one the grant names, with the scopes the scheme holds read back as the map
 		// the format asks for.
-		scopes := map[string]any{}
+		flow := &oauthFlow{Scopes: map[string]string{}}
 		for scope := range strings.FieldsSeq(auth.Answer("scope")) {
-			scopes[scope] = ""
+			flow.Scopes[scope] = ""
 		}
 		authUrl, tokenUrl := auth.Answer("authUrl"), auth.Answer("tokenUrl")
-		var flow string
-		var body map[string]any
-		switch grant := auth.OrDefault("grant"); grant {
+		flows := &oauthFlows{}
+		switch auth.OrDefault("grant") {
 		case domain.GrantImplicit:
-			flow, body = "implicit", map[string]any{"authorizationUrl": authUrl, "scopes": scopes}
+			flow.AuthorizationURL, flows.Implicit = authUrl, flow
 		case domain.GrantPassword:
-			flow, body = "password", map[string]any{"tokenUrl": tokenUrl, "scopes": scopes}
+			flow.TokenURL, flows.Password = tokenUrl, flow
 		case domain.GrantClientCredentials:
-			flow, body = "clientCredentials", map[string]any{"tokenUrl": tokenUrl, "scopes": scopes}
+			flow.TokenURL, flows.ClientCredentials = tokenUrl, flow
 		default:
-			flow = "authorizationCode"
-			body = map[string]any{"authorizationUrl": authUrl, "tokenUrl": tokenUrl, "scopes": scopes}
+			flow.AuthorizationURL, flow.TokenURL, flows.AuthorizationCode = authUrl, tokenUrl, flow
 		}
-		return map[string]any{"type": "oauth2", "flows": map[string]any{flow: body}}
+		return securityScheme{Type: "oauth2", Flows: flows}, true
 	}
-	return nil
+	return securityScheme{}, false
 }
 
-// methodKey is one method as a path's own key. A request with no method is written as GET, which is
-// the method the tree itself gives one.
-func methodKey(method string) string {
-	method = strings.ToLower(strings.TrimSpace(method))
-	if method == "" {
-		return "get"
+// schemaFrom writes a schema back as the document would declare it.
+func schemaFrom(from domain.Schema) *schema {
+	out := &schema{
+		Format:     from.Format,
+		Nullable:   from.Nullable,
+		Deprecated: from.Deprecated,
+		Default:    literal(from.Default, from.Type),
+		Example:    literal(from.Example, from.Type),
+		Minimum:    from.Minimum,
+		Maximum:    from.Maximum,
+		MinLength:  from.MinLength,
+		MaxLength:  from.MaxLength,
+		MinItems:   from.MinItems,
+		MaxItems:   from.MaxItems,
 	}
-	return method
+	if from.Type != "" {
+		out.Type = strings.Split(from.Type, " | ")
+	}
+	if from.Type == "array" {
+		out.Items = &schema{Type: types{cmp.Or(from.Items, "string")}}
+	}
+	for _, value := range from.Enum {
+		out.Enum = append(out.Enum, literal(value, from.Type))
+	}
+	return out
+}
+
+// fieldsSchema writes a body's fields back as one schema, nesting each field under the object its
+// path names. A field whose parent is not listed before it is left out.
+func fieldsSchema(fields []domain.SchemaField) *schema {
+	root := &schema{Type: types{"object"}}
+	holders := map[string]*schema{"": root}
+	if slices.ContainsFunc(fields, func(field domain.SchemaField) bool { return strings.HasPrefix(field.Name, "[].") }) {
+		items := &schema{Type: types{"object"}}
+		root = &schema{Type: types{"array"}, Items: items}
+		holders = map[string]*schema{"[]": items}
+	}
+	for _, field := range fields {
+		parent, name := "", field.Name
+		if at := strings.LastIndexByte(field.Name, '.'); at >= 0 {
+			parent, name = field.Name[:at], field.Name[at+1:]
+		}
+		holder := holders[parent]
+		if holder == nil || name == "" {
+			continue
+		}
+		written := schemaFrom(field.Schema)
+		written.Description = field.Description
+		holder.Properties.set(name, written)
+		if field.Schema.Required {
+			holder.Required = append(holder.Required, name)
+		}
+		holders[field.Name] = written
+		if written.Items != nil {
+			holders[field.Name+"[]"] = written.Items
+		}
+	}
+	return root
 }

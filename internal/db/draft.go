@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"schemo/internal/domain"
 )
@@ -53,6 +54,30 @@ func (s *Store) SaveDraft(ctx context.Context, workspaceID string, draft domain.
 		}
 		return s.saveDraft(ctx, tx, workspaceID, storedDraft{Draft: draft, Scripts: held.Scripts})
 	})
+}
+
+// DropStrayDrafts deletes the drafts no tab can open again: those no strip names, left by a run that
+// ended before the window discarded them, and the edits of requests that are gone.
+func (s *Store) DropStrayDrafts(ctx context.Context) error {
+	_, err := s.conn(ctx).ExecContext(ctx, `
+	DELETE FROM entities
+	WHERE kind = ?
+	  AND NOT EXISTS (
+	      SELECT 1
+	      FROM entities AS strip, json_each(strip.data, '$.tabs') AS tab
+	      WHERE strip.kind = ? AND strip.workspace_id = entities.workspace_id
+	        AND entities.id = strip.workspace_id || '/' || json_extract(tab.value, '$.draftId'))
+	  AND NOT EXISTS (
+	      SELECT 1
+	      FROM entities AS request
+	      WHERE request.kind = ? AND request.workspace_id = entities.workspace_id
+	        AND request.deleted_at IS NULL
+	        AND request.id = substr(entities.id, length(entities.workspace_id) + 2))`,
+		kindDraft, kindStrip, domain.EntityRequest)
+	if err != nil {
+		return fmt.Errorf("dropping stray drafts: %w", err)
+	}
+	return nil
 }
 
 func (s *Store) DeleteDraft(ctx context.Context, workspaceID string, id domain.DraftID) error {

@@ -13,8 +13,8 @@ import (
 func (s *Store) SyncWorkspaces(ctx context.Context) ([]domain.SyncWorkspace, error) {
 	workspaces, err := queryAll(ctx, s.conn(ctx), scanSyncWorkspace, `
 	SELECT w.id, w.name, w.color, w.kind, w.remote_workspace_id, w.remote_account, w.link_pending,
-	       ifnull(y.state, 'local'), ifnull(y.last_sync_seq, 0), ifnull(y.last_history_seq, 0),
-	       ifnull(y.last_synced_at, 0), ifnull(y.error, ''), ifnull(y.attempts, 0), w.access_json
+	       ifnull(y.last_sync_seq, 0), ifnull(y.last_history_seq, 0), ifnull(y.last_synced_at, 0),
+	       w.access_json
 	FROM workspaces w
 	LEFT JOIN workspace_sync y ON y.workspace_id = w.id
 	ORDER BY w.position`)
@@ -26,14 +26,12 @@ func (s *Store) SyncWorkspaces(ctx context.Context) ([]domain.SyncWorkspace, err
 
 func scanSyncWorkspace(row rowScanner) (domain.SyncWorkspace, error) {
 	var (
-		workspace             domain.SyncWorkspace
-		state, failed, access string
+		workspace domain.SyncWorkspace
+		access    string
 	)
 	err := row.Scan(&workspace.ID, &workspace.Name, &workspace.Color, &workspace.Kind,
-		&workspace.RemoteID, &workspace.RemoteAccount, &workspace.LinkPending, &state,
-		&workspace.Cursor, &workspace.HistoryCursor, &workspace.SyncedAt, &failed,
-		&workspace.Attempts, &access)
-	workspace.State, workspace.Failed = domain.SyncState(state), domain.Code(failed)
+		&workspace.RemoteID, &workspace.RemoteAccount, &workspace.LinkPending,
+		&workspace.Cursor, &workspace.HistoryCursor, &workspace.SyncedAt, &access)
 	workspace.ReadOnly = !accessOf(access).Write
 	return workspace, err
 }
@@ -133,7 +131,7 @@ func detach(ctx context.Context, tx *writeTx, key string) error {
 		}
 		if _, err := tx.ExecContext(ctx, `
 		UPDATE workspace_sync
-		SET state = 'local', last_history_seq = 0, error = ''
+		SET last_history_seq = 0, last_synced_at = 0
 		WHERE workspace_id = ?`, id); err != nil {
 			return err
 		}

@@ -35,10 +35,10 @@ export function CreateCollection(name: string, description: string, parentID: st
 }
 
 /**
- * CreateNode adds a request at the end of a level and returns the new row with the tree.
+ * CreateNode adds an empty request at the end of a level and returns the new row.
  */
-export function CreateNode($in: $models.RequestDraft): $CancellablePromise<domain$0.CollectionNode> {
-    return $Call.ByID(382650573, $in);
+export function CreateNode(collectionID: string, name: string, method: string): $CancellablePromise<domain$0.CollectionNode> {
+    return $Call.ByID(382650573, collectionID, name, method);
 }
 
 /**

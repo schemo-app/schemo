@@ -10,31 +10,25 @@ import (
 // A $ref is a URI reference (RFC 6901 §6): the characters a URI may not carry are percent-encoded in
 // it, and a slash inside a key is ~1.
 func TestAReferenceIsReadAsAURIFragmentOfAJSONPointer(t *testing.T) {
-	document := func() map[string]any {
-		return map[string]any{
-			"components": map[string]any{"schemas": map[string]any{
-				"My Model": map[string]any{"type": "object"},
-				"a/b":      map[string]any{"type": "string"},
-				"100%":     map[string]any{"type": "integer"},
-			}},
-			"list": []any{map[string]any{"type": "array"}},
-		}
-	}
+	document := newRefs([]byte(`{
+		"components": {"schemas": {
+			"My Model": {"type": "object"},
+			"a/b": {"type": "string"},
+			"100%": {"type": "integer"}}},
+		"list": [{"type": "array"}]}`))
 	for ref, want := range map[string]string{
 		"#/components/schemas/My%20Model": "object",
 		"#/components/schemas/a~1b":       "string",
 		"#/components/schemas/100%25":     "integer",
 		"#/list/0":                        "array",
 	} {
-		root := document()
-		holder := map[string]any{"schema": map[string]any{"$ref": ref}}
-		if skipped := resolve(holder, root); skipped != 0 {
-			t.Errorf("%s: %d references not followed", ref, skipped)
-			continue
+		found := document.schema(ref)
+		if found == nil || found.kind() != want {
+			t.Errorf("%s: schema = %+v, want %s", ref, found, want)
 		}
-		if got := holder["schema"].(map[string]any)["type"]; got != want {
-			t.Errorf("%s: type = %v, want %s", ref, got, want)
-		}
+	}
+	if missed := document.missed(); missed != 0 {
+		t.Errorf("%d references not followed", missed)
 	}
 }
 
@@ -120,12 +114,18 @@ func TestDenselyLinkedSchemasStayBounded(t *testing.T) {
 	}
 }
 
+// A reference that leads nowhere is counted once, however often the document uses it.
 func TestAReferenceThatLeadsNowhereIsCounted(t *testing.T) {
-	root := map[string]any{"list": []any{map[string]any{"type": "array"}}}
-	for _, ref := range []string{"#/list/01", "#/list/1", "#/list/-", "#/missing", "#/bad%zz", "other.json#/a"} {
-		holder := map[string]any{"schema": map[string]any{"$ref": ref}}
-		if skipped := resolve(holder, root); skipped != 1 {
-			t.Errorf("%s: %d references not followed, want 1", ref, skipped)
+	document := newRefs([]byte(`{"list": [{"type": "array"}]}`))
+	refs := []string{"#/list/01", "#/list/1", "#/list/-", "#/missing", "#/bad%zz", "other.json#/a"}
+	for range 2 {
+		for _, ref := range refs {
+			if found := document.schema(ref); found != nil {
+				t.Errorf("%s: schema = %+v, want none", ref, found)
+			}
 		}
+	}
+	if missed := document.missed(); missed != len(refs) {
+		t.Errorf("missed = %d, want %d", missed, len(refs))
 	}
 }

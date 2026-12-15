@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"schemo/internal/domain"
@@ -104,7 +105,9 @@ func (s *Collections) withRowIDs(node domain.CollectionNode) domain.CollectionNo
 	return node
 }
 
-// Full reads a collection, or one request, with every body, for an export. It also names the
+// Full reads a collection, or one request, with every body, for an export. A folder or a request
+// carries what it inherits — the authorization it goes out under and the variables of the levels
+// over it — since a file holding it alone would otherwise leave that behind. It also names the
 // top-level collection it sits in, since environment blocks are keyed by that one.
 //
 //wails:ignore
@@ -132,13 +135,35 @@ func (s *Collections) full(ctx context.Context, workspace, id string) (domain.Co
 	at, ok := domain.Find(tree, id)
 	if ok && at.Collection != nil {
 		full, err := s.fullCollection(ctx, *at.Collection)
+		full.Auth = at.Auth()
+		full.Variables = withAbove(at.Variables(), full.Variables)
 		return full, at.Root(), err
 	}
 	node, err := s.store.Node(ctx, id)
 	if err != nil {
 		return domain.Collection{}, "", err
 	}
-	return domain.Collection{Name: node.Name, Items: []domain.CollectionNode{node}}, at.Root(), nil
+	return domain.Collection{
+		Name:      node.Name,
+		Auth:      at.Inherited(),
+		Variables: withAbove(at.Variables(), nil),
+		Items:     []domain.CollectionNode{node},
+	}, at.Root(), nil
+}
+
+// withAbove is a level's own variables, then those of the levels over it that it does not name, the
+// nearest level first: the values its requests resolve against.
+func withAbove(above, own []domain.Variable) []domain.Variable {
+	out := slices.Clone(own)
+	for _, variable := range slices.Backward(above) {
+		if !slices.ContainsFunc(out, func(held domain.Variable) bool { return held.Name == variable.Name }) {
+			out = append(out, variable)
+		}
+	}
+	for index := range out {
+		out[index].Position = index + 1
+	}
+	return out
 }
 
 // fullCollection fills in the requests the tree reads without their bodies.

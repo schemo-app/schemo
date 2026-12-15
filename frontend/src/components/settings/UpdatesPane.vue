@@ -2,9 +2,9 @@
 import { computed, onMounted, ref } from 'vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSection from './SettingsSection.vue'
+import SettingsSwitch from './SettingsSwitch.vue'
 import Segment from '../ui/Segment.vue'
 import Button from '../ui/Button.vue'
-import Switch from '../ui/Switch.vue'
 import WhatsNewSheet from './WhatsNewSheet.vue'
 import { UpdateChannel } from '../../../bindings/schemo/internal/domain'
 import { useAppInfo } from '../../composables/useAppInfo'
@@ -17,7 +17,7 @@ import logoUrl from '../../assets/logo.svg'
 
 // What the app is right now, which releases it may be offered, and whether it looks for them on its
 // own. The card at the top is the app itself, with the two things a person does about that.
-const { loadSettings, saveOrToast } = useSettings()
+const { loadSettings, write } = useSettings()
 const { phase, latest, available, notes, checkedAt, error, check, openWindow, checkIfRequested } = useUpdateCheck()
 
 const { name: appName, version, build } = useAppInfo()
@@ -141,23 +141,21 @@ onMounted(() => {
           :grow="false"
           :options="channels"
           :value="channel"
-          @pick="saveOrToast({ updateChannel: $event as UpdateChannel })"
+          @pick="write({ updateChannel: $event as UpdateChannel })"
         />
       </SettingsRow>
-      <SettingsRow :title="t('settings.checkAutomatically')" :note="lastChecked">
-        <Switch
-          :model-value="autoCheck"
-          :aria-label="t('settings.checkAutomatically')"
-          @update:model-value="saveOrToast({ updateCheckAuto: $event })"
-        />
-      </SettingsRow>
-      <SettingsRow :title="t('settings.autoDownload')" :note="t('settings.autoDownloadNote')">
-        <Switch
-          :model-value="autoDownload"
-          :aria-label="t('settings.autoDownload')"
-          @update:model-value="saveOrToast({ updateDownloadAuto: $event })"
-        />
-      </SettingsRow>
+      <SettingsSwitch
+        :title="t('settings.checkAutomatically')"
+        :note="lastChecked"
+        :model-value="autoCheck"
+        @update:model-value="write({ updateCheckAuto: $event })"
+      />
+      <SettingsSwitch
+        :title="t('settings.autoDownload')"
+        :note="t('settings.autoDownloadNote')"
+        :model-value="autoDownload"
+        @update:model-value="write({ updateDownloadAuto: $event })"
+      />
     </SettingsSection>
 
     <WhatsNewSheet

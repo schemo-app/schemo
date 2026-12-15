@@ -158,7 +158,7 @@ function resetPaneHeight() {
         empty-key="request.docs.emptyRequest"
       />
       <div v-else-if="open === 'scripts'" class="scripts-pane">
-        <ScriptsPane :source compact />
+        <ScriptsPane :source />
       </div>
     </div>
 

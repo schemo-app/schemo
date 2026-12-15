@@ -617,8 +617,7 @@
     "parseError": {
       "no-url": "o comando não contém nenhum endereço",
       "bad-quotes": "há aspas sem fechar",
-      "leftover": "alguns argumentos não foram entendidos — verifique as opções do comando",
-      "unsupported-multipart": "o envio de arquivos (multipart) não é suportado"
+      "leftover": "alguns argumentos não foram entendidos — verifique as opções do comando"
     },
     "missingHeader": "Não definida — {n}",
     "missingNote": "Uma string vazia será enviada no lugar do valor.",
@@ -1683,7 +1682,8 @@
       "serverRefused": "O servidor recusou a requisição.",
       "signInFailed": "O login não foi concluído.",
       "skippedTemplateTag": "As tags de template do Insomnia foram mantidas como texto.",
-      "skippedVariableClash": "Uma variável cujo nome já existia manteve o primeiro valor."
+      "skippedVariableClash": "Uma variável cujo nome já existia manteve o primeiro valor.",
+      "skippedCommand": "Os comandos que não puderam ser lidos foram deixados de fora."
     },
     "features": {
       "shared_spaces": "espaços de trabalho compartilhados",

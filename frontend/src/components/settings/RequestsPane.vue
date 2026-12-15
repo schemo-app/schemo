@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSection from './SettingsSection.vue'
+import SettingsSwitch from './SettingsSwitch.vue'
 import ClearHistorySheet from './ClearHistorySheet.vue'
 import Segment from '../ui/Segment.vue'
 import Input from '../ui/Input.vue'
@@ -17,7 +18,7 @@ import { isComposing } from '../../lib/keys'
 
 // How the app sends what a person asks and what it keeps of it. Every field is committed as it is
 // left — there is no Save here to forget.
-const { loadSettings, save } = useSettings()
+const { loadSettings, write } = useSettings()
 const { withNotice } = useSheetNotice()
 
 const sent = useSetting('requests')
@@ -56,20 +57,20 @@ function syncNumbers() {
   hops.value = String(sent.value.maxRedirects)
 }
 
-async function write(patch: SettingsPatch['requests']) {
-  await withNotice(() => save({ requests: patch }))
+async function setRequests(patch: SettingsPatch['requests']) {
+  await write({ requests: patch })
 }
 
 function commitTimeout() {
   const seconds = Number.parseInt(timeout.value.trim() || '0', 10)
   if (!Number.isFinite(seconds) || seconds === sent.value.timeout) return
-  void write({ timeout: seconds })
+  void setRequests({ timeout: seconds })
 }
 
 function commitHops() {
   const wanted = Number.parseInt(hops.value.trim() || '0', 10)
   if (!Number.isFinite(wanted) || wanted === sent.value.maxRedirects) return
-  void write({ maxRedirects: wanted })
+  void setRequests({ maxRedirects: wanted })
 }
 
 // The name the app goes by when nobody has written another: Go's answer, shown as the field's own
@@ -81,7 +82,7 @@ const agent = computed(() => sent.value.userAgent || defaultAgent.value)
 // send back the name it was drawn with, and leaving a field alone is not a change to it.
 function commitAgent(event: Event) {
   const wanted = (event.target as HTMLInputElement).value.trim()
-  if (wanted !== agent.value) void write({ userAgent: wanted })
+  if (wanted !== agent.value) void setRequests({ userAgent: wanted })
 }
 
 async function readHistory() {
@@ -93,7 +94,7 @@ async function readHistory() {
 }
 
 async function changeRetention(value: string) {
-  await withNotice(() => save({ historyRetention: value as Retention }))
+  await write({ historyRetention: value as Retention })
   // The window that shortened it is the one that has to show the result: the records the rule just
   // dropped are exactly what the line beside this segment counts.
   await readHistory()
@@ -151,17 +152,16 @@ onMounted(() => {
         <Switch
           :model-value="sent.followRedirects"
           :aria-label="t('settings.redirects')"
-          @update:model-value="write({ followRedirects: !!$event })"
+          @update:model-value="setRequests({ followRedirects: !!$event })"
         />
       </SettingsRow>
 
-      <SettingsRow :title="t('settings.cookies')" :note="t('settings.cookiesNote')">
-        <Switch
-          :model-value="sent.cookies"
-          :aria-label="t('settings.cookies')"
-          @update:model-value="write({ cookies: !!$event })"
-        />
-      </SettingsRow>
+      <SettingsSwitch
+        :title="t('settings.cookies')"
+        :note="t('settings.cookiesNote')"
+        :model-value="sent.cookies"
+        @update:model-value="setRequests({ cookies: $event })"
+      />
 
       <SettingsRow :title="t('settings.httpVersion')" :note="t('settings.httpVersionNote')">
         <Segment
@@ -169,7 +169,7 @@ onMounted(() => {
           :grow="false"
           :options="versions"
           :value="sent.httpVersion"
-          @pick="write({ httpVersion: $event as HTTPVersion })"
+          @pick="setRequests({ httpVersion: $event as HTTPVersion })"
         />
       </SettingsRow>
     </SettingsSection>
@@ -188,21 +188,19 @@ onMounted(() => {
         />
       </SettingsRow>
 
-      <SettingsRow :title="t('settings.acceptEncoding')" :note="t('settings.acceptEncodingNote')">
-        <Switch
-          :model-value="sent.acceptEncoding"
-          :aria-label="t('settings.acceptEncoding')"
-          @update:model-value="write({ acceptEncoding: !!$event })"
-        />
-      </SettingsRow>
+      <SettingsSwitch
+        :title="t('settings.acceptEncoding')"
+        :note="t('settings.acceptEncodingNote')"
+        :model-value="sent.acceptEncoding"
+        @update:model-value="setRequests({ acceptEncoding: $event })"
+      />
 
-      <SettingsRow :title="t('settings.showAuto')" :note="t('settings.showAutoNote')">
-        <Switch
-          :model-value="sent.showAuto"
-          :aria-label="t('settings.showAuto')"
-          @update:model-value="write({ showAuto: !!$event })"
-        />
-      </SettingsRow>
+      <SettingsSwitch
+        :title="t('settings.showAuto')"
+        :note="t('settings.showAutoNote')"
+        :model-value="sent.showAuto"
+        @update:model-value="setRequests({ showAuto: $event })"
+      />
     </SettingsSection>
 
     <SettingsSection :label="t('settings.sec.history')" :note="t('settings.historyNote')">

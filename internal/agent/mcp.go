@@ -9,13 +9,16 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"schemo/internal/domain"
-	"schemo/internal/platform"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"schemo/internal/domain"
+	"schemo/internal/platform"
+	"schemo/internal/request"
+	"schemo/internal/workspace"
 )
 
 // Event topics. One says the server's own state moved — running, busy on its port, who has called —
@@ -45,32 +48,41 @@ type MCPStatus struct {
 // MCP is the app's MCP server: a loopback listener, a token guard and the agent policy. Apply is the
 // only way its state changes.
 type MCP struct {
-	tools    Tools
+	app      appTools
 	notifier domain.Notifier
-	build    platform.BuildInfo
 
 	mcp      *sdk.Server
+	tools    []*tool
 	guard    *guard
 	agents   *agentRegistry
 	confirms *confirmations
 
 	policy atomic.Pointer[domain.MCPSettings]
 
-	mu       sync.Mutex
-	http     *http.Server
-	listener net.Listener
-	// listenPort is the port the listener is actually on, which is not the configured one until a
-	// listener is opened: a change of port is what the two disagreeing means.
-	listenPort int
-	port       int
-	busy       bool
+	// mu covers what Apply changes as one: the listener, the offered tools and the policy.
+	mu   sync.Mutex
+	http *http.Server // nil while nothing listens
+	busy bool
 }
 
 // NewMCP is the server as an object: nothing listens until Apply says so.
-func NewMCP(tools Tools, notifier domain.Notifier, build platform.BuildInfo) *MCP {
-	s := &MCP{tools: tools, notifier: notifier, build: build}
-	s.confirms = newConfirmations()
-	s.agents = newAgentRegistry(s.publishChanged)
+func NewMCP(
+	workspaces *workspace.Workspaces,
+	collections *workspace.Collections,
+	environments *workspace.Environments,
+	runs *request.Runs,
+	history *request.History,
+	notifier domain.Notifier,
+	build platform.BuildInfo,
+) *MCP {
+	s := &MCP{
+		app: appTools{
+			workspaces: workspaces, collections: collections, environments: environments, runs: runs, history: history,
+		},
+		notifier: notifier,
+		confirms: newConfirmations(notifier),
+		agents:   newAgentRegistry(),
+	}
 	s.mcp = sdk.NewServer(&sdk.Implementation{
 		Name:    build.Slug,
 		Title:   build.Name,
@@ -82,8 +94,7 @@ func NewMCP(tools Tools, notifier domain.Notifier, build platform.BuildInfo) *MC
 			"credentials and omit masked fields when editing. Sending uses stored authorization " +
 			"and variables, makes real network calls, and may require approval in the app.",
 	})
-	s.registerReadTools()
-	s.registerWorkspaceReads()
+	s.tools = s.toolList()
 
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", sdk.NewStreamableHTTPHandler(
@@ -101,37 +112,25 @@ func NewMCP(tools Tools, notifier domain.Notifier, build platform.BuildInfo) *MC
 // Apply sets the policy and the listener. A taken port is state the window shows, not an error.
 //
 //wails:ignore
-func (s *MCP) Apply(settings domain.MCPSettings) error {
+func (s *MCP) Apply(settings domain.MCPSettings) {
+	s.mu.Lock()
+	held := s.policyNow()
 	s.policy.Store(&settings)
 	s.guard.set(settings.Token)
-	s.setSendTool(settings.Mode == domain.MCPSend)
-	s.setWriteTools(settings.Write)
-
-	s.mu.Lock()
-	switch {
-	case !settings.Enabled:
-		s.stopLocked()
-	case s.listener != nil && s.listenPort == settings.Port:
-		// Already where it should be: the token and the policy above are the only things that moved.
-	default:
-		s.stopLocked()
-		s.startLocked(settings.Port)
+	if held.Token != settings.Token {
+		// A new token ends every agent that was speaking through the old one.
+		s.agents.reset()
 	}
-	s.port = settings.Port
+	s.offerTools(settings)
+	if !settings.Enabled || s.http == nil || held.Port != settings.Port {
+		s.stopLocked()
+		if settings.Enabled {
+			s.startLocked(settings.Port)
+		}
+	}
 	s.mu.Unlock()
 
-	// The event is published outside the lock: Status reads it, and a lock held across its own
-	// reader is a deadlock rather than a state.
-	s.publishChanged()
-	return nil
-}
-
-// Rotate takes a fresh token and drops every connection made with the old one.
-//
-//wails:ignore
-func (s *MCP) Rotate(token string) {
-	s.guard.set(token)
-	s.agents.reset()
+	// Told outside the lock, which Status takes to answer.
 	s.publishChanged()
 }
 
@@ -148,19 +147,14 @@ func (s *MCP) Disconnect(id string) bool {
 // Answer delivers the window's decision on a send that is waiting for it.
 func (s *MCP) Answer(id string, allow bool) { s.confirms.answer(id, allow) }
 
-// Shutdown stops the listener and everything that was speaking through it.
-//
-//wails:ignore
-func (s *MCP) Shutdown(context.Context) error {
+// ServiceShutdown is Wails' hook: it stops the listener and everything that was speaking through it. A
+// client holding a call open does not hold the app's exit.
+func (s *MCP) ServiceShutdown() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stopLocked()
 	return nil
 }
-
-// ServiceShutdown is Wails' hook for Shutdown: a client holding a call open does not hold the
-// app's exit.
-func (s *MCP) ServiceShutdown() error { return s.Shutdown(context.Background()) }
 
 func (s *MCP) startLocked(port int) {
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
@@ -171,9 +165,6 @@ func (s *MCP) startLocked(port int) {
 		log.Printf("[mcp] cannot listen on 127.0.0.1:%d: %v", port, err)
 		return
 	}
-	s.busy = false
-	s.listener = listener
-	s.listenPort = port
 	s.http = &http.Server{
 		Handler:           s.guard,
 		ReadHeaderTimeout: domain.LoopbackHeaderTimeout,
@@ -199,7 +190,7 @@ func (s *MCP) stopLocked() {
 	if err := s.http.Shutdown(ctx); err != nil {
 		_ = s.http.Close()
 	}
-	s.http, s.listener = nil, nil
+	s.http = nil
 	s.agents.reset()
 }
 
@@ -214,31 +205,13 @@ func (s *MCP) policyNow() domain.MCPSettings {
 // Status is the server as the window draws it.
 func (s *MCP) Status() MCPStatus {
 	s.mu.Lock()
-	running := s.listener != nil
-	port, busy := s.port, s.busy
-	s.mu.Unlock()
-	return MCPStatus{Running: running, Port: port, Busy: busy, Agents: s.agents.list()}
+	defer s.mu.Unlock()
+	return MCPStatus{
+		Running: s.http != nil, Port: s.policyNow().Port, Busy: s.busy, Agents: s.agents.list(),
+	}
 }
 
 func (s *MCP) publishChanged() { s.notifier.Publish(TopicChanged, s.Status()) }
-
-func (s *MCP) publishConfirm(ask ConfirmRequest) {
-	s.notifier.Publish(TopicConfirm, ask)
-}
-
-// Tools is what the server may ask the app. Answers come pre-masked for an agent, so the policy stays
-// in this package.
-type Tools interface {
-	WorkspaceTools
-	Workspaces(ctx context.Context) ([]Workspace, error)
-	Collections(ctx context.Context, workspaceID string) ([]Collection, error)
-	Requests(ctx context.Context, collectionID string) ([]Request, error)
-	Request(ctx context.Context, id string) (Request, error)
-	History(ctx context.Context, workspaceID string, limit int) ([]HistoryRow, error)
-	Response(ctx context.Context, recordID string) (Response, error)
-	// Send makes a real call with the app's inheritance and auth, recording the agent's name in history.
-	Send(ctx context.Context, requestID string, agent string) (Response, error)
-}
 
 // Workspace is one workspace as an agent addresses it.
 type Workspace struct {

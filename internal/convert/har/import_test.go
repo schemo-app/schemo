@@ -57,7 +57,7 @@ func TestImportReadsAPostedBody(t *testing.T) {
 		t.Fatalf("Import: %v", err)
 	}
 	created := doc.Collections[0].Items[1]
-	if created.Body != "{\"data\":{\"type\":\"cart-items\"}}" || created.BodyKind != domain.BodyRaw {
+	if created.Body != "{\"data\":{\"type\":\"cart-items\"}}" || created.BodyKind != domain.BodyJSON {
 		t.Errorf("body = %+v, want the text the log holds", created)
 	}
 	if created.Name != "https://api.example.com/v1/cart/items" {

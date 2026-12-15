@@ -39,7 +39,7 @@ func graphQLBody(input parts, masked bool) (string, error) {
 func graphQLRecord(body string, in SendInput) (string, *domain.ReplayOptions, string) {
 	query, options := graphQLReplay(body)
 	if options == nil {
-		query, options = graphQLReplay(in.MaskedBody)
+		query, options = graphQLReplay(in.Stored.Body)
 	}
 	if options != nil && options.OperationName != "" {
 		return query, options, options.OperationName

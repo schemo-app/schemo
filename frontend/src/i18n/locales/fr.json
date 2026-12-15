@@ -617,8 +617,7 @@
     "parseError": {
       "no-url": "la commande ne contient aucune adresse",
       "bad-quotes": "un guillemet n’est pas fermé",
-      "leftover": "certains arguments n’ont pas été compris — vérifiez les options de la commande",
-      "unsupported-multipart": "l’envoi de fichiers (multipart) n’est pas pris en charge"
+      "leftover": "certains arguments n’ont pas été compris — vérifiez les options de la commande"
     },
     "missingHeader": "Non définie — {n}",
     "missingNote": "Une chaîne vide sera envoyée à la place de la valeur.",
@@ -1683,7 +1682,8 @@
       "serverRefused": "Le serveur a refusé la requête.",
       "signInFailed": "La connexion n’a pas abouti.",
       "skippedTemplateTag": "Les balises de modèle Insomnia ont été conservées sous forme de texte.",
-      "skippedVariableClash": "Une variable dont le nom était déjà pris a conservé sa première valeur."
+      "skippedVariableClash": "Une variable dont le nom était déjà pris a conservé sa première valeur.",
+      "skippedCommand": "Les commandes illisibles ont été laissées de côté."
     },
     "features": {
       "shared_spaces": "Les espaces de travail partagés",

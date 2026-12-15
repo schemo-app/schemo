@@ -36,8 +36,8 @@ func (f searchFixture) collection(name string) string {
 
 func (f searchFixture) request(collectionID, url string) {
 	f.t.Helper()
-	if _, err := f.collections.CreateNode(f.t.Context(),
-		RequestDraft{CollectionID: collectionID, Name: url, URL: url}); err != nil {
+	if _, err := f.collections.AddNode(f.t.Context(),
+		domain.CollectionNode{CollectionID: collectionID, Name: url, URL: url}); err != nil {
 		f.t.Fatal(err)
 	}
 }

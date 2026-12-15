@@ -85,3 +85,21 @@ func TestARedirectCarriesTheJarBetweenHops(t *testing.T) {
 		t.Errorf("jar = %+v, %v; want both cookies kept", jar, err)
 	}
 }
+
+// A link of a response is asked for with the headers that response was asked with, and filled in with
+// nothing but what they say.
+func TestFollowingALinkCarriesTheHeaders(t *testing.T) {
+	seen := make(chan *http.Request, 1)
+	api := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { seen <- r }))
+	defer api.Close()
+	device := newDevice(t)
+
+	headers := []domain.HeaderPair{{Name: "X-Key", Value: "1"}}
+	if _, err := device.Drafts.Follow(t.Context(), api.URL+"/next?page=2", headers); err != nil {
+		t.Fatal(err)
+	}
+	device.eventually("record", func() bool { return device.events.count(request.TopicRequestFinished) == 1 })
+	if r := <-seen; r.Method != http.MethodGet || r.URL.String() != "/next?page=2" || r.Header.Get("X-Key") != "1" {
+		t.Errorf("followed as %s %s %v", r.Method, r.URL, r.Header)
+	}
+}

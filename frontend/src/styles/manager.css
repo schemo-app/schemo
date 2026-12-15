@@ -32,3 +32,39 @@
   @apply flex-1 min-w-0 text-12 text-text-tertiary;
   line-height: 1.5;
 }
+
+/* Fields in a pane: a label over its control, side by side in a pair, the tight one as wide as its
+   content. The compact panes stand them closer. */
+.manager-body .pair {
+  @apply flex items-start;
+  gap: 24px;
+}
+
+.manager-body.compact .pair {
+  @apply items-end;
+  gap: 0.875rem;
+}
+
+.manager-body .field {
+  @apply flex flex-col gap-2 min-w-0;
+}
+
+.manager-body.compact .field {
+  @apply gap-1.5;
+}
+
+.manager-body .pair > .field {
+  @apply flex-1;
+}
+
+.manager-body .pair > .field.tight {
+  @apply flex-none;
+}
+
+.manager-body .field-label {
+  @apply section-label;
+}
+
+.manager-body .field-hint {
+  @apply text-12 text-text-tertiary;
+}

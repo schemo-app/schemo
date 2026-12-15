@@ -41,7 +41,7 @@ onMounted(clearNotice)
 </script>
 
 <template>
-  <TwoPaneSheet :title="t('environments.title')" :width="920" split-header :cancel-top="cancelTop" @close="emit('close')">
+  <TwoPaneSheet :title="t('environments.title')" :cancel-top="cancelTop" @close="emit('close')">
     <EnvironmentList />
     <EnvironmentDetailPane
       ref="detail"

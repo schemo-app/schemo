@@ -74,11 +74,11 @@ async function openSection(section: CollectionSection) {
   collections.pendingSection = section
 }
 
-// Open requests copy their current edits; a closed request is read without changing the tab strip.
+// A request is copied with its unsaved edits, and reading a closed one does not change the tab strip.
 async function copyAs(format: Format) {
   const workspace = workspaces.activeId
   const draft = draftById(row.id as DraftID) ??
-    (await callOrToast(Drafts.OpenNode(row.id), 'collections.readFailed'))?.draft
+    (await callOrToast(Drafts.Open(row.id as DraftID), 'collections.readFailed'))?.draft
   if (!draft || workspaces.activeId !== workspace) return
   const answer = await callOrToast(Drafts.CopyAs(draft, format), 'response.copyFailed')
   if (!answer || workspaces.activeId !== workspace) return

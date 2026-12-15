@@ -3,7 +3,7 @@
 
 /**
  * Drafts is bound to the window as it is. The interfaces it holds are the boundaries a test
- * replaces: the network, the file system, the cookie jar and the values of the variables.
+ * replaces: the network, the file system and the values of the variables.
  * @module
  */
 
@@ -45,7 +45,7 @@ export function ChooseSchemaFolder(title: string): $CancellablePromise<string> {
 }
 
 /**
- * Copy writes a new tab's draft from another tab's or from a saved request, for a duplicated tab.
+ * Copy writes a new tab's draft from another tab's, unsaved edits included, for a duplicated tab.
  */
 export function Copy($from: domain$0.DraftID, to: domain$0.DraftID): $CancellablePromise<void> {
     return $Call.ByID(3571509759, $from, to);
@@ -75,10 +75,18 @@ export function DescribeRPCSchema(descriptors: string): $CancellablePromise<$mod
 }
 
 /**
- * Discard deletes the draft of a closed tab.
+ * Discard deletes the draft of a closed tab, or the unsaved edits of a saved request.
  */
-export function Discard(id: domain$0.DraftID): $CancellablePromise<void> {
-    return $Call.ByID(2288853108, id);
+export function Discard(workspace: string, id: domain$0.DraftID): $CancellablePromise<void> {
+    return $Call.ByID(2288853108, workspace, id);
+}
+
+/**
+ * Follow asks for an address found in a response, with the headers that response was asked with, and
+ * leaves every draft as it is.
+ */
+export function Follow(url: string, headers: domain$0.HeaderPair[] | null): $CancellablePromise<string> {
+    return $Call.ByID(142239871, url, headers);
 }
 
 /**
@@ -128,17 +136,11 @@ export function ObtainAuth(d: domain$0.Draft): $CancellablePromise<void> {
 }
 
 /**
- * Open reads a tab's draft. A tab whose draft was never written starts on an empty GET.
+ * Open reads the draft of a tab. With nothing written down, a saved request's starts as the request
+ * and any other as an empty GET.
  */
-export function Open(id: domain$0.DraftID): $CancellablePromise<domain$0.Draft> {
+export function Open(id: domain$0.DraftID): $CancellablePromise<$models.Editor> {
     return $Call.ByID(3899176122, id);
-}
-
-/**
- * OpenNode is a saved request and the draft its editor starts from.
- */
-export function OpenNode(id: string): $CancellablePromise<$models.NodeEditor> {
-    return $Call.ByID(566976246, id);
 }
 
 /**
@@ -166,16 +168,16 @@ export function Preview(d: domain$0.Draft): $CancellablePromise<$models.Preview>
 }
 
 /**
- * Save writes a tab's draft down. Only a tab's draft is kept: a saved request's draft becomes the
- * request through SaveNode and nothing else.
+ * Save writes a draft down in the workspace it was opened in, which may no longer be the open one.
+ * A workspace that is gone took its drafts with it, so nothing is left to write.
  */
-export function Save(d: domain$0.Draft): $CancellablePromise<void> {
-    return $Call.ByID(1623387967, d);
+export function Save(workspace: string, d: domain$0.Draft): $CancellablePromise<void> {
+    return $Call.ByID(1623387967, workspace, d);
 }
 
 /**
- * SaveAsNewCollection creates a collection with the draft as its first request, in one call so no
- * empty collection is left on failure.
+ * SaveAsNewCollection creates a collection with the draft as its first request: both or neither, so
+ * no empty collection is left on failure.
  */
 export function SaveAsNewCollection(collectionName: string, name: string, d: domain$0.Draft): $CancellablePromise<domain$0.CollectionNode> {
     return $Call.ByID(659544467, collectionName, name, d);
@@ -189,10 +191,11 @@ export function SaveAsNode(collectionID: string, name: string, d: domain$0.Draft
 }
 
 /**
- * SaveNode writes an edited draft back into the request it was opened from. The node keeps what
- * the editor does not own: its name, its position and when it was made.
+ * SaveNode writes an edited draft back into the request it was opened from, and the draft has nothing
+ * left to keep. The node keeps what the editor does not own: its name, its position and when it was
+ * made.
  */
-export function SaveNode(d: domain$0.Draft): $CancellablePromise<$models.NodeEditor> {
+export function SaveNode(d: domain$0.Draft): $CancellablePromise<$models.Editor> {
     return $Call.ByID(149722367, d);
 }
 
@@ -209,12 +212,4 @@ export function Send(d: domain$0.Draft): $CancellablePromise<string> {
  */
 export function SendMessage(id: string, message: domain$0.SavedMessage): $CancellablePromise<void> {
     return $Call.ByID(865370391, id, message);
-}
-
-/**
- * SendSeed sends a request that is in no tab and no tree (a history row sent again, say), and
- * leaves every draft as it is.
- */
-export function SendSeed(seed: $models.Seed): $CancellablePromise<string> {
-    return $Call.ByID(3262229109, seed);
 }

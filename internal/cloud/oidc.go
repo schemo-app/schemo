@@ -22,10 +22,8 @@ import (
 // Me is the account as the server describes it, including this device's session id. The plan is
 // asked separately.
 func (c *OIDC) Me(ctx context.Context, address, access string) (domain.Account, error) {
-	answer, err := callAccount(c, ctx, address, access,
-		func(ctx context.Context, client accountv1.AccountServiceClient) (*accountv1.MeResponse, error) {
-			return client.Me(ctx, &accountv1.MeRequest{})
-		})
+	answer, err := callAccount(c, ctx, address, access, accountv1.AccountServiceClient.Me,
+		&accountv1.MeRequest{})
 	if err != nil {
 		return domain.Account{}, err
 	}
@@ -40,39 +38,8 @@ func (c *OIDC) Me(ctx context.Context, address, access string) (domain.Account, 
 }
 
 func (c *OIDC) Sessions(ctx context.Context, address, access string) ([]domain.Session, error) {
-	answer, err := callAccount(c, ctx, address, access,
-		func(ctx context.Context,
-			client accountv1.AccountServiceClient) (*accountv1.ListSessionsResponse, error) {
-			return client.ListSessions(ctx, &accountv1.ListSessionsRequest{})
-		})
-	if err != nil {
-		return nil, err
-	}
-	return sessions(answer.GetSessions()), nil
-}
-
-// EndSession ends one device. The answer is the list that is left, so that the window redraws
-// without asking again.
-func (c *OIDC) EndSession(ctx context.Context, address, access, sessionID string) (
-	[]domain.Session, error) {
-	answer, err := callAccount(c, ctx, address, access,
-		func(ctx context.Context,
-			client accountv1.AccountServiceClient) (*accountv1.EndSessionResponse, error) {
-			return client.EndSession(ctx,
-				accountv1.EndSessionRequest_builder{SessionId: sessionID}.Build())
-		})
-	if err != nil {
-		return nil, err
-	}
-	return sessions(answer.GetSessions()), nil
-}
-
-func (c *OIDC) EndOthers(ctx context.Context, address, access string) ([]domain.Session, error) {
-	answer, err := callAccount(c, ctx, address, access,
-		func(ctx context.Context,
-			client accountv1.AccountServiceClient) (*accountv1.EndOtherSessionsResponse, error) {
-			return client.EndOtherSessions(ctx, &accountv1.EndOtherSessionsRequest{})
-		})
+	answer, err := callAccount(c, ctx, address, access, accountv1.AccountServiceClient.ListSessions,
+		&accountv1.ListSessionsRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -82,22 +49,16 @@ func (c *OIDC) EndOthers(ctx context.Context, address, access string) ([]domain.
 // SignOut ends this device's session on the server. It is called on the way out and its answer is
 // nothing: the app has already decided to forget the account.
 func (c *OIDC) SignOut(ctx context.Context, address, access string) error {
-	_, err := callAccount(c, ctx, address, access,
-		func(ctx context.Context,
-			client accountv1.AccountServiceClient) (*accountv1.SignOutResponse, error) {
-			return client.SignOut(ctx, &accountv1.SignOutRequest{})
-		})
+	_, err := callAccount(c, ctx, address, access, accountv1.AccountServiceClient.SignOut,
+		&accountv1.SignOutRequest{})
 	return err
 }
 
 // DeleteAccount purges the account and its sessions, leaving the typed-address confirmation empty:
 // the app confirms in its own window.
 func (c *OIDC) DeleteAccount(ctx context.Context, address, access string) error {
-	_, err := callAccount(c, ctx, address, access,
-		func(ctx context.Context,
-			client accountv1.AccountServiceClient) (*accountv1.DeleteAccountResponse, error) {
-			return client.DeleteAccount(ctx, accountv1.DeleteAccountRequest_builder{}.Build())
-		})
+	_, err := callAccount(c, ctx, address, access, accountv1.AccountServiceClient.DeleteAccount,
+		accountv1.DeleteAccountRequest_builder{}.Build())
 	return err
 }
 
@@ -435,11 +396,14 @@ func setDevice(request *http.Request, device domain.Device) {
 	request.Header.Set("X-Device-Version", device.AppVersion)
 }
 
-func callAccount[T any](c *OIDC, ctx context.Context, address, access string,
-	do func(context.Context, accountv1.AccountServiceClient) (T, error)) (T, error) {
-	return call(ctx, c.dialer, address, access, func(ctx context.Context, conn *grpc.ClientConn) (T, error) {
-		return do(ctx, accountv1.NewAccountServiceClient(conn))
-	})
+func callAccount[Request, Answer any](
+	c *OIDC,
+	ctx context.Context,
+	address, access string,
+	method func(accountv1.AccountServiceClient, context.Context, Request, ...grpc.CallOption) (Answer, error),
+	request Request,
+) (Answer, error) {
+	return call(ctx, c.dialer, address, access, accountv1.NewAccountServiceClient, method, request)
 }
 
 // HTTPClient keeps account TLS independent of request editor settings.

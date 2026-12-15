@@ -28,7 +28,7 @@ function cancelTop(): boolean {
 </script>
 
 <template>
-  <TwoPaneSheet :title="t('cookies.title')" :width="920" split-header :cancel-top="cancelTop" @close="emit('close')">
+  <TwoPaneSheet :title="t('cookies.title')" :cancel-top="cancelTop" @close="emit('close')">
     <template #default>
       <!-- The rail stays beside the form, as in the other manager windows: picking a domain closes it. -->
       <CookieList @select="cookies.select($event)" @create="cookies.beginNew()" />

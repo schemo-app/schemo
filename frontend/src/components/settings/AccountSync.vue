@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import SettingsRow from './SettingsRow.vue'
 import SettingsSection from './SettingsSection.vue'
+import SettingsSwitch from './SettingsSwitch.vue'
 import Spinner from '../ui/Spinner.vue'
 import Button from '../ui/Button.vue'
-import Switch from '../ui/Switch.vue'
 import { useAccount } from '../../composables/useAccount'
 import { describeFailure, t } from '../../i18n'
 import { useSyncStore } from '../../stores/sync'
@@ -18,14 +17,13 @@ const { save } = useSettings()
 
 useSyncStatus()
 
-const { off, linkedWorkspaces, syncRow } = useSyncSummary()
+const { off, syncRow } = useSyncSummary()
 
 // What the switch does, in one line: the status above already says where syncing stands, so this
 // note is about the switch itself.
 const syncNote = computed(() => (off.value ? t('sync.toggleOff') : t('sync.toggleOn')))
 
-// The switch is one call, and what it answers is what is drawn: the engine is the side that knows
-// whether a workspace was paused, and a window that decided it on its own would be a second answer.
+// The pause is the device's and outlives a sign-out, so the switch works before any workspace is linked.
 function toggleSync(on: boolean): void {
   void (on ? sync.resume() : sync.pause())
 }
@@ -60,34 +58,28 @@ async function setScope(patch: { runs?: boolean; secrets?: boolean }): Promise<v
         {{ syncRow.action }}
       </Button>
     </div>
-    <SettingsRow :title="t('sync.thisDevice')" :note="syncNote">
-      <Switch
-        :model-value="!off"
-        :aria-label="t('sync.thisDevice')"
-        :disabled="!linkedWorkspaces.length"
-        @update:model-value="toggleSync(!!$event)"
-      />
-    </SettingsRow>
+    <SettingsSwitch
+      :title="t('sync.thisDevice')"
+      :note="syncNote"
+      :model-value="!off"
+      @update:model-value="toggleSync($event)"
+    />
     <!-- What of this device is allowed out, drawn only while anything leaves it at all: the two
          answers are about a sync that is on. -->
-    <SettingsRow v-if="!off" :title="t('account.syncRuns')" :note="t('account.syncRunsNote')">
-      <Switch
-        :model-value="scopes.runs"
-        :aria-label="t('account.syncRuns')"
-        @update:model-value="setScope({ runs: !!$event })"
-      />
-    </SettingsRow>
-    <SettingsRow
+    <SettingsSwitch
+      v-if="!off"
+      :title="t('account.syncRuns')"
+      :note="t('account.syncRunsNote')"
+      :model-value="scopes.runs"
+      @update:model-value="setScope({ runs: $event })"
+    />
+    <SettingsSwitch
       v-if="!off"
       :title="t('account.syncSecrets')"
       :note="scopes.secrets ? t('account.syncSecretsOn') : t('account.syncSecretsOff')"
-    >
-      <Switch
-        :model-value="scopes.secrets"
-        :aria-label="t('account.syncSecrets')"
-        @update:model-value="setScope({ secrets: !!$event })"
-      />
-    </SettingsRow>
+      :model-value="scopes.secrets"
+      @update:model-value="setScope({ secrets: $event })"
+    />
   </SettingsSection>
 </template>
 

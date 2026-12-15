@@ -3,12 +3,14 @@ import { useTemplateRef } from 'vue'
 import { t } from '../../i18n'
 import Icon from '../ui/Icon.vue'
 
-// The search line under the response's tabs. What it searches, and how Enter steps through the
-// matches, is the reading's business: the keys go up as they are.
+// The search line under the response's tabs or over a stream's log. What it searches, and how
+// Enter steps through the matches, is the reading's business: the keys go up as they are.
 defineProps<{
   placeholder: string
   // What the query found, in words or as "n / total"; empty while there is no query.
   count: string
+  // The query found nothing, and the count says so in red.
+  missed?: boolean
 }>()
 
 const query = defineModel<string>({ required: true })
@@ -31,12 +33,13 @@ defineExpose({ input })
       v-model="query"
       class="resp-search-input mono"
       :placeholder
+      :aria-label="placeholder"
       spellcheck="false"
       autocorrect="off"
       autocapitalize="off"
       @keydown="$emit('keydown', $event)"
     />
-    <span v-if="count" class="resp-search-count">{{ count }}</span>
+    <span v-if="count" class="resp-search-count" :class="{ missed }">{{ count }}</span>
     <button type="button" class="resp-search-close" :title="t('common.close')" @click="$emit('close')">
       <Icon name="X" :size="10" :stroke-width="2.8" />
     </button>
@@ -72,6 +75,10 @@ defineExpose({ input })
 .resp-search-count {
   @apply flex-none whitespace-nowrap text-12;
   color: var(--text-tertiary);
+}
+
+.resp-search-count.missed {
+  color: var(--red-text);
 }
 
 .resp-search-close {

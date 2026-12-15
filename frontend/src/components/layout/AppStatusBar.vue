@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
+import { DropdownMenuRadioGroup, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { System } from '../../../bindings/schemo/internal/app'
 import { ProxyMode } from '../../../bindings/schemo/internal/domain'
+import DropdownMenuChoice from '../ui/DropdownMenuChoice.vue'
 import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
 import DropdownMenuSeparator from '../ui/DropdownMenuSeparator.vue'
@@ -13,7 +14,6 @@ import { useTabsStore } from '../../stores/tabs'
 import { useCaptureStore } from '../../stores/capture'
 import { useWorkspacesStore, workspaceName } from '../../stores/workspaces'
 import { useSyncStore } from '../../stores/sync'
-import { SyncState } from '../../../bindings/schemo/internal/domain'
 import { useSidebarToggle } from '../../composables/useSidebarToggle'
 import { useCommands } from '../../composables/useCommands'
 import { useMcp } from '../../composables/useMcp'
@@ -49,7 +49,7 @@ const synced = computed(() => Boolean(syncedWorkspace.value?.remoteId))
 const syncText = computed(() => {
   const workspace = syncedWorkspace.value
   if (!workspace?.remoteId) return t('status.syncLocal')
-  if (!workspace.syncedAt && workspace.state !== SyncState.SyncPaused) return t('status.syncing')
+  if (!workspace.syncedAt && !sync.paused) return t('status.syncing')
   return t('status.syncSynced')
 })
 const syncTitle = computed(() => t('status.syncTitle', { name: activeName.value }))
@@ -149,21 +149,19 @@ function openProxySettings() {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent class="proxy-menu" side="top" align="start">
-        <DropdownMenuItem
-          v-for="one in proxyModes"
-          :key="one.mode"
-          class="proxy-option"
-          :class="{ on: one.mode === proxy.mode }"
-          @select="chooseProxy(one.mode)"
-        >
-          <span class="proxy-label">{{ one.label }}</span>
-          <span v-if="one.meta" class="proxy-meta">{{ one.meta }}</span>
-          <span class="proxy-check">
-            <Icon v-if="one.mode === proxy.mode" name="Check" :size="12" />
-          </span>
-        </DropdownMenuItem>
+        <DropdownMenuRadioGroup :model-value="proxy.mode">
+          <DropdownMenuChoice
+            v-for="one in proxyModes"
+            :key="one.mode"
+            :value="one.mode"
+            :hint="one.meta"
+            @select="chooseProxy(one.mode)"
+          >
+            {{ one.label }}
+          </DropdownMenuChoice>
+        </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem class="proxy-option" @select="openProxySettings()">
+        <DropdownMenuItem @select="openProxySettings()">
           {{ t('status.proxySettings') }}
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -271,48 +269,8 @@ function openProxySettings() {
 }
 
 .proxy-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
   width: 248px;
   min-width: 0;
-}
-
-.proxy-option {
-  gap: 9px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 7px;
-  font-size: var(--text-13);
-}
-
-.proxy-option.on {
-  background: var(--bg-hover);
-}
-
-.proxy-label {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.proxy-option.on .proxy-label {
-  font-weight: 600;
-}
-
-.proxy-meta {
-  flex: none;
-  font-size: var(--text-12);
-  color: var(--text-tertiary);
-  white-space: nowrap;
-}
-
-.proxy-check {
-  display: flex;
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--text-secondary);
 }
 
 .status-sep {

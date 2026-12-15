@@ -28,7 +28,3 @@ func (c commandCopies) Curl(
 	}
 	return copied.Text, nil
 }
-
-func (c commandCopies) Read(text string) ([]domain.CollectionNode, error) {
-	return request.ReadCommands(text)
-}

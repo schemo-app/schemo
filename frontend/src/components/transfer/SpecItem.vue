@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import Icon from '../ui/Icon.vue'
 import ChangeSign from '../ui/ChangeSign.vue'
 import Segment from '../ui/Segment.vue'
-import TransferCheck from './TransferCheck.vue'
+import CheckMark from '../ui/CheckMark.vue'
 import SpecDiff from './SpecDiff.vue'
 import { methodInkClass, shortMethod } from '../../lib/format'
 import { t, textOf } from '../../i18n'
@@ -72,7 +72,7 @@ function press() {
         :aria-label="name"
         @click.stop="emit('toggle')"
       >
-        <TransferCheck :on="checked" />
+        <CheckMark :on="checked" />
       </button>
       <ChangeSign :sign="mark.sign" :tone="mark.tone" :title="mark.title" />
       <span class="title">

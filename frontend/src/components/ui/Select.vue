@@ -1,15 +1,9 @@
 <script setup lang="ts">
 import Icon from './Icon.vue'
 
-const {
-  options,
-  disabled = false,
-  roomy = false,
-  label,
-} = defineProps<{
+const { options, disabled = false, label } = defineProps<{
   options: { value: string; label: string }[]
   disabled?: boolean
-  roomy?: boolean
   /** Names the control where no `<label>` wraps it. */
   label?: string
 }>()
@@ -18,7 +12,7 @@ const model = defineModel<string>({ required: true })
 </script>
 
 <template>
-  <span class="select" :class="{ disabled, roomy }">
+  <span class="select" :class="{ disabled }">
     <select v-model="model" :disabled :aria-label="label">
       <option v-for="option in options" :key="option.value" :value="option.value">
         {{ option.label }}
@@ -45,17 +39,6 @@ select {
   border: 1px solid var(--border-strong);
 }
 
-.select.roomy {
-  @apply flex-1 min-w-0 w-full;
-}
-
-.select.roomy select {
-  height: 2.125rem;
-  width: 100%;
-  padding: 0 2rem 0 0.625rem;
-  font-family: var(--mono);
-}
-
 select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -68,9 +51,5 @@ select:disabled {
 
 .chevron {
   @apply absolute end-2 text-text-tertiary pointer-events-none;
-}
-
-.select.roomy .chevron {
-  inset-inline-end: 0.625rem;
 }
 </style>

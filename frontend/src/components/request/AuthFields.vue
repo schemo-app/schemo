@@ -1,33 +1,22 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { ref } from 'vue'
 import Icon from '../ui/Icon.vue'
-import VarHighlight from '../ui/VarHighlight.vue'
-import { vVarPeek } from '../../lib/varPeek'
+import TokenInput from '../ui/TokenInput.vue'
 import PaneSelect from './PaneSelect.vue'
-import Select from '../ui/Select.vue'
 import { textOf, t } from '../../i18n'
-import { parseTokens } from '../../lib/vars'
 import type { Auth, Field, Scheme } from '../../../bindings/schemo/internal/domain'
 import { isComposing } from '../../lib/keys'
 
+// A scheme's fields as rows of label and value, as the request and collection auth panes draw them.
 const { scheme, auth } = defineProps<{
   scheme: Scheme | null
   auth: Auth
-  scale?: 'compact' | 'roomy' | 'rows'
 }>()
 
 const emit = defineEmits<{
   update: [key: string, value: string]
   commit: []
 }>()
-
-function tokensIn(value: string): boolean {
-  return value.trim() !== '' && parseTokens(value).length > 0
-}
-
-function covered(value: string): boolean {
-  return !value.includes('\n') && tokensIn(value)
-}
 
 const revealed = ref<Record<string, boolean>>({})
 
@@ -56,30 +45,15 @@ function choiceLabel(field: Field): string {
   return option ? textOf(option.label) : valueOf(field)
 }
 
-// The text is drawn over the field with its variables marked, so it moves with what the field shows.
-// After a keystroke the drawn text is one tick behind.
-async function follow(event: Event) {
-  const input = event.target as HTMLElement
-  await nextTick()
-  const drawn = input.nextElementSibling
-  if (!drawn) return
-  drawn.scrollLeft = input.scrollLeft
-  drawn.scrollTop = input.scrollTop
-}
-
 function choose(field: Field, value: string) {
   emit('update', field.key, value)
   emit('commit')
 }
-
-function onInput(field: Field, event: Event) {
-  emit('update', field.key, (event.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).value)
-}
 </script>
 
 <template>
-  <div class="fields" :class="scale ?? 'compact'">
-    <label v-for="field in fields()" :key="field.key" class="field" :class="{ full: field.full }">
+  <div class="fields">
+    <label v-for="field in fields()" :key="field.key" class="field">
       <span class="label">{{ textOf(field.label) }}</span>
 
       <div v-if="field.kind === 'password'" class="veiled">
@@ -92,7 +66,7 @@ function onInput(field: Field, event: Event) {
           autocorrect="off"
           autocapitalize="off"
           autocomplete="off"
-          @input="onInput(field, $event)"
+          @input="emit('update', field.key, ($event.target as HTMLInputElement).value)"
           @blur="emit('commit')"
           @keydown.enter.prevent="!isComposing($event) && emit('commit')"
         />
@@ -106,25 +80,7 @@ function onInput(field: Field, event: Event) {
         </button>
       </div>
 
-      <div v-else-if="field.kind === 'textarea'" class="covered" :class="{ mono: field.mono }">
-        <textarea
-          v-var-peek
-          :value="valueOf(field)"
-          :placeholder="placeholderOf(field)"
-          :class="{ veiled: covered(valueOf(field)) }"
-          :style="{ height: field.height && scale !== 'rows' ? `${field.height}px` : undefined }"
-          spellcheck="false"
-          autocorrect="off"
-          autocapitalize="off"
-          @input="onInput(field, $event); follow($event)"
-          @scroll="follow"
-          @blur="emit('commit')"
-          @keydown.enter.meta.prevent="emit('commit')"
-        />
-        <VarHighlight v-if="covered(valueOf(field))" :value="valueOf(field)" multiline />
-      </div>
-
-      <span v-else-if="field.kind === 'select' && scale === 'rows'" class="choice">
+      <span v-else-if="field.kind === 'select'" class="choice">
         <PaneSelect
           variant="cell"
           :label="choiceLabel(field)"
@@ -134,32 +90,30 @@ function onInput(field: Field, event: Event) {
         />
       </span>
 
-      <Select
-        v-else-if="field.kind === 'select'"
-        roomy
-        :options="(field.options ?? []).map((option) => ({ value: option.value, label: textOf(option.label) }))"
-        :model-value="valueOf(field)"
-        @update:model-value="choose(field, $event)"
+      <TokenInput
+        v-else-if="field.kind === 'textarea'"
+        multiline
+        class="value area"
+        :class="{ mono: field.mono }"
+        :value="valueOf(field)"
+        :placeholder="placeholderOf(field)"
+        @input="emit('update', field.key, $event)"
+        @blur="emit('commit')"
+        @keydown.enter.meta.prevent="emit('commit')"
       />
 
-      <div v-else class="covered" :class="{ mono: field.mono }">
-        <input
-          v-var-peek
-          :type="field.kind === 'number' ? 'number' : 'text'"
-          :value="valueOf(field)"
-          :placeholder="placeholderOf(field)"
-          :class="{ veiled: covered(valueOf(field)) }"
-          spellcheck="false"
-          autocorrect="off"
-          autocapitalize="off"
-          autocomplete="off"
-          @input="onInput(field, $event); follow($event)"
-          @scroll="follow"
-          @blur="emit('commit')"
-          @keydown.enter.prevent="!isComposing($event) && emit('commit')"
-        />
-        <VarHighlight v-if="covered(valueOf(field))" :value="valueOf(field)" />
-      </div>
+      <TokenInput
+        v-else
+        class="value"
+        :class="{ mono: field.mono }"
+        :type="field.kind === 'number' ? 'number' : 'text'"
+        :value="valueOf(field)"
+        :placeholder="placeholderOf(field)"
+        autocomplete="off"
+        @input="emit('update', field.key, $event)"
+        @blur="emit('commit')"
+        @keydown.enter.prevent="!isComposing($event) && emit('commit')"
+      />
 
       <span v-if="field.hint" class="hint">{{ textOf(field.hint) }}</span>
     </label>
@@ -170,150 +124,80 @@ function onInput(field: Field, event: Event) {
 @reference "../../style.css";
 
 .fields {
-  @apply grid grid-cols-2 items-start;
+  @apply flex flex-col items-stretch;
 }
 
 .field {
-  @apply flex flex-col min-w-0;
-}
-
-.field.full {
-  @apply col-span-2;
-}
-
-.fields.compact {
-  --field-pad: 0 0.75rem;
-  gap: 0.75rem;
-}
-
-.fields.roomy {
-  --field-pad: 0 0.625rem;
-  gap: 0.625rem;
-}
-
-.fields.compact .field {
-  gap: 0.3125rem;
-}
-
-.fields.roomy .field {
-  gap: 0.25rem;
+  @apply grid items-center min-w-0;
+  grid-template-columns: 11.25rem minmax(0, 1fr);
+  min-height: 3.25rem;
+  border-bottom: 1px solid var(--line2);
 }
 
 .label {
-  color: var(--text-secondary);
-  font-size: var(--text-12);
-  font-weight: 500;
+  @apply self-start text-13 text-text-secondary;
+  grid-row: span 2;
+  padding: 0.5rem 0.5rem 0.5625rem 0;
 }
 
-.roomy .label {
-  @apply text-text-tertiary;
+.hint {
+  grid-column: 2;
+  padding: 0 0.5rem 0.25rem;
+  color: var(--text-tertiary);
   font-size: var(--text-11);
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  line-height: 1.4;
 }
 
-.fields input,
-.fields textarea,
-.fields select {
-  @apply w-full border bg-bg-inset text-text box-border;
+.veiled,
+.value,
+.choice {
+  @apply relative flex items-center;
+  margin: 0.25rem 0;
+  width: calc(100% + 1rem);
+}
+
+.veiled input,
+.value :deep(.token-text) {
+  @apply w-full box-border text-text text-13;
+  height: 2rem;
+  padding: 0 0.625rem;
   font: inherit;
-  outline: none;
-}
-
-.fields input,
-.fields select {
-  height: 2.125rem;
-}
-
-.fields input,
-.fields select,
-.fields .highlight {
-  padding: 0 0.75rem;
   font-size: var(--text-13);
 }
 
-.fields textarea,
-.fields .highlight.area {
-  padding: 0.625rem 0.75rem;
-  font-size: var(--text-13);
-  line-height: 1.6;
+.area :deep(.token-text) {
+  line-height: 1.75rem;
 }
 
-.fields input,
-.fields textarea,
-.fields select {
-  border-color: var(--border-strong);
+.veiled input,
+.value :deep(.token-field) {
+  border: 0;
   border-radius: 0.5rem;
-}
-
-.fields textarea {
+  outline: none;
+  background: var(--raise);
+  box-shadow: inset 0 0 0 1px var(--line2);
   resize: none;
 }
 
-.fields select {
-  cursor: pointer;
+.veiled input:hover:not(:focus),
+.value :deep(.token-field:hover:not(:focus)) {
+  background: var(--bg-inset);
 }
 
-.roomy input,
-.roomy select {
-  height: 2.125rem;
+.veiled input:focus,
+.value :deep(.token-field:focus) {
+  background: var(--bg-inset);
+  box-shadow: var(--ring-accent-inset);
 }
 
-.roomy input,
-.roomy select,
-.roomy textarea,
-.roomy .highlight,
-.roomy .highlight.area {
-  font-family: var(--mono);
-  font-size: var(--text-13);
-}
-
-.roomy input,
-.roomy select,
-.roomy .highlight {
-  padding: 0 0.625rem;
-}
-
-.roomy textarea,
-.roomy .highlight.area {
-  padding: 0.5rem 0.625rem;
-}
-
-.roomy input,
-.roomy textarea,
-.roomy select {
-  border-color: var(--border-strong);
-  border-radius: 0.5rem;
-}
-
-.fields input:focus,
-.fields textarea:focus,
-.fields select:focus {
-  border-color: var(--accent);
-}
-
-.fields .mono {
-  font-family: var(--mono);
-}
-
-.fields input::placeholder,
-.fields textarea::placeholder {
+.veiled input::placeholder,
+.value :deep(.token-field::placeholder) {
   color: var(--text-tertiary);
 }
 
-.veiled {
-  @apply relative flex min-w-0;
-}
-
-.covered {
-  @apply relative flex min-w-0;
-}
-
-.covered input.veiled,
-.covered textarea.veiled {
-  color: transparent;
-  caret-color: var(--text);
+.mono :deep(.token-text),
+.veiled input.mono {
+  font-family: var(--mono);
 }
 
 .veiled input {
@@ -339,96 +223,5 @@ function onInput(field: Field, event: Event) {
 .eye:hover {
   background: var(--bg-hover);
   color: var(--text);
-}
-
-.hint {
-  color: var(--text-tertiary);
-  font-size: var(--text-11);
-  line-height: 1.4;
-}
-
-.fields.rows {
-  @apply flex flex-col items-stretch;
-  --field-pad: 0 0.625rem;
-}
-
-.fields.rows .field {
-  @apply grid items-center;
-  grid-template-columns: 11.25rem minmax(0, 1fr);
-  min-height: 3.25rem;
-  border-bottom: 1px solid var(--line2);
-}
-
-.fields.rows .field > :not(.label):not(.hint):not(.choice) {
-  margin: 0.25rem 0;
-  width: calc(100% + 1rem);
-}
-
-.fields.rows .choice {
-  @apply flex items-center;
-  margin: 0.25rem 0;
-  width: calc(100% + 1rem);
-}
-
-.fields.rows .label {
-  @apply self-start;
-  grid-row: span 2;
-  padding: 0.5rem 0.5rem 0.5625rem 0;
-  font-size: var(--text-13);
-  font-weight: 400;
-}
-
-.fields.rows .hint {
-  grid-column: 2;
-  padding: 0 0.5rem 0.25rem;
-}
-
-.fields.rows input,
-.fields.rows select,
-.fields.rows input,
-.fields.rows select,
-.fields.rows textarea {
-  border: 0;
-  border-radius: 0.5rem;
-  background: var(--raise);
-  box-shadow: inset 0 0 0 1px var(--line2);
-  font-size: var(--text-13);
-}
-
-.fields.rows input,
-.fields.rows select {
-  height: 2rem;
-}
-
-.fields.rows input,
-.fields.rows select,
-.fields.rows .highlight {
-  padding: 0 0.625rem;
-  font-size: var(--text-13);
-}
-
-.fields.rows textarea,
-.fields.rows .highlight.area {
-  height: 2rem;
-  padding: 0 0.625rem;
-  font-size: var(--text-13);
-  line-height: 1.75rem;
-}
-
-.fields.rows input:focus,
-.fields.rows select:focus,
-.fields.rows textarea:focus {
-  background: var(--bg-inset);
-  box-shadow: var(--ring-accent-inset);
-}
-
-.fields.rows input:hover:not(:focus),
-.fields.rows select:hover:not(:focus),
-.fields.rows textarea:hover:not(:focus) {
-  background: var(--bg-inset);
-}
-
-.fields.rows .veiled input {
-  padding-inline-end: 1.75rem;
 }
 </style>

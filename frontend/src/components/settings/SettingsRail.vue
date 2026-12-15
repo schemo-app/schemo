@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import Icon from '../ui/Icon.vue'
+import SearchField from '../ui/SearchField.vue'
 import { CATEGORIES, metaKey, nameKey, type CategoryId } from '../../lib/settingsCategories'
 import { useAppInfo } from '../../composables/useAppInfo'
 import { useUpdateCheck } from '../../composables/useUpdateCheck'
@@ -100,18 +101,14 @@ onMounted(() => {
 <template>
   <nav class="rail">
     <div class="search">
-      <label class="field">
-        <Icon name="Search" :size="14" class="lens" />
-        <input
-          :value="query"
-          type="text"
-          spellcheck="false"
-          autocorrect="off"
-          autocapitalize="off"
-          :placeholder="t('settings.search.placeholder')"
-          @input="emit('search', ($event.target as HTMLInputElement).value)"
-          @keydown="onKey"
-        />
+      <SearchField
+        :model-value="query"
+        look="panel"
+        class="field"
+        :label="t('settings.search.placeholder')"
+        @update:model-value="emit('search', $event)"
+        @keydown="onKey"
+      >
         <button
           v-if="searching"
           type="button"
@@ -121,7 +118,7 @@ onMounted(() => {
         >
           <Icon name="X" :size="9" :stroke-width="3.4" />
         </button>
-      </label>
+      </SearchField>
     </div>
 
     <div class="rows">
@@ -170,20 +167,7 @@ onMounted(() => {
 }
 
 .field {
-  @apply flex items-center gap-2 h-8 rounded-lg;
-  padding: 0 0.5rem 0 0.625rem;
-  background: var(--bg-panel);
-  border: 1px solid var(--border-strong);
   --wails-draggable: no-drag;
-}
-
-.lens {
-  @apply flex-none text-text-tertiary;
-}
-
-.field input {
-  @apply flex-1 min-w-0 border-0 outline-none bg-transparent text-13 text-text;
-  font-family: inherit;
 }
 
 .wipe {

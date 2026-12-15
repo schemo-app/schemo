@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { refAutoReset, useDebounceFn } from '@vueuse/core'
 import { SECRET_MASK } from '../../lib/layout'
 import NoMatches from '../ui/NoMatches.vue'
-import Icon from '../ui/Icon.vue'
+import SearchField from '../ui/SearchField.vue'
 import VariableRow from './VariableRow.vue'
 import RowCreate from '../ui/RowCreate.vue'
 import BulkRowsEditor from '../request/BulkRowsEditor.vue'
@@ -168,10 +168,14 @@ defineExpose({ cancelTop: editor.cancelTop })
   <div class="variables">
     <div class="section-head">
       <span class="section-title">{{ title }}</span>
-      <label v-if="searchable && !textMode" class="search">
-        <Icon name="Search" :size="14" />
-        <input v-model="query" spellcheck="false" autocorrect="off" autocapitalize="off" :placeholder="t('common.find')" :aria-label="t('environments.search')" />
-      </label>
+      <SearchField
+        v-if="searchable && !textMode"
+        v-model="query"
+        look="panel"
+        class="search"
+        :label="t('environments.search')"
+        :placeholder="t('common.find')"
+      />
     </div>
 
     <BulkRowsEditor v-if="textMode" :key="envId ?? ''" :rows="textRows" :readonly="locked" @apply="applyText" />
@@ -231,16 +235,7 @@ defineExpose({ cancelTop: editor.cancelTop })
 }
 
 .search {
-  @apply flex-none flex items-center gap-2 h-8 rounded-lg text-text-tertiary;
   width: 220px;
-  padding: 0 0.625rem;
-  background: var(--bg-panel);
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-
-.search input {
-  @apply flex-1 min-w-0 border-0 bg-transparent text-13 text-text outline-none p-0;
-  font-family: inherit;
 }
 
 .grid {

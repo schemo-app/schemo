@@ -153,21 +153,13 @@ func applyPostData(node *domain.CollectionNode, from *postData, doc *domain.Docu
 			}
 			node.Form = append(node.Form, row)
 		}
-	case mime == domain.MediaForm:
-		node.BodyKind = domain.BodyRaw
-		if from.Text != "" {
-			node.Body = from.Text
-			return
-		}
+	case mime == domain.MediaForm && from.Text == "":
 		parts := make([]string, 0, len(from.Params))
 		for _, param := range from.Params {
 			parts = append(parts, param.Name+"="+param.Value)
 		}
-		node.Body = strings.Join(parts, "&")
+		node.SetBody(from.MimeType, strings.Join(parts, "&"))
 	default:
-		node.BodyKind = domain.BodyRaw
-		node.Body = from.Text
+		node.SetBody(from.MimeType, from.Text)
 	}
 }
-
-// mimeOf is the media type without its parameters: `application/json; charset=utf-8` is json.

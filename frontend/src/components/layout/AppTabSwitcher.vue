@@ -108,7 +108,7 @@ useEventListener(window, 'keyup', (event: KeyboardEvent) => {
       </button>
     </PopoverTrigger>
     <PopoverContent class="tab-switcher" align="end" :side-offset="7" @keydown="onKey" @open-auto-focus.prevent @close-auto-focus.prevent>
-      <SearchField ref="input" v-model="query" :label="t('tabs.findOpen')" role="combobox" aria-expanded="true" aria-controls="open-tab-list" :aria-activedescendant="selected ? `open-tab-${selected.id}` : undefined">
+      <SearchField ref="input" v-model="query" look="navigation" :label="t('tabs.findOpen')" role="combobox" aria-expanded="true" aria-controls="open-tab-list" :aria-activedescendant="selected ? `open-tab-${selected.id}` : undefined">
         <span class="navigation-popover-count">{{ filtered.length }}<template v-if="query.trim()"> / {{ entries.length }}</template></span>
       </SearchField>
       <div id="open-tab-list" ref="list" class="navigation-popover-list" role="listbox" :aria-label="t('tabs.allTabs')">

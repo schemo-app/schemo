@@ -275,7 +275,7 @@ async function pickBody() {
         <template #tools>
           <IconButton
             variant="subtle"
-            size="xl"
+            size="bar"
             class="clip"
             :class="{ lit: row.file }"
             :hint="row.file ? t('request.body.makeTextField') : t('request.body.makeFileField')"

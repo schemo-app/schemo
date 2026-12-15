@@ -15,8 +15,15 @@ func (s *Sync) round(ctx context.Context, only []string) error {
 
 // exchangeRound ends every round it begins, so the windows never keep showing a round that has stopped.
 func (s *Sync) exchangeRound(ctx context.Context, only []string) error {
+	paused, err := s.store.SyncPaused(ctx)
+	if paused {
+		s.watch(nil)
+		return nil
+	}
 	s.beginRound()
-	err := s.exchange(ctx, only)
+	if err == nil {
+		err = s.exchange(ctx, only)
+	}
 	// A refusal to say who is signed in ends the round quietly, and is not a failure to show: being
 	// signed out is already said, and a round run just before a sign-in completes would otherwise
 	// leave "the server refused" on screen next to an account that works. An unreachable server, and
@@ -35,102 +42,107 @@ type signedOut struct{ error }
 func (e signedOut) Unwrap() error { return e.error }
 
 func (s *Sync) exchange(ctx context.Context, only []string) error {
-	caller, err := s.session.Caller(ctx)
+	ctx, who, err := s.signedInAs(ctx)
 	if err != nil {
-		s.setSignedIn(false)
 		if isRefusal(err) && domain.CodeOf(err) != domain.CodeServerUnreachable {
-			s.watch(ctx, nil)
+			s.watch(nil)
 			return signedOut{err}
 		}
 		return err
 	}
-	s.setSignedIn(true)
-
-	limits, err := s.serverLimits(ctx, caller)
-	if err != nil {
-		return err
-	}
-
-	workspaces, err := s.store.SyncWorkspaces(ctx)
+	limits, err := s.serverLimits(ctx, who.Key)
 	if err != nil {
 		return err
 	}
 
 	var discoveryErr error
 	if only == nil {
-		discoveryErr = s.reconcile(ctx, caller, workspaces)
-		if workspaces, err = s.store.SyncWorkspaces(ctx); err != nil {
-			return err
-		}
+		discoveryErr = s.reconcile(ctx, who)
 	}
-
-	alive := s.activeWorkspaces(workspaces)
-	if only != nil {
-		alive = slices.DeleteFunc(alive, func(workspace domain.SyncWorkspace) bool {
-			return !slices.Contains(only, workspace.ID)
-		})
+	workspaces, err := s.workspacesOf(ctx, who)
+	if err != nil {
+		return err
 	}
 
 	var first error
-	for _, workspace := range alive {
-		if err := s.exchangeWorkspace(ctx, caller, workspace, limits); err != nil {
-			s.recordFailure(workspace, err)
-			if first == nil {
-				first = err
-			}
+	for _, workspace := range workspaces {
+		if only != nil && !slices.Contains(only, workspace.ID) {
+			continue
+		}
+		// A pause stops the round between two workspaces rather than after the last one.
+		if paused, err := s.store.SyncPaused(ctx); err != nil || paused {
+			return cmp.Or(first, err)
+		}
+		if err := s.exchangeWorkspace(ctx, workspace, limits); err != nil && first == nil {
+			first = err
 		}
 	}
-
 	if only == nil {
-		s.watch(ctx, alive)
+		// Read again for the cursors, which the exchange has moved.
+		if workspaces, err = s.workspacesOf(ctx, who); err != nil {
+			return err
+		}
+		s.watch(workspaces)
 	}
-
 	return cmp.Or(first, discoveryErr)
+}
+
+// workspacesOf is the workspaces linked to the account. Another account's stay for its next sign-in:
+// this one's token has no business in them.
+func (s *Sync) workspacesOf(ctx context.Context, who domain.Identity) ([]domain.SyncWorkspace, error) {
+	workspaces, err := s.store.SyncWorkspaces(ctx)
+	return slices.DeleteFunc(workspaces, func(workspace domain.SyncWorkspace) bool {
+		return !workspace.Linked() || workspace.RemoteAccount != who.Key
+	}), err
+}
+
+// signedInAs is who the round is for, and the context its calls are made with.
+func (s *Sync) signedInAs(ctx context.Context) (context.Context, domain.Identity, error) {
+	pinned, me, err := s.session.Session(ctx)
+	if err != nil {
+		return ctx, domain.Identity{}, err
+	}
+	if strings.TrimSpace(me.Email) == "" || me.UserID == "" {
+		return ctx, domain.Identity{}, notSignedIn()
+	}
+	return pinned, domain.Identity{
+		Key:    domain.AccountKey(serverAddressOrDefault(me.Server), me.Email),
+		UserID: me.UserID,
+	}, nil
 }
 
 // exchangeWorkspace pushes and pulls one workspace; a read-only member only pulls, since pushes
 // would be refused.
 func (s *Sync) exchangeWorkspace(
 	ctx context.Context,
-	caller domain.Caller,
 	workspace domain.SyncWorkspace,
 	limits domain.Limits,
 ) error {
-	if !workspace.Exchangeable() {
-		return nil
-	}
-
 	var pushErr error
 	if !workspace.ReadOnly {
-		pushErr = s.push(ctx, caller, workspace, limits)
+		pushErr = s.push(ctx, workspace, limits)
 	}
-	pullErr := s.pull(ctx, caller, workspace)
+	pullErr := s.pull(ctx, workspace)
 
 	var historyErr error
 	if pullErr == nil {
-		historyErr = s.pullHistory(ctx, caller, workspace)
+		historyErr = s.pullHistory(ctx, workspace)
 	}
 	if err := cmp.Or(pushErr, pullErr, historyErr); err != nil {
 		return err
 	}
-	return s.store.RecordRound(ctx, workspace.ID, domain.SyncSynced, s.now().UnixMilli(), "", 0)
+	return s.store.Synced(ctx, workspace.ID, s.now().UnixMilli())
 }
 
-func (s *Sync) serverLimits(ctx context.Context, caller domain.Caller) (domain.Limits, error) {
-	s.mu.Lock()
-	known := s.taken
-	s.mu.Unlock()
-	if known.MaxPushBytes > 0 {
-		return known, nil
+func (s *Sync) serverLimits(ctx context.Context, account string) (domain.Limits, error) {
+	if s.limitsOf == account && s.limits.MaxPushBytes > 0 {
+		return s.limits, nil
 	}
-
-	limits, err := s.server.Limits(ctx, caller)
+	limits, err := s.server.Limits(ctx)
 	if err != nil {
 		return domain.Limits{}, err
 	}
-	s.mu.Lock()
-	s.taken = limits
-	s.mu.Unlock()
+	s.limits, s.limitsOf = limits, account
 	return limits, nil
 }
 
@@ -145,27 +157,12 @@ func isRefusal(err error) bool {
 
 // reconcile pairs local and remote workspaces and handles account switches. What it did before an
 // error stays done.
-func (s *Sync) reconcile(
-	ctx context.Context,
-	caller domain.Caller,
-	workspaces []domain.SyncWorkspace,
-) error {
-	if allLinkedWorkspacesPaused(workspaces) {
-		return nil
-	}
-
-	account, err := s.server.Workspaces(ctx, caller)
+func (s *Sync) reconcile(ctx context.Context, who domain.Identity) error {
+	account, err := s.server.Workspaces(ctx)
 	if err != nil {
 		return err
 	}
-	remote := account.Workspaces
-
-	who, err := s.resolveIdentity(ctx, caller)
-	if err != nil {
-		return err
-	}
-	mine := who.Key
-	s.rememberAccountWorkspaces(remote, mine)
+	remote, mine := account.Workspaces, who.Key
 
 	if err := s.rebindIfRecreated(ctx, who); err != nil {
 		return err
@@ -173,7 +170,8 @@ func (s *Sync) reconcile(
 	if err := s.releaseOtherAccounts(ctx, mine); err != nil {
 		return err
 	}
-	if workspaces, err = s.store.SyncWorkspaces(ctx); err != nil {
+	workspaces, err := s.store.SyncWorkspaces(ctx)
+	if err != nil {
 		return err
 	}
 	if err := s.discardRemovedWorkspaces(ctx, workspaces, remote, mine); err != nil {
@@ -193,7 +191,7 @@ func (s *Sync) reconcile(
 	if err := s.store.SetContext(ctx, mine); err != nil {
 		return err
 	}
-	refused, err := s.createWaiting(ctx, caller, account.OwnOrgID, pairs, mine)
+	refused, err := s.createWaiting(ctx, account.OwnOrgID, pairs, mine)
 	return cmp.Or(err, refused)
 }
 
@@ -304,7 +302,6 @@ func (s *Sync) mirrorRemoteWorkspaces(ctx context.Context, p *pairing, mine stri
 // the account's refusal, `err` a local failure.
 func (s *Sync) createWaiting(
 	ctx context.Context,
-	caller domain.Caller,
 	orgID string,
 	p *pairing,
 	mine string,
@@ -323,16 +320,11 @@ func (s *Sync) createWaiting(
 			}
 		}
 
-		failed, err := s.createRemote(ctx, caller, orgID, workspace, mine)
+		failed, err := s.createRemote(ctx, orgID, workspace, mine)
 		if err != nil {
 			return refused, err
 		}
-		if failed != nil {
-			s.recordFailure(workspace, failed)
-			if refused == nil {
-				refused = failed
-			}
-		}
+		refused = cmp.Or(refused, failed)
 	}
 	return refused, nil
 }
@@ -342,7 +334,6 @@ func (s *Sync) createWaiting(
 // failure.
 func (s *Sync) createRemote(
 	ctx context.Context,
-	caller domain.Caller,
 	orgID string,
 	workspace domain.SyncWorkspace,
 	mine string,
@@ -354,16 +345,12 @@ func (s *Sync) createRemote(
 			return nil, err
 		}
 	}
-	created, refused := s.server.Create(ctx, caller, orgID, remoteID,
+	created, refused := s.server.Create(ctx, orgID, remoteID,
 		workspace.Name, workspace.Color, workspace.Kind)
 	if refused != nil {
 		return refused, nil
 	}
-	if err := s.store.Link(ctx, workspace.ID, created, mine); err != nil {
-		return nil, err
-	}
-	s.noteSeen(created.ID)
-	return nil, nil
+	return nil, s.store.Link(ctx, workspace.ID, created, mine)
 }
 
 // LinkNow immediately creates a remote workspace and links it to a local workspace.
@@ -374,11 +361,11 @@ func (s *Sync) LinkNow(ctx context.Context, workspaceID string) error {
 }
 
 func (s *Sync) linkNow(ctx context.Context, workspaceID string) error {
-	caller, err := s.session.Caller(ctx)
+	ctx, who, err := s.signedInAs(ctx)
 	if err != nil {
 		return err
 	}
-	account, err := s.server.Workspaces(ctx, caller)
+	account, err := s.server.Workspaces(ctx)
 	if err != nil {
 		return err
 	}
@@ -392,14 +379,10 @@ func (s *Sync) linkNow(ctx context.Context, workspaceID string) error {
 		return domain.Refuse(domain.CodeWorkspaceMissing, domain.ErrNotFound, nil)
 	}
 
-	who, err := s.resolveIdentity(ctx, caller)
-	if err != nil {
-		return err
-	}
 	if isForeign(*workspace, who.Key) {
 		return domain.Refuse(domain.CodeWorkspaceMissing, domain.ErrNotFound, nil)
 	}
-	refused, err := s.createRemote(ctx, caller, account.OwnOrgID, *workspace, who.Key)
+	refused, err := s.createRemote(ctx, account.OwnOrgID, *workspace, who.Key)
 	if err := cmp.Or(err, refused); err != nil {
 		return err
 	}
@@ -424,8 +407,7 @@ func (s *Sync) discardRemovedWorkspaces(
 
 	gone := false
 	for _, workspace := range workspaces {
-		if workspace.RemoteID == "" || workspace.LinkPending || seen[workspace.RemoteID] ||
-			!belongsToAccount(workspace, mine) {
+		if !workspace.Linked() || workspace.RemoteAccount != mine || seen[workspace.RemoteID] {
 			continue
 		}
 		if err := s.store.DeleteWorkspace(ctx, workspace.ID); err != nil {
@@ -437,18 +419,6 @@ func (s *Sync) discardRemovedWorkspaces(
 		return nil
 	}
 	return s.store.EnsureOne(ctx)
-}
-
-// resolveIdentity resolves current caller credentials and unique account key.
-func (s *Sync) resolveIdentity(ctx context.Context, caller domain.Caller) (domain.Identity, error) {
-	me, err := s.session.Me(ctx)
-	if err != nil {
-		return domain.Identity{}, err
-	}
-	if strings.TrimSpace(me.Email) == "" || me.UserID == "" {
-		return domain.Identity{}, domain.Refuse(domain.CodeNotSignedIn, domain.ErrNotAllowed, nil)
-	}
-	return domain.Identity{Key: domain.AccountKey(caller.Address, me.Email), UserID: me.UserID}, nil
 }
 
 // rebindIfRecreated handles account re-creation cases on the server (e.g. database resets).
@@ -464,25 +434,4 @@ func (s *Sync) rebindIfRecreated(ctx context.Context, who domain.Identity) error
 	default:
 		return s.store.Rebind(ctx, who.Key, who.UserID)
 	}
-}
-
-// noteSeen adds a workspace this device just created to the account's list, so the same round
-// exchanges it instead of taking it for one removed elsewhere.
-func (s *Sync) noteSeen(remoteID string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.seen != nil {
-		s.seen[remoteID] = true
-	}
-}
-
-func (s *Sync) rememberAccountWorkspaces(remote []domain.RemoteWorkspace, mine string) {
-	seen := make(map[string]bool, len(remote))
-	for _, one := range remote {
-		seen[one.ID] = true
-	}
-
-	s.mu.Lock()
-	s.seen, s.known, s.mine = seen, true, mine
-	s.mu.Unlock()
 }

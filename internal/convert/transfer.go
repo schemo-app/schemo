@@ -91,7 +91,7 @@ func NewTransfer(
 // stagePreview puts what was read where Apply will find it and answers the counters the dialog
 // shows.
 func (s *Transfer) stagePreview(format Format, data []byte, source *domain.SpecSource) (Preview, error) {
-	document, err := s.read(format, data)
+	document, err := read(format, data)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -424,11 +424,8 @@ type Remote interface {
 	Fetch(ctx context.Context, url string) ([]byte, error)
 }
 
-// Commands is Drafts' reading and writing of commands: a command is a request in
-// another notation, and that notation lives there.
+// Commands writes a saved request as a curl command line, with its secrets as the caller asks: the
+// values a command carries are the draft's to resolve.
 type Commands interface {
-	// Curl writes one saved request as a curl command line, with its secrets as the caller asks.
 	Curl(ctx context.Context, request domain.ResolvedRequest, secrets bool) (string, error)
-	// Read reads pasted text as the requests it holds, one per curl command.
-	Read(text string) ([]domain.CollectionNode, error)
 }

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import Icon from '../ui/Icon.vue'
 import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
-import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
+import DropdownMenuChoice from '../ui/DropdownMenuChoice.vue'
 import DropdownMenuSeparator from '../ui/DropdownMenuSeparator.vue'
-import { DropdownMenuRoot as DropdownMenu, DropdownMenuTrigger } from 'reka-ui'
+import { DropdownMenuRoot as DropdownMenu, DropdownMenuRadioGroup, DropdownMenuTrigger } from 'reka-ui'
 
 // The choice at the head of a section of the request pane: which scheme authorizes it, which format
 // its body is in. Drawing only; `cell` is the same choice inside a row of a table, with no frame.
@@ -29,21 +29,20 @@ const emit = defineEmits<{ select: [key: string] }>()
       </button>
     </DropdownMenuTrigger>
     <DropdownMenuContent class="pane-select-menu" align="start" :side-offset="6">
-      <template v-for="(group, gi) in options" :key="gi">
-        <DropdownMenuSeparator v-if="gi > 0" />
-        <DropdownMenuItem
-          v-for="option in group"
-          :key="option.key"
-          :class="{ current: option.key === current }"
-          @select="emit('select', option.key)"
-        >
-          <span class="pane-select-check">
-            <Icon v-if="option.key === current" name="Check" :size="12" />
-          </span>
-          <span class="pane-select-label cap-line">{{ option.label }}</span>
-          <span v-if="option.hint" class="pane-select-hint">{{ option.hint }}</span>
-        </DropdownMenuItem>
-      </template>
+      <DropdownMenuRadioGroup :model-value="current">
+        <template v-for="(group, index) in options" :key="index">
+          <DropdownMenuSeparator v-if="index > 0" />
+          <DropdownMenuChoice
+            v-for="option in group"
+            :key="option.key"
+            :value="option.key"
+            :hint="option.hint"
+            @select="emit('select', option.key)"
+          >
+            {{ option.label }}
+          </DropdownMenuChoice>
+        </template>
+      </DropdownMenuRadioGroup>
     </DropdownMenuContent>
   </DropdownMenu>
 </template>

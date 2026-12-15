@@ -2,6 +2,7 @@ package command_test
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,7 +24,10 @@ type wantParse struct {
 	URL     string     `json:"url"`
 	Headers [][]string `json:"headers"`
 	Body    string     `json:"body"`
-	Reason  string     `json:"reason"`
+	// BodyFile is the file a body is read from, and Files the files form fields take, by field.
+	BodyFile string            `json:"bodyFile"`
+	Files    map[string]string `json:"files"`
+	Reason   string            `json:"reason"`
 	// Auth is the scheme a command's flags come to, which is not a header and is not in `headers`:
 	// `<type>` and the answers to its fields, as the fixture writes them out.
 	Auth *wantAuth `json:"auth"`
@@ -119,6 +123,18 @@ func assertRequest(t *testing.T, got command.Request, want wantParse) {
 	}
 	if got.Body != want.Body {
 		t.Errorf("body = %q, want %q", got.Body, want.Body)
+	}
+	if got.BodyFile != want.BodyFile {
+		t.Errorf("body file = %q, want %q", got.BodyFile, want.BodyFile)
+	}
+	files := map[string]string{}
+	for _, row := range got.Form {
+		if row.File {
+			files[row.Name] = row.Src
+		}
+	}
+	if len(files) != len(want.Files) || !maps.Equal(files, want.Files) {
+		t.Errorf("files = %v, want %v", files, want.Files)
 	}
 	assertHeaders(t, got.Headers, want.Headers)
 	assertAuth(t, got.Auth, want.Auth)

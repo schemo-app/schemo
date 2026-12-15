@@ -169,8 +169,8 @@ func exportedRequest(node domain.CollectionNode) *request {
 	return out
 }
 
-// exportedBody writes json, xml and raw all as `raw`, since Postman cannot record which; forms and
-// files survive.
+// exportedBody writes json, xml and raw all as `raw`, the first two with the language Postman keeps
+// for them; forms and files survive.
 func exportedBody(node domain.CollectionNode) *body {
 	switch domain.KindOf(node.BodyKind) {
 	case domain.BodyForm:
@@ -193,7 +193,12 @@ func exportedBody(node domain.CollectionNode) *body {
 		if node.Body == "" {
 			return nil
 		}
-		return &body{Mode: "raw", Raw: node.Body}
+		out := &body{Mode: "raw", Raw: node.Body}
+		if kind := domain.KindOf(node.BodyKind); kind == domain.BodyJSON || kind == domain.BodyXML {
+			out.Options = &bodyOptions{}
+			out.Options.Raw.Language = string(kind)
+		}
+		return out
 	}
 }
 

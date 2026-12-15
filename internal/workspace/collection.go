@@ -148,43 +148,37 @@ func (s *Collections) CreateCollection(
 	return created, err
 }
 
-// CreateNode adds a request at the end of a level and returns the new row with the tree.
-func (s *Collections) CreateNode(
-	ctx context.Context,
-	in RequestDraft,
-) (domain.CollectionNode, error) {
-	name, err := validName(in.Name)
-	if err != nil {
+// CreateNode adds an empty request at the end of a level and returns the new row.
+func (s *Collections) CreateNode(ctx context.Context, collectionID, name, method string) (domain.CollectionNode, error) {
+	return s.AddNode(ctx, domain.CollectionNode{CollectionID: collectionID, Name: name, Method: method})
+}
+
+// AddNode adds a request at the end of its level. It is saved whole in one step, so a failure cannot
+// leave a node without an address.
+//
+//wails:ignore
+func (s *Collections) AddNode(ctx context.Context, node domain.CollectionNode) (domain.CollectionNode, error) {
+	var err error
+	if node.Name, err = validName(node.Name); err != nil {
 		return domain.CollectionNode{}, err
 	}
-	description, err := validDescription(in.Description)
-	if err != nil {
+	if node.Description, err = validDescription(node.Description); err != nil {
 		return domain.CollectionNode{}, err
 	}
-	node := domain.CollectionNode{
-		ID:           s.ids(),
-		CollectionID: in.CollectionID,
-		Name:         name,
-		Description:  description,
-		Protocol:     in.Protocol,
-		Options:      in.Options,
-		Method:       defaultMethod(in.Method),
-		URL:          strings.TrimSpace(in.URL),
-		Params:       domain.OrEmpty(in.Params),
-		Headers:      domain.OrEmpty(in.Headers),
-		PathParams:   domain.OrEmpty(in.PathParams),
-		Body:         in.Body,
-		BodyKind:     domain.KindOf(in.BodyKind),
-		Form:         withFormIDs(s.ids, in.Form),
-		BodyFile:     in.BodyFile,
-		// Stored as the tree keeps it: a bare "None" would stop a command-line request inheriting.
-		Auth: storedAuth(in.Auth),
-	}
+	node.ID = s.ids()
+	node.Method = defaultMethod(node.Method)
+	node.URL = strings.TrimSpace(node.URL)
+	node.Params = domain.OrEmpty(node.Params)
+	node.Headers = domain.OrEmpty(node.Headers)
+	node.PathParams = domain.OrEmpty(node.PathParams)
+	node.BodyKind = domain.KindOf(node.BodyKind)
+	node.Form = withFormIDs(s.ids, node.Form)
 	err = s.edit(ctx, "creating a request", func(ctx context.Context, workspace string) error {
-		if _, err := s.store.Collection(ctx, workspace, in.CollectionID); err != nil {
+		if _, err := s.store.Collection(ctx, workspace, node.CollectionID); err != nil {
 			return err
 		}
-		if node.Position, err = s.store.NextPosition(ctx, workspace, in.CollectionID); err != nil {
+		var err error
+		if node.Position, err = s.store.NextPosition(ctx, workspace, node.CollectionID); err != nil {
 			return err
 		}
 		return s.store.SaveNode(ctx, node)
@@ -369,25 +363,4 @@ type CollectionPatch struct {
 	Name        *string      `json:"name,omitempty"`
 	Description *string      `json:"description,omitempty"`
 	Auth        *domain.Auth `json:"auth,omitempty"`
-}
-
-// RequestDraft is a new row's place and what is known of it; a whole request is saved in one step so
-// a failure cannot leave a node without an address.
-type RequestDraft struct {
-	Protocol     domain.Protocol         `json:"protocol,omitempty"`
-	Options      *domain.ProtocolOptions `json:"options,omitempty"`
-	CollectionID string                  `json:"collectionId"`
-	Name         string                  `json:"name"`
-	Description  string                  `json:"description,omitempty"`
-
-	Method     string           `json:"method,omitempty"`
-	URL        string           `json:"url,omitempty"`
-	Params     []domain.Row     `json:"params,omitempty"`
-	Headers    []domain.Row     `json:"headers,omitempty"`
-	PathParams []domain.Row     `json:"pathParams,omitempty"`
-	Body       string           `json:"body,omitempty"`
-	BodyKind   domain.BodyKind  `json:"bodyKind,omitempty"`
-	Form       []domain.FormRow `json:"form,omitempty"`
-	BodyFile   string           `json:"bodyFile,omitempty"`
-	Auth       *domain.Auth     `json:"auth,omitempty"`
 }

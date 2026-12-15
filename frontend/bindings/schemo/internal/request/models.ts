@@ -26,6 +26,18 @@ export interface Copy {
     "omitted": command$0.Omission[] | null;
 }
 
+/**
+ * Editor is what a request tab opens with: the draft as it was left and the workspace it belongs to.
+ * A tab of a saved request also gets the request and the draft it reads as, which the window tells
+ * unsaved edits by.
+ */
+export interface Editor {
+    "workspace": string;
+    "node"?: domain$0.CollectionNode | null;
+    "saved"?: domain$0.Draft | null;
+    "draft": domain$0.Draft;
+}
+
 export interface GraphQLField {
     "name": string;
     "signature": string;
@@ -53,14 +65,6 @@ export interface GraphQLSchema {
      * Sources are the ones the schema was read from, each with what it gave.
      */
     "sources": domain$0.SchemaSource[] | null;
-}
-
-/**
- * NodeEditor is a saved request and the draft its editor opens with.
- */
-export interface NodeEditor {
-    "node": domain$0.CollectionNode;
-    "draft": domain$0.Draft;
 }
 
 /**
@@ -146,27 +150,6 @@ export interface RunProgress {
     "done": number;
     "total": number;
     "result": domain$0.CollectionRunResult;
-}
-
-/**
- * Seed is a whole request from outside a draft (a run, a link, a command, a script's answer).
- * Headers are pairs because names repeat.
- */
-export interface Seed {
-    "protocol"?: domain$0.Protocol;
-    "options"?: domain$0.ProtocolOptions | null;
-    "method": string;
-    "url": string;
-    "body": string;
-    "bodyKind"?: domain$0.BodyKind;
-    "form"?: domain$0.FormRow[] | null;
-    "bodyFile"?: string;
-    "headers"?: domain$0.HeaderPair[] | null;
-
-    /**
-     * Auth travels resolved: whoever builds a seed knows where the request came from.
-     */
-    "auth"?: domain$0.Auth | null;
 }
 
 export interface StreamSnapshot {

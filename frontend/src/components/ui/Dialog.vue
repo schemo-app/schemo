@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, type DialogRootProps } from 'reka-ui'
+import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, type DialogRootProps } from 'reka-ui'
 
+// The one window over the window: its dimmed backdrop, its layer, its card and how it comes and
+// goes. `glass` is the translucent card of palettes and small questions, `cover` the solid one of
+// forms and managers. `above` lifts it over another dialog that opened it. Every other attribute
+// goes to the card, whose width a caller can widen through `--dialog-max-width`.
 defineOptions({ inheritAttrs: false })
 
-const { title, placement, tone = 'glass' } = defineProps<
+const { placement, tone = 'glass', above = false } = defineProps<
   Omit<DialogRootProps, 'open'> & {
-    title?: string
     placement?: 'center' | 'top'
-    tone?: 'glass' | 'system' | 'cover'
+    tone?: 'glass' | 'cover'
+    above?: boolean
   }
 >()
 
@@ -17,10 +21,9 @@ const open = defineModel<boolean>('open')
 <template>
   <DialogRoot v-model:open="open">
     <DialogPortal>
-      <DialogOverlay :class="['dialog-overlay', tone]" />
-      <div class="dialog-layout" :class="{ 'dialog-top': placement === 'top' }">
+      <DialogOverlay :class="['dialog-overlay', tone, { above }]" />
+      <div class="dialog-layout" :class="{ 'dialog-top': placement === 'top', above }">
         <DialogContent :aria-describedby="undefined" v-bind="$attrs" :class="['dialog', tone]">
-          <DialogTitle v-if="title" class="dialog-title">{{ title }}</DialogTitle>
           <slot />
         </DialogContent>
       </div>
@@ -49,13 +52,19 @@ const open = defineModel<boolean>('open')
   @apply fixed inset-0 z-1500 flex items-center justify-center pointer-events-none;
 }
 
+.dialog-overlay.above,
+.dialog-layout.above {
+  z-index: 1600;
+}
+
 .dialog-top {
   align-items: flex-start;
   padding-top: 5.75rem;
 }
 
 .dialog {
-  @apply relative max-w-[90vw] pointer-events-auto;
+  @apply relative pointer-events-auto;
+  max-width: var(--dialog-max-width, 90vw);
   background: var(--glass-overlay);
   backdrop-filter: var(--blur-overlay);
   border: 1px solid var(--glass-overlay-border);
@@ -64,18 +73,10 @@ const open = defineModel<boolean>('open')
   animation: dialog-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.dialog.system {
-  background: var(--bg-panel);
-  backdrop-filter: none;
-  border: 1px solid var(--border);
-  box-shadow: var(--popshadow);
-}
-
 .dialog.cover {
   background: var(--bg);
   backdrop-filter: none;
   border: 0;
-  border-radius: 0.875rem;
   box-shadow: var(--popshadow);
 }
 
@@ -115,9 +116,5 @@ const open = defineModel<boolean>('open')
   to {
     opacity: 0;
   }
-}
-
-.dialog-title {
-  @apply text-14 font-semibold;
 }
 </style>

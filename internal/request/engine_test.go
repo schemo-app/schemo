@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"schemo/internal/db/dbtest"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
 )
@@ -39,7 +40,7 @@ func TestSSEErrorBodyKeepsTheRequestTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	engine := newTestEngine(t, EngineConfig{Requests: domain.Requests{Timeout: 1}})
-	response := engine.Do(ctx, Spec{Protocol: domain.ProtocolSSE, Method: http.MethodGet, URL: server.URL})
+	response := engine.Do(ctx, Request{Protocol: domain.ProtocolSSE, Method: http.MethodGet, URL: server.URL})
 	if response.Status != http.StatusForbidden || response.Error != context.DeadlineExceeded.Error() || ctx.Err() != nil {
 		t.Fatalf("response = %+v, caller context = %v", response, ctx.Err())
 	}
@@ -47,7 +48,15 @@ func TestSSEErrorBodyKeepsTheRequestTimeout(t *testing.T) {
 
 func newTestEngine(t *testing.T, cfg EngineConfig) *Engine {
 	t.Helper()
-	return NewEngine(cfg, platform.NewIDGen())
+	return NewEngine(cfg, nil)
+}
+
+// newJarEngine is an engine with the jar of the personal workspace.
+func newJarEngine(t *testing.T) (*Engine, *Cookies) {
+	t.Helper()
+	store := dbtest.New(t)
+	jar := NewCookies(store, domain.WorkspaceScope(personal), platform.NewIDGen())
+	return NewEngine(EngineConfig{Requests: domain.DefaultRequests()}, jar), jar
 }
 
 func send(
@@ -56,18 +65,12 @@ func send(
 	headers map[string]string,
 	body string,
 ) *domain.Response {
-	return engine.Do(context.Background(), Spec{
+	return engine.Do(context.Background(), Request{
 		Method:  method,
 		URL:     url,
 		Headers: domain.PairsFromMap(headers),
 		Body:    body,
 	})
-}
-
-func inflight(engine *Engine) int {
-	engine.mu.Lock()
-	defer engine.mu.Unlock()
-	return len(engine.inflight)
 }
 
 func TestARedirectedAnswerReportsWhereItCameFrom(t *testing.T) {
@@ -443,188 +446,56 @@ func TestBodyCap(t *testing.T) {
 	}
 }
 
-func TestCancelStopsOneRequest(t *testing.T) {
-	release := make(chan struct{})
+// A request ends with its context, whether it is still waiting for the answer or reading its body: it
+// is a stopped request and not an error. Ending one leaves the others alone.
+func TestEndingTheContextStopsThatRequestOnly(t *testing.T) {
+	reached, release := make(chan string, 3), make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-release:
-		case <-r.Context().Done():
-			return
+		if r.URL.Path == "/body" {
+			_, _ = w.Write([]byte("first chunk"))
+			w.(http.Flusher).Flush()
 		}
-		_, _ = w.Write([]byte("late"))
-	}))
-	defer srv.Close()
-	defer close(release)
-
-	engine := newTestEngine(t, EngineConfig{})
-
-	done := make(chan *domain.Response, 1)
-	go func() {
-		done <- engine.Do(context.Background(), Spec{ID: "slow", Method: http.MethodGet, URL: srv.URL})
-	}()
-
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		engine.mu.Lock()
-		_, running := engine.inflight["slow"]
-		engine.mu.Unlock()
-		if running {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the request never registered itself")
-		}
-		time.Sleep(time.Millisecond)
-	}
-
-	if !engine.Cancel("slow") {
-		t.Fatal("Cancel reported nothing in flight")
-	}
-
-	select {
-	case res := <-done:
-		if !res.Cancelled || res.Error != "" {
-			t.Errorf("res = %+v, want the cancellation flag and no text", res)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("the cancelled request never returned")
-	}
-
-	if engine.Cancel("slow") {
-		t.Error("the id is still in flight after the request returned")
-	}
-	if n := inflight(engine); n != 0 {
-		t.Errorf("%d attempts are still in flight, want none", n)
-	}
-}
-
-// A request stopped while its body is still arriving is a stopped request like any other: it is not
-// reported as an error and history has nothing to keep.
-func TestCancelDuringTheBodyIsACancellation(t *testing.T) {
-	release := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("first chunk"))
-		w.(http.Flusher).Flush()
+		reached <- r.URL.Path
 		select {
 		case <-release:
 		case <-r.Context().Done():
 		}
 	}))
 	defer srv.Close()
-	defer close(release)
-
 	engine := newTestEngine(t, EngineConfig{})
 
-	done := make(chan *domain.Response, 1)
-	go func() {
-		done <- engine.Do(context.Background(), Spec{ID: "streaming", Method: http.MethodGet, URL: srv.URL})
-	}()
-
-	deadline := time.Now().Add(2 * time.Second)
-	for inflight(engine) == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("the request never registered itself")
-		}
-		time.Sleep(time.Millisecond)
+	results, cancels := map[string]chan *domain.Response{}, map[string]context.CancelFunc{}
+	for _, path := range []string{"/waiting", "/body", "/kept"} {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan *domain.Response, 1)
+		results[path], cancels[path] = done, cancel
+		go func() { done <- engine.Do(ctx, Request{Method: http.MethodGet, URL: srv.URL + path}) }()
 	}
-	// The headers and the first chunk are on their way; the body is what is still being read.
-	time.Sleep(100 * time.Millisecond)
-	engine.Cancel("streaming")
-
-	select {
-	case res := <-done:
-		if !res.Cancelled || res.Error != "" {
-			t.Errorf("res = %+v, want the cancellation flag and no text", res)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("the cancelled request never returned")
+	for range results {
+		<-reached
 	}
-}
-
-// TestConcurrentRequestsCancelIndependently is what the single global cancel could not do.
-func TestConcurrentRequestsCancelIndependently(t *testing.T) {
-	release := make(chan struct{})
-	var started sync.WaitGroup
-	started.Add(3)
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		started.Done()
+	answer := func(path string) *domain.Response {
+		t.Helper()
 		select {
-		case <-release:
-		case <-r.Context().Done():
-			return
-		}
-	}))
-	defer srv.Close()
-	defer close(release)
-
-	engine := newTestEngine(t, EngineConfig{})
-
-	results := make(chan string, 3)
-	for _, id := range []string{"a", "b", "c"} {
-		go func(id string) {
-			res := engine.Do(context.Background(), Spec{ID: id, Method: http.MethodGet, URL: srv.URL})
-			if res.Cancelled {
-				results <- id + ":cancelled"
-				return
-			}
-			results <- id + ":answered"
-		}(id)
-	}
-
-	started.Wait()
-	if !engine.Cancel("b") {
-		t.Fatal("cancel b found nothing in flight")
-	}
-	if n := inflight(engine); n != 3 {
-		t.Fatalf("%d attempts are in flight, want all three", n)
-	}
-	if !engine.Cancel("a") || !engine.Cancel("c") {
-		t.Fatal("an attempt could not be cancelled on its own")
-	}
-
-	got := map[string]bool{}
-	for range 3 {
-		select {
-		case r := <-results:
-			got[r] = true
+		case res := <-results[path]:
+			return res
 		case <-time.After(3 * time.Second):
-			t.Fatal("a request never returned")
+			t.Fatalf("%s never returned", path)
+			return nil
 		}
 	}
-	for _, id := range []string{"a", "b", "c"} {
-		if !got[id+":cancelled"] {
-			t.Errorf("%s was not cancelled: %v", id, got)
+
+	for _, path := range []string{"/waiting", "/body"} {
+		cancels[path]()
+		if res := answer(path); !res.Cancelled || res.Error != "" {
+			t.Errorf("%s = %+v, want the cancellation flag and no text", path, res)
 		}
 	}
-}
-
-type engineJar struct {
-	answers map[string]string
-	asked   []string
-	applied []string
-}
-
-func (f *engineJar) CookieHeader(_ context.Context, _, rawURL string) (string, error) {
-	f.asked = append(f.asked, rawURL)
-	return f.answers[rawURL], nil
-}
-
-func (f *engineJar) Apply(
-	_ context.Context,
-	_, rawURL string,
-	headers []domain.HeaderPair,
-) []domain.CookieWrite {
-	f.applied = append(f.applied, rawURL)
-	out := []domain.CookieWrite{}
-	for _, header := range headers {
-		if !strings.EqualFold(header.Name, "Set-Cookie") {
-			continue
-		}
-		name, _, _ := strings.Cut(header.Value, "=")
-		out = append(out, domain.CookieWrite{Name: name, State: domain.CookieAdded})
+	close(release)
+	if res := answer("/kept"); res.Cancelled || res.Status != http.StatusOK {
+		t.Errorf("/kept = %+v, want its answer", res)
 	}
-	return out
 }
 
 func redirectPair(t *testing.T, hops *[]string) (start, next string) {
@@ -635,76 +506,60 @@ func redirectPair(t *testing.T, hops *[]string) (start, next string) {
 		_, _ = w.Write([]byte("final"))
 	}))
 	t.Cleanup(second.Close)
+	// The same server under another host: a jar tells addresses apart by host, not by port.
+	next = strings.Replace(second.URL, "127.0.0.1", "localhost", 1)
 	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		*hops = append(*hops, r.Header.Get("Cookie"))
 		w.Header().Add("Set-Cookie", "hop=1")
-		http.Redirect(w, r, second.URL, http.StatusFound)
+		http.Redirect(w, r, next, http.StatusFound)
 	}))
 	t.Cleanup(first.Close)
-	return first.URL, second.URL
+	return first.URL, next
 }
 
 func TestARedirectCarriesTheJarsAnswerForItsOwnAddress(t *testing.T) {
-	t.Run("the jar has an answer", func(t *testing.T) {
-		var hops []string
-		start, next := redirectPair(t, &hops)
-		jar := &engineJar{answers: map[string]string{next: "from=jar"}}
+	for _, held := range []string{"", "from=jar"} {
+		t.Run("jar holds "+held, func(t *testing.T) {
+			var hops []string
+			start, _ := redirectPair(t, &hops)
+			engine, jar := newJarEngine(t)
+			if name, value, ok := strings.Cut(held, "="); ok {
+				if err := jar.Save(t.Context(), domain.JarCookie{Domain: "localhost", Name: name, Value: value}); err != nil {
+					t.Fatal(err)
+				}
+			}
 
-		res := newTestEngine(t, EngineConfig{}).Do(context.Background(), Spec{
-			Method: http.MethodGet, URL: start, Workspace: "personal", Jar: jar,
-			Headers: []domain.HeaderPair{{Name: "Cookie", Value: "first=1"}},
+			res := engine.Do(t.Context(), Request{
+				Method: http.MethodGet, URL: start, Workspace: personal,
+				Headers: []domain.HeaderPair{{Name: "Cookie", Value: "first=1"}},
+			})
+			if res.Error != "" {
+				t.Fatalf("send: %s", res.Error)
+			}
+			// The first hop goes out as prepared; the second carries its own address's cookies and no other.
+			if want := []string{"first=1", held}; !slices.Equal(hops, want) {
+				t.Errorf("hops carried %q, want %q", hops, want)
+			}
 		})
-		if res.Error != "" {
-			t.Fatalf("send: %s", res.Error)
-		}
-		if len(hops) != 2 {
-			t.Fatalf("hops = %v, want the request and the one it was sent to", hops)
-		}
-		if hops[0] != "first=1" {
-			t.Errorf("first hop carried %q, want what the request was prepared with", hops[0])
-		}
-		if hops[1] != "from=jar" {
-			t.Errorf("second hop carried %q, want this address's own cookies and no other", hops[1])
-		}
-		if len(jar.asked) != 1 || jar.asked[0] != next {
-			t.Errorf("jar asked about %v, want the address of the hop it had not answered for", jar.asked)
-		}
-	})
-
-	t.Run("the jar has none", func(t *testing.T) {
-		var hops []string
-		start, _ := redirectPair(t, &hops)
-
-		res := newTestEngine(t, EngineConfig{}).Do(context.Background(), Spec{
-			Method: http.MethodGet, URL: start, Workspace: "personal", Jar: &engineJar{},
-			Headers: []domain.HeaderPair{{Name: "Cookie", Value: "first=1"}},
-		})
-		if res.Error != "" {
-			t.Fatalf("send: %s", res.Error)
-		}
-		if hops[1] != "" {
-			t.Errorf("second hop carried %q, want nothing: no jar cookie reaches it", hops[1])
-		}
-	})
+	}
 }
 
 func TestEveryAnswerOfARedirectGoesIntoTheJar(t *testing.T) {
 	var hops []string
 	start, next := redirectPair(t, &hops)
-	jar := &engineJar{}
+	engine, jar := newJarEngine(t)
 
-	res := newTestEngine(t, EngineConfig{}).Do(context.Background(), Spec{
-		Method: http.MethodGet, URL: start, Workspace: "personal", Jar: jar,
-	})
+	res := engine.Do(t.Context(), Request{Method: http.MethodGet, URL: start, Workspace: personal})
 	if res.Error != "" {
 		t.Fatalf("send: %s", res.Error)
 	}
-	if len(jar.applied) != 2 || jar.applied[0] != start || jar.applied[1] != next {
-		t.Fatalf("jar written under %v, want both addresses in the order they answered", jar.applied)
-	}
-	if len(res.CookieWrites) != 2 || res.CookieWrites[0].Name != "hop" ||
-		res.CookieWrites[1].Name != "final" {
+	if len(res.CookieWrites) != 2 || res.CookieWrites[0].Name != "hop" || res.CookieWrites[1].Name != "final" {
 		t.Errorf("writes = %+v, want both answers, the first one first", res.CookieWrites)
+	}
+	for address, name := range map[string]string{start: "hop", next: "final"} {
+		if kept, err := jar.ForURL(t.Context(), address); err != nil || len(kept) != 1 || kept[0].Name != name {
+			t.Errorf("jar for %s = %+v, %v; want %s", address, kept, err, name)
+		}
 	}
 }
 
@@ -1018,7 +873,7 @@ func TestRequestHeadersAreSent(t *testing.T) {
 	defer srv.Close()
 
 	engine := newTestEngine(t, EngineConfig{})
-	engine.Do(context.Background(), Spec{
+	engine.Do(context.Background(), Request{
 		Method: http.MethodPost,
 		URL:    srv.URL,
 		Body:   `{"a":1}`,
@@ -1307,7 +1162,7 @@ func TestTheDigestRetryCarriesTheCookieAndAnswersOnce(t *testing.T) {
 	t.Cleanup(srv.Close)
 	engine := newTestEngine(t, EngineConfig{})
 
-	res := engine.Do(context.Background(), Spec{
+	res := engine.Do(context.Background(), Request{
 		Method:  http.MethodGet,
 		URL:     srv.URL + "/thing",
 		Headers: []domain.HeaderPair{{Name: "Cookie", Value: "sid=1"}},
@@ -1341,12 +1196,9 @@ func TestAnEventStreamHandshakeTimesOut(t *testing.T) {
 	defer cancel()
 	engine := newTestEngine(t, EngineConfig{Requests: domain.Requests{Timeout: 1}})
 
-	res := engine.Do(ctx, Spec{Protocol: domain.ProtocolSSE, Method: http.MethodGet, URL: srv.URL})
+	res := engine.Do(ctx, Request{Protocol: domain.ProtocolSSE, Method: http.MethodGet, URL: srv.URL})
 	if res.Error != context.DeadlineExceeded.Error() || res.Status != 0 || ctx.Err() != nil {
 		t.Errorf("res = %+v, caller context = %v, want the handshake timed out", res, ctx.Err())
-	}
-	if n := inflight(engine); n != 0 {
-		t.Errorf("%d attempts are still in flight, want none", n)
 	}
 }
 
@@ -1362,13 +1214,13 @@ func TestAnOpenEventStreamOutlivesTheTimeout(t *testing.T) {
 	t.Cleanup(srv.Close)
 	engine := newTestEngine(t, EngineConfig{Requests: domain.Requests{Timeout: 1}})
 
-	res := engine.Do(context.Background(), Spec{Protocol: domain.ProtocolSSE, Method: http.MethodGet, URL: srv.URL})
+	res := engine.Do(context.Background(), Request{Protocol: domain.ProtocolSSE, Method: http.MethodGet, URL: srv.URL})
 	if res.Error != "" || res.Cancelled || !strings.Contains(res.Body, "first") || !strings.Contains(res.Body, "second") {
 		t.Errorf("res = %+v, want both events and no error", res)
 	}
 }
 
-// A stream the user stops ends quietly with what it had read, and lets go of its id.
+// A stream the user stops ends quietly with what it had read.
 func TestCancellingAnEventStreamEndsIt(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -1380,9 +1232,11 @@ func TestCancellingAnEventStreamEndsIt(t *testing.T) {
 	engine := newTestEngine(t, EngineConfig{Requests: domain.DefaultRequests()})
 	stream := &Stream{limit: 1 << 20}
 
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	done := make(chan *domain.Response, 1)
 	go func() {
-		done <- engine.Do(context.Background(), Spec{ID: "events", Protocol: domain.ProtocolSSE,
+		done <- engine.Do(ctx, Request{Protocol: domain.ProtocolSSE,
 			Method: http.MethodGet, URL: srv.URL, Stream: stream})
 	}()
 	deadline := time.Now().Add(2 * time.Second)
@@ -1392,9 +1246,7 @@ func TestCancellingAnEventStreamEndsIt(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if !engine.Cancel("events") {
-		t.Fatal("Cancel reported nothing in flight")
-	}
+	cancel()
 
 	select {
 	case res := <-done:
@@ -1403,8 +1255,5 @@ func TestCancellingAnEventStreamEndsIt(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the cancelled stream never returned")
-	}
-	if n := inflight(engine); n != 0 {
-		t.Errorf("%d attempts are still in flight, want none", n)
 	}
 }

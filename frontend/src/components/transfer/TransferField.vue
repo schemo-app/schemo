@@ -14,7 +14,7 @@ const model = defineModel<string>()
     <span v-if="label" class="label">{{ label }}</span>
     <slot>
       <div class="pick">
-        <select v-model="model">
+        <select v-model="model" :aria-label="label || undefined">
           <option v-for="option in options" :key="option.id" :value="option.id">
             {{ option.label }}
           </option>

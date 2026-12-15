@@ -6,8 +6,14 @@ import { visibilityOptions } from '../../lib/publicationText'
 import { t } from '../../i18n'
 import Icon from '../ui/Icon.vue'
 import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
-import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
-import { DropdownMenuRoot as DropdownMenu, DropdownMenuTrigger, DropdownMenuCheckboxItem } from 'reka-ui'
+import {
+  DropdownMenuRoot as DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuCheckboxItem,
+  DropdownMenuItemIndicator,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from 'reka-ui'
 
 // accessOnly is the popover's one row with its icon; part draws one of the two rows as a page does.
 const { visibility, environmentIds, environments, disabled = false, accessOnly = false, part } = defineProps<{
@@ -50,20 +56,23 @@ function toggleEnvironment(id: string) {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent class="publication-field-menu" align="end" :side-offset="5">
-        <DropdownMenuItem
-          v-for="option in accessChoices"
-          :key="option.value"
-          class="field-option"
-          @select="emit('visibility', option.value as Visibility)"
-        >
-          <span class="option-mark">
-            <Icon v-if="visibility === option.value" name="Check" :size="12" />
-          </span>
-          <span class="option-text">
-            <span>{{ option.label }}</span>
-            <span class="option-hint">{{ option.hint }}</span>
-          </span>
-        </DropdownMenuItem>
+        <DropdownMenuRadioGroup :model-value="visibility">
+          <DropdownMenuRadioItem
+            v-for="option in accessChoices"
+            :key="option.value"
+            :value="option.value"
+            class="menu-item field-option"
+            @select="emit('visibility', option.value as Visibility)"
+          >
+            <span class="option-mark">
+              <DropdownMenuItemIndicator><Icon name="Check" :size="12" /></DropdownMenuItemIndicator>
+            </span>
+            <span class="option-text">
+              <span>{{ option.label }}</span>
+              <span class="option-hint">{{ option.hint }}</span>
+            </span>
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   </div>
@@ -82,7 +91,7 @@ function toggleEnvironment(id: string) {
           :disabled="disabled || (environmentIds?.length === 1 && environmentIds.includes(choice.id))"
           @select.prevent="toggleEnvironment(choice.id)">
           <span class="option-mark">
-            <Icon v-if="environmentIds?.includes(choice.id)" name="Check" :size="12" />
+            <DropdownMenuItemIndicator><Icon name="Check" :size="12" /></DropdownMenuItemIndicator>
           </span>
           <span class="option-text">
             <span>{{ choice.name }}</span>
@@ -142,13 +151,8 @@ function toggleEnvironment(id: string) {
 :global(.menu.publication-field-menu) {
   width: 250px;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
   font-size: var(--text-13);
   line-height: normal;
-  padding: 0.3125rem;
-  border-radius: 0.75rem;
 }
 
 .field-option {

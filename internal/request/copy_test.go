@@ -24,7 +24,7 @@ func copyLine(t *testing.T, drafts *line, format command.Format) Copy {
 // a copy carries the values themselves and never the masks a record is written with.
 func TestACopyCarriesTheValuesRatherThanTheMasks(t *testing.T) {
 	drafts := newLine(t)
-	drafts.seed(Seed{Method: "GET", URL: "https://api.example.com/a?t={{token}}"})
+	drafts.seed(command.Request{Method: "GET", URL: "https://api.example.com/a?t={{token}}"})
 
 	out := copyLine(t, drafts, command.FormatURL)
 	if out.Text != "https://api.example.com/a?t=abc123" {
@@ -108,7 +108,7 @@ func TestACopyOfAWrittenAuthorizationReportsNoCredentialLeftOut(t *testing.T) {
 		Digest: &domain.DigestCredentials{Username: "user", Password: "pass"},
 	}
 	authWith(t, line, domain.NewAuth(domain.AuthDigest))
-	line.seed(Seed{
+	line.seed(command.Request{
 		Method:  "GET",
 		URL:     "https://api.example.com/a",
 		Headers: []domain.HeaderPair{{Name: "Authorization", Value: "Token hand-written"}},
@@ -129,7 +129,7 @@ func TestACopyDoesNotOpenTheFileABodyIsReadFrom(t *testing.T) {
 	drafts := newLine(t)
 	files := drafts.files
 	files.fail = errors.New("the file is gone")
-	drafts.seed(Seed{Method: "POST", URL: "https://api.example.com/a"})
+	drafts.seed(command.Request{Method: "POST", URL: "https://api.example.com/a"})
 	drafts.d.BodyKind, drafts.d.BodyFile = domain.BodyBinary, "/tmp/logo.png"
 
 	out := copyLine(t, drafts, command.FormatCurl)
@@ -150,7 +150,7 @@ func TestACopyOfAFormWithAFileWritesFieldsAndOpensNothing(t *testing.T) {
 	drafts := newLine(t)
 	files := drafts.files
 	files.fail = errors.New("the file is gone")
-	drafts.seed(Seed{
+	drafts.seed(command.Request{
 		Method:   "POST",
 		URL:      "https://api.example.com/a",
 		BodyKind: domain.BodyForm,
@@ -177,7 +177,7 @@ func TestACopyOfAFormWithAFileWritesFieldsAndOpensNothing(t *testing.T) {
 // renders it: the header's boundary and the body's are one, or the header describes nothing.
 func TestACopyOfAFormWithoutAFileKeepsTheBoundaryItWrote(t *testing.T) {
 	drafts := newLine(t)
-	drafts.seed(Seed{
+	drafts.seed(command.Request{
 		Method:   "POST",
 		URL:      "https://api.example.com/a",
 		BodyKind: domain.BodyForm,
@@ -232,9 +232,8 @@ func TestALinkIsCopiedThoughItsBodyNamesNothing(t *testing.T) {
 // login is a request that still works.
 func TestACopyCarriesTheJarsCookie(t *testing.T) {
 	drafts := newLine(t)
-	jar := drafts.jar
-	jar.header = "sid=1"
-	drafts.seed(Seed{Method: "GET", URL: "https://api.example.com/a"})
+	drafts.cookie(t, "api.example.com", "sid", "1")
+	drafts.seed(command.Request{Method: "GET", URL: "https://api.example.com/a"})
 
 	out := copyLine(t, drafts, command.FormatCurl)
 	if !strings.Contains(out.Text, "-H 'Cookie: sid=1'") {

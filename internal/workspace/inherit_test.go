@@ -28,15 +28,15 @@ func setupAuthTree(t *testing.T) authTree {
 	collectionID := only(t, tree).ID
 	nestedID := nestCollection(t, collections, "Nested", collectionID)
 
-	_, tree, err = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: nestedID, Name: "Inside"}))
+	_, tree, err = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: nestedID, Name: "Inside"}))
 	if err != nil {
-		t.Fatalf("CreateNode inside: %v", err)
+		t.Fatalf("AddNode inside: %v", err)
 	}
 	insideID := findInTree(t, tree, "Inside").ID
 
-	_, tree, err = collections.nodeAndTree(collections.CreateNode(ctx, RequestDraft{CollectionID: collectionID, Name: "Sibling"}))
+	_, tree, err = collections.nodeAndTree(collections.AddNode(ctx, domain.CollectionNode{CollectionID: collectionID, Name: "Sibling"}))
 	if err != nil {
-		t.Fatalf("CreateNode beside: %v", err)
+		t.Fatalf("AddNode beside: %v", err)
 	}
 	besideID := findInTree(t, tree, "Sibling").ID
 
@@ -187,36 +187,19 @@ func TestAuthForAnswersNothingOutsideTheTree(t *testing.T) {
 	}
 }
 
-// The command line can never answer "Inherit" — nothing is above it — so "None" is its unset
-// state, and stored as a value it would keep a saved request from inheriting the collection.
-func TestARequestSavedFromTheCommandLineInherits(t *testing.T) {
-	ctx := context.Background()
+// "None" on a new request is an answer, as an agent gives it: the request must not start sending what
+// the collection holds.
+func TestANewRequestKeepsTheNoneItWasGiven(t *testing.T) {
 	a := setupAuthTree(t)
-
-	if err := a.collections.Update(ctx, a.collectionID, patchAuth(bearer("Collection"))); err != nil {
-		t.Fatalf("SaveAuth: %v", err)
-	}
-
-	// Exactly what the window hands SaveDraft: the draft's own auth, which a fresh one carries as
-	// "None" with no answers in it.
-	fresh := domain.NewDraft().Auth
-	_, tree, err := a.collections.nodeAndTree(a.collections.CreateNode(ctx, RequestDraft{
-		CollectionID: a.collectionID, Name: "From command line", Auth: &fresh,
-	}))
+	none := domain.NewAuth(domain.AuthNone)
+	saved, err := a.collections.AddNode(t.Context(), domain.CollectionNode{
+		CollectionID: a.collectionID, Name: "Public", Auth: &none,
+	})
 	if err != nil {
-		t.Fatalf("CreateNode: %v", err)
+		t.Fatal(err)
 	}
-	saved := findInTree(t, tree, "From command line")
-	if saved.Auth != nil {
-		t.Fatalf("stored auth = %+v, want nothing written down at all", saved.Auth)
-	}
-
-	got, err := inherited(ctx, a.collections, domain.DraftID(saved.ID))
-	if err != nil {
-		t.Fatalf("AuthFor: %v", err)
-	}
-	if got == nil || got.Answer("token") != "Collection" {
-		t.Errorf("the saved request inherits %+v, want the collection's token", got)
+	if kept, err := a.collections.Node(t.Context(), saved.ID); err != nil || kept.Auth == nil || kept.Auth.Type != domain.AuthNone {
+		t.Errorf("stored auth = %+v, %v; want None", kept.Auth, err)
 	}
 }
 

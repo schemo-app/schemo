@@ -93,7 +93,8 @@ frontend/src/
   window, MCP, sync or the extension. Stores reload on it (`defineResource` for a value shared as is,
   as settings are). `composables/useAppEvents.ts` holds the main window's other Go subscriptions.
 - The editor owns the draft while it is typed: edits are local and instant. Go saves the draft,
-  previews it (final URL, auth headers, missing variables) and sends it.
+  previews it (final URL, auth headers, missing variables) and sends it. Edits of a saved request are
+  a draft too: they are kept beside it until they are saved into it or discarded.
 - Pinia keeps window context and the few cross-component values; component refs keep forms and
   dialogs.
 - i18n is `i18n/index.ts`: `t(key, params)` over nested JSON, `{name}` parameters, `|` plural forms

@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
+import {
+  DropdownMenuItemIndicator,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuRoot,
+  DropdownMenuTrigger,
+} from 'reka-ui'
 import type { Role } from '../../../bindings/schemo/internal/domain'
 import Icon from '../ui/Icon.vue'
 import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
-import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
 import DropdownMenuSeparator from '../ui/DropdownMenuSeparator.vue'
 import { roleAbout, roleLabel } from '../../lib/roles'
 
@@ -33,13 +38,21 @@ const about = computed(() => roleAbout(roleName, current.value?.description))
       </button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" class="role-menu">
-      <DropdownMenuItem v-for="role in roles" :key="role.id" class="role-option" @select="$emit('pick', role.id)">
-        <span class="check"><Icon v-if="role.id === roleId" name="Check" :size="12" /></span>
-        <span class="role-text">
-          <span class="role-name">{{ roleLabel(role.name) }}</span>
-          <span class="role-about">{{ roleAbout(role.name, role.description) }}</span>
-        </span>
-      </DropdownMenuItem>
+      <DropdownMenuRadioGroup :model-value="roleId">
+        <DropdownMenuRadioItem
+          v-for="role in roles"
+          :key="role.id"
+          :value="role.id"
+          class="menu-item role-option"
+          @select="$emit('pick', role.id)"
+        >
+          <span class="check"><DropdownMenuItemIndicator><Icon name="Check" :size="12" /></DropdownMenuItemIndicator></span>
+          <span class="role-text">
+            <span class="role-name">{{ roleLabel(role.name) }}</span>
+            <span class="role-about">{{ roleAbout(role.name, role.description) }}</span>
+          </span>
+        </DropdownMenuRadioItem>
+      </DropdownMenuRadioGroup>
       <template v-if="$slots.actions">
         <DropdownMenuSeparator v-if="roles.length" />
         <slot name="actions" />

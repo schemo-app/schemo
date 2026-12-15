@@ -3,6 +3,7 @@ package cloud
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -201,17 +202,6 @@ func (f *fakeServer) Sessions(context.Context, string, string) ([]domain.Session
 	return f.sessions, nil
 }
 
-func (f *fakeServer) EndSession(_ context.Context, _, _, sessionID string) (
-	[]domain.Session, error) {
-	f.note("end " + sessionID)
-	return f.sessions, nil
-}
-
-func (f *fakeServer) EndOthers(context.Context, string, string) ([]domain.Session, error) {
-	f.note("end others")
-	return f.sessions, nil
-}
-
 func (f *fakeServer) SignOut(context.Context, string, string) error {
 	f.note("sign out")
 	return nil
@@ -303,20 +293,20 @@ func expired(account *Account) {
 	account.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
 }
 
-// theServer is the fake under the wrapper the service talks to: every call to the port is recorded
-// by the wrapper, so a test driving the fake has to reach through it.
+// theServer is the fake the service talks to.
 func theServer(t *testing.T, account *Account) *fakeServer {
 	t.Helper()
-
-	watcher, ok := account.server.(watched)
+	server, ok := account.server.(*fakeServer)
 	if !ok {
-		t.Fatal("the service was built without the wrapper that records reachability")
-	}
-	server, ok := watcher.AccountServer.(*fakeServer)
-	if !ok {
-		t.Fatal("the port under the wrapper is not the fake")
+		t.Fatal("the service was built without the fake server")
 	}
 	return server
+}
+
+// tokenOf is the access token a call made now would carry.
+func tokenOf(ctx context.Context, account *Account) (string, error) {
+	_, access, err := account.access(ctx)
+	return access, err
 }
 
 func TestASignInShowsACodeAndOpensTheBrowser(t *testing.T) {
@@ -780,18 +770,17 @@ func TestARefusedRefreshEndsTheAccountHere(t *testing.T) {
 	}
 }
 
-// A call the server refused for being signed out is not this app's own idea of a token that ran
-// out; it is the server saying the session it names is over — ended from another device, most of
-// all. Whoever got that answer hands it here, and what comes of it is decided once: a token that is
-// refused is replaced, and a session whose refresh is refused as well is a session that has ended.
+// The server refusing a call for being signed out may mean a token that ran out early or a session ended
+// on another device. The refresh tells the two apart, and the second one ends the account here.
 func TestACallRefusedForBeingSignedOutEndsTheAccount(t *testing.T) {
 	account, store, server, _, notifier := newAccount(t)
 	signedIn(t, account)
+	server.meErr = domain.Refuse(domain.CodeNotSignedIn, domain.ErrNotAllowed, nil)
+	server.refreshErr = server.meErr
 
-	// The device was ended in the panel, so the server wants nothing to do with either token it holds.
-	server.refreshErr = domain.Refuse(domain.CodeNotSignedIn, domain.ErrNotAllowed, nil)
-
-	account.Refused(context.Background(), "session-1")
+	if _, err := account.Check(context.Background()); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
 
 	saved, token := store.saved()
 	if saved.UserID != "" || token != "" {
@@ -806,32 +795,95 @@ func TestACallRefusedForBeingSignedOutEndsTheAccount(t *testing.T) {
 	}
 }
 
-// And the same refusal about a token that merely ran out is not the end of anything: the token is
-// bought again and the account stays where it was.
-func TestARefusalThatOnlyNeededANewTokenKeepsTheAccount(t *testing.T) {
+func TestARefusedTokenIsReplacedAndTheCallMadeAgain(t *testing.T) {
 	account, store, server, _, _ := newAccount(t)
 	signedIn(t, account)
 
-	account.Refused(context.Background(), "session-1")
-
+	var carried []string
+	_, err := account.call(context.Background(), func(_, access string) error {
+		carried = append(carried, access)
+		if access == "access-1" {
+			return notSignedIn()
+		}
+		return nil
+	})
+	if err != nil || !slices.Equal(carried, []string{"access-1", "access-2"}) {
+		t.Errorf("the call went out with %v and ended in %v, want it made again with a new token", carried, err)
+	}
 	if bought(server) != 1 {
 		t.Errorf("the token was bought %d times, want the refused one replaced once", bought(server))
 	}
-	if saved, token := store.saved(); saved.UserID == "" || token == "" {
+	if saved, token := store.saved(); saved.UserID == "" || token != "refresh-2" {
 		t.Errorf("kept %+v with token %q, want this device still signed in", saved, token)
 	}
 }
 
-// A refusal naming a session this device no longer holds is the answer to a call made before a
-// sign-in, and it must not end the one that came after it.
-func TestARefusalAboutSomebodyElsesSessionIsIgnored(t *testing.T) {
-	account, store, _, _, _ := newAccount(t)
+// A server that refuses every token it hands out is refused once more, not asked for ever.
+func TestACallRefusedTwiceIsGivenUp(t *testing.T) {
+	account, _, _, _, _ := newAccount(t)
 	signedIn(t, account)
+	calls := 0
+	_, err := account.call(context.Background(), func(string, string) error {
+		calls++
+		return notSignedIn()
+	})
+	if calls != 2 || domain.CodeOf(err) != domain.CodeNotSignedIn {
+		t.Errorf("made %d calls ending in %v, want two and the refusal", calls, err)
+	}
+}
 
-	account.Refused(context.Background(), "session-of-a-device-that-was-ended")
+// The answer to a call made before the token was renewed says nothing about the new one.
+func TestALateRefusalLeavesTheNewTokenAlone(t *testing.T) {
+	account, _, server, _, _ := newAccount(t)
+	signedIn(t, account)
+	held := account.current.Load()
 
-	if saved, token := store.saved(); saved.UserID == "" || token == "" {
-		t.Errorf("kept %+v with token %q, want this device left alone", saved, token)
+	held.refused("access-of-a-call-long-gone")
+
+	if access, err := tokenOf(context.Background(), account); err != nil || access != "access-1" || bought(server) != 0 {
+		t.Errorf("token = %q, %v after %d renewals, want the one held", access, err, bought(server))
+	}
+}
+
+// A round is made of many calls. Once its session is over, the rest of them are refused even though
+// somebody is signed in again.
+func TestTheCallsOfASessionEndWithIt(t *testing.T) {
+	account, _, _, _, _ := newAccount(t)
+	signedIn(t, account)
+	ctx, me, err := account.Session(context.Background())
+	if err != nil || me.UserID != "user-1" {
+		t.Fatalf("Session = %+v, %v", me, err)
+	}
+	if access, err := tokenOf(ctx, account); err != nil || access != "access-1" {
+		t.Fatalf("token = %q, %v; want the session's", access, err)
+	}
+
+	if _, err := account.SignOut(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	signedIn(t, account)
+	if _, err := tokenOf(ctx, account); domain.CodeOf(err) != domain.CodeNotSignedIn {
+		t.Errorf("a call of the session before = %v, want it refused", err)
+	}
+	if _, err := tokenOf(context.Background(), account); err != nil {
+		t.Errorf("a call of the new session = %v", err)
+	}
+}
+
+// Every call says whether the server is there, except one that was given up here.
+func TestACallGivenUpSaysNothingAboutTheServer(t *testing.T) {
+	account, _, _, _, _ := newAccount(t)
+	signedIn(t, account)
+	away := domain.Refuse(domain.CodeServerUnreachable, nil, nil)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	_, _ = account.call(ctx, func(string, string) error { cancel(); return away })
+	if !account.reach.Load().Reachable {
+		t.Error("a cancelled call was taken for a server that is away")
+	}
+	_, _ = account.call(context.Background(), func(string, string) error { return away })
+	if account.reach.Load().Reachable {
+		t.Error("a call that did not reach the server left it in reach")
 	}
 }
 
@@ -877,35 +929,6 @@ func bought(server *fakeServer) int {
 		}
 	}
 	return count
-}
-
-func TestEndingThisDeviceSignsTheAppOut(t *testing.T) {
-	account, store, _, _, _ := newAccount(t)
-	signedIn(t, account)
-
-	if _, err := account.EndSession(context.Background(), "session-1"); err != nil {
-		t.Fatalf("EndSession: %v", err)
-	}
-
-	saved, token := store.saved()
-	if saved.UserID != "" || token != "" {
-		t.Errorf("kept %+v with token %q, want the app signed out of a session that is gone",
-			saved, token)
-	}
-}
-
-func TestEndingAnotherDeviceLeavesThisOneAlone(t *testing.T) {
-	account, store, _, _, _ := newAccount(t)
-	signedIn(t, account)
-
-	if _, err := account.EndSession(context.Background(), "session-2"); err != nil {
-		t.Fatalf("EndSession: %v", err)
-	}
-
-	saved, _ := store.saved()
-	if saved.UserID != "user-1" {
-		t.Errorf("kept %+v, want this device still signed in", saved)
-	}
 }
 
 func contains(all []string, wanted string) bool {

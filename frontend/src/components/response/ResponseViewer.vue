@@ -287,7 +287,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
             <template v-if="!doc && reader === 'tree'" #actions>
               <IconButton
                 variant="bare"
-                size="xl"
+                size="bar"
                 :hint="t('response.expandAll')"
                 @click="expandAll"
               >
@@ -295,7 +295,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
               </IconButton>
               <IconButton
                 variant="bare"
-                size="xl"
+                size="bar"
                 :hint="t('response.collapseAll')"
                 @click="collapseTree"
               >

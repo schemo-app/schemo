@@ -16,7 +16,6 @@ import (
 	"github.com/icholy/digest"
 
 	"schemo/internal/domain"
-	"schemo/internal/platform"
 )
 
 // netTransport holds the policy every request starts from. Apply swaps in a whole new one, so a
@@ -133,20 +132,15 @@ func (p transportPolicy) client(hops *hopJar) *http.Client {
 }
 
 type Engine struct {
-	mu       sync.Mutex
-	client   *http.Client
-	net      *netTransport
-	inflight map[string]context.CancelFunc
-	ids      platform.IDGen
+	client *http.Client
+	net    *netTransport
+	jar    *Cookies
 }
 
-func NewEngine(cfg EngineConfig, ids platform.IDGen) *Engine {
+// NewEngine takes the jar a request of a workspace reads and fills on every hop.
+func NewEngine(cfg EngineConfig, jar *Cookies) *Engine {
 	cfg = cfg.withDefaults()
-	engine := &Engine{
-		net:      newNetTransport(cfg),
-		inflight: map[string]context.CancelFunc{},
-		ids:      ids,
-	}
+	engine := &Engine{net: newNetTransport(cfg), jar: jar}
 	engine.client = &http.Client{
 		Timeout:       cfg.Timeout,
 		Transport:     engine.net,
@@ -161,10 +155,7 @@ func (e *Engine) Apply(net domain.Network) {
 
 func (e *Engine) Client() *http.Client { return e.client }
 
-// Spec is the request the engine sends.
-type Spec = Request
-
-func (e *Engine) newRequest(ctx context.Context, spec Spec, cfg EngineConfig) (*http.Request, error) {
+func (e *Engine) newRequest(ctx context.Context, spec Request, cfg EngineConfig) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, spec.Method, complete(spec.URL),
 		strings.NewReader(spec.Body))
 	if err != nil {
@@ -200,7 +191,7 @@ func (e *Engine) SendsCookies() bool {
 func (e *Engine) answerChallenge(
 	ctx context.Context,
 	client *http.Client,
-	spec Spec,
+	spec Request,
 	cfg EngineConfig,
 	refused *http.Response,
 ) (*http.Response, []domain.HeaderPair, error) {
@@ -236,17 +227,13 @@ func (e *Engine) answerChallenge(
 	}, nil
 }
 
-func (e *Engine) Do(ctx context.Context, spec Spec) *domain.Response {
+// Do sends a request and answers with what came of it, a failure included. Ending the context
+// cancels it.
+func (e *Engine) Do(ctx context.Context, spec Request) *domain.Response {
 	start := time.Now()
-
-	id := spec.ID
-	if id == "" {
-		id = e.ids()
-	}
 
 	reqCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	defer e.track(id, func() { cancel(context.Canceled) })()
 
 	policy := e.net.snapshot()
 	defer e.net.release(policy)
@@ -265,7 +252,7 @@ func (e *Engine) Do(ctx context.Context, spec Spec) *domain.Response {
 	}
 }
 
-func (e *Engine) doHTTP(ctx context.Context, spec Spec, policy transportPolicy, start time.Time) *domain.Response {
+func (e *Engine) doHTTP(ctx context.Context, spec Request, policy transportPolicy, start time.Time) *domain.Response {
 	res, resp, line := e.roundTrip(ctx, spec, policy, start)
 	if resp == nil {
 		return res
@@ -278,7 +265,7 @@ func (e *Engine) doHTTP(ctx context.Context, spec Spec, policy transportPolicy, 
 // reads its head. Without an answer the response is already finished; with one, the caller reads
 // the body and closes it.
 func (e *Engine) roundTrip(
-	ctx context.Context, spec Spec, policy transportPolicy, start time.Time,
+	ctx context.Context, spec Request, policy transportPolicy, start time.Time,
 ) (*domain.Response, *http.Response, *timeline) {
 	res := &domain.Response{}
 	line := newTimeline(start)
@@ -289,10 +276,7 @@ func (e *Engine) roundTrip(
 		return res, nil, line
 	}
 
-	var hops *hopJar
-	if spec.Jar != nil && policy.cfg.Requests.Cookies {
-		hops = &hopJar{jar: spec.Jar, workspace: spec.Workspace, ctx: ctx}
-	}
+	hops := e.hops(ctx, spec, policy.cfg)
 	client := policy.client(hops)
 
 	resp, err := client.Do(req)
@@ -319,6 +303,14 @@ func (e *Engine) roundTrip(
 	res.ContentType = resp.Header.Get("Content-Type")
 	res.Headers = headerPairs(resp.Header)
 	return res, resp, line
+}
+
+// hops is the jar as one request uses it, or nil for a request that leaves it alone.
+func (e *Engine) hops(ctx context.Context, spec Request, cfg EngineConfig) *hopJar {
+	if e.jar == nil || spec.Workspace == "" || !cfg.Requests.Cookies {
+		return nil
+	}
+	return &hopJar{jar: e.jar, workspace: spec.Workspace, ctx: ctx}
 }
 
 // readBody finishes a response with its body, cut at the size limit.
@@ -359,28 +351,6 @@ func stopped(res *domain.Response, err error) *domain.Response {
 		res.Error = err.Error()
 	}
 	return res
-}
-
-// track makes a request stoppable by its id until the returned function is called.
-func (e *Engine) track(id string, cancel context.CancelFunc) (untrack func()) {
-	e.mu.Lock()
-	e.inflight[id] = cancel
-	e.mu.Unlock()
-	return func() {
-		e.mu.Lock()
-		delete(e.inflight, id)
-		e.mu.Unlock()
-	}
-}
-
-func (e *Engine) Cancel(id string) bool {
-	e.mu.Lock()
-	cancel, ok := e.inflight[id]
-	e.mu.Unlock()
-	if ok {
-		cancel()
-	}
-	return ok
 }
 
 func readCapped(body io.Reader, limit int64) ([]byte, bool, error) {

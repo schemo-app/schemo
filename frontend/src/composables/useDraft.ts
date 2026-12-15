@@ -15,6 +15,7 @@ import { type Format, type Reading } from '../../bindings/schemo/internal/conver
 import {
   Drafts,
   type Copy,
+  type Editor,
   type Preview,
 } from '../../bindings/schemo/internal/request'
 import { t } from '../i18n'
@@ -28,8 +29,6 @@ import { firstChip, protocolOf } from '../lib/protocol'
 
 /** What the editor is told about the tab it edits for. */
 export interface DraftTarget {
-  /** Whether the draft is a tab's, written down a pause after each edit. */
-  persisted: () => boolean
   finished: (record: RequestRecord) => Promise<void>
   scriptsLevel: () => string | null
 }
@@ -84,6 +83,11 @@ export function useDraft(target: DraftTarget) {
     }
   })
 
+  // Where the draft is written: its own workspace, even when the window has since opened another.
+  let home = ''
+  // Whether it edits a saved request, which is then the only thing its changes are told by.
+  let bound = false
+
   // Bodies are compared as is (they can be megabytes and this runs per keystroke); the rest serialised.
   interface Standing {
     structure: string
@@ -98,6 +102,7 @@ export function useDraft(target: DraftTarget) {
       .flat()
       .join('\u0000')
     return {
+      // Row ids are the window's own: a request may be read with new ones every time.
       structure: JSON.stringify({
         method: d.method,
         protocol: d.protocol,
@@ -109,7 +114,7 @@ export function useDraft(target: DraftTarget) {
         headers: d.headers,
         pathParams: d.pathParams,
         auth: [d.auth?.type, fields],
-      }),
+      }, (key, value) => (key === 'id' ? undefined : value)),
       url: d.url,
       body: d.body,
     }
@@ -117,36 +122,50 @@ export function useDraft(target: DraftTarget) {
 
   const standing = computed(() => standingOf(current.value))
   const base = shallowRef<Standing | null>(null)
-  const changed = computed(() => {
-    const was = base.value
-    const now = standing.value
-    if (!was || !now) return false
-    return now.structure !== was.structure || now.url !== was.url || now.body !== was.body
-  })
+  const differs = (now: Standing | null, was: Standing | null) =>
+    !!was && !!now && (now.structure !== was.structure || now.url !== was.url || now.body !== was.body)
+  const changed = computed(() => differs(standing.value, base.value))
 
-  /** Takes where the draft stands as the base nothing has changed from: an open, a paste, a send,
-   *  a save. */
+  /** Takes where a new request stands as nothing unsaved: after a paste, a send, a copy into a
+   *  collection. A saved request stays changed until it is saved. */
   function remember() {
-    base.value = standing.value
+    if (!bound) base.value = standing.value
   }
 
-  // A tab's draft is written a pause after the last edit; `flush` writes it at once. The write is
-  // chained so two saves never cross, and the draft written is the one standing when it leaves.
+  // A draft is written a pause after the last edit; `flush` writes it at once. The writes are chained
+  // so two never cross, and the draft written is the one standing when it leaves.
   let dirty = false
   let writing: Promise<boolean> = Promise.resolve(true)
   const saveLater = useDebounceFn(() => void flush(), FLUSH_MS)
 
+  function queue(write: () => Promise<boolean>): Promise<boolean> {
+    writing = writing.then(write)
+    return writing
+  }
+
+  // Edits of a saved request are kept only while they differ from it.
+  function put(edited: Draft): Promise<boolean> {
+    const keep = !bound || differs(standingOf(edited), base.value)
+    return runOrToast(keep ? Drafts.Save(home, edited) : Drafts.Discard(home, edited.id), 'request.editFailed')
+  }
+
   function flush(): Promise<boolean> {
-    writing = writing.then(async () => {
-      const saved = current.value
-      if (!dirty || !saved || !target.persisted()) return true
+    return queue(async () => {
+      const edited = current.value
+      if (!dirty || !edited) return true
       dirty = false
-      const ok = await runOrToast(Drafts.Save(saved), 'request.editFailed')
+      const ok = await put(edited)
       // Still unsaved, unless another draft took its place meanwhile.
-      if (!ok && current.value?.id === saved.id) dirty = true
+      if (!ok && current.value?.id === edited.id) dirty = true
       return ok
     })
-    return writing
+  }
+
+  /** Throws away what is written down of the draft; the caller reads it anew. */
+  function discard(): Promise<boolean> {
+    const id = current.value?.id
+    dirty = false
+    return queue(async () => !id || (await runOrToast(Drafts.Discard(home, id), 'request.editFailed')))
   }
 
   // The preview is asked a moment after the edits stop; an answer for a draft that has since moved
@@ -167,21 +186,39 @@ export function useDraft(target: DraftTarget) {
     if (ask === asked && current.value?.id === d.id) preview.value = fresh
   }
 
-  /** Opens a draft as the one being edited, with nothing unsaved in it. */
-  function load(d: Draft) {
+  /** Opens a draft as the one being edited. What is unsaved in it is told from the saved request,
+   *  when there is one. */
+  function load(opened: Editor) {
+    const d = opened.draft
     dirty = false
     asked += 1
+    home = opened.workspace
+    bound = !!opened.saved
     const previous = current.value?.protocol
     current.value = followUrl(d)
     if (previous !== d.protocol) openChip.value = firstChip(d.protocol)
     preview.value = null
-    remember()
+    base.value = standingOf(followUrl(opened.saved ?? d))
     void refreshPreview()
   }
 
-  /** Forgets the draft: a closed tab writes nothing more and asks for nothing more. */
+  /** Takes the request as just saved. What was typed while it was being saved is still unsaved. */
+  function settle(saved: Editor, sent: Draft) {
+    const now = current.value
+    if (!now || now === sent) {
+      load({ ...saved, draft: { ...saved.draft, inactiveProtocols: sent.inactiveProtocols } })
+      return
+    }
+    base.value = standingOf(followUrl(saved.saved ?? saved.draft))
+    apply(now)
+  }
+
+  /** Forgets the draft of a closed tab once its last keystrokes are written: the tab may have closed
+   *  because another workspace opened. */
   function abandon() {
     sending.close()
+    const left = current.value
+    if (dirty && left) void queue(() => put(left))
     dirty = false
     asked += 1
     current.value = null
@@ -190,7 +227,7 @@ export function useDraft(target: DraftTarget) {
   function apply(next: Draft) {
     current.value = next
     dirty = true
-    if (target.persisted()) void saveLater()
+    void saveLater()
     void previewLater()
   }
 
@@ -334,7 +371,7 @@ export function useDraft(target: DraftTarget) {
   }
 
   const sending = useDraftSend({ current, remember, finished: target.finished })
-  const { loading, stopping, pendingSendId, sentIds, send, startSeed, claim, cancel, failSend, finishSend } = sending
+  const { loading, stopping, pendingSendId, sentIds, send, follow, claim, cancel, failSend, finishSend } = sending
 
   const {
     scriptsFor, scripts, chain, captures, loadScripts, saveScripts, appendPostScript, saveCaptures, inheritedScript,
@@ -371,6 +408,8 @@ export function useDraft(target: DraftTarget) {
     enabledHeadersCount,
     hasBody,
     load,
+    settle,
+    discard,
     abandon,
     setUrl,
     setBody,
@@ -397,7 +436,7 @@ export function useDraft(target: DraftTarget) {
     pendingSendId,
     sentIds,
     send,
-    startSeed,
+    follow,
     claim,
     cancel,
     failSend,

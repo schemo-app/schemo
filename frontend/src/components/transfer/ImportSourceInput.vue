@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { useTemplateRef } from 'vue'
 import { useFocus } from '@vueuse/core'
-import { t } from '../../i18n'
 import { isComposing } from '../../lib/keys'
 import { useTransferStore } from '../../stores/transfer'
 import type { ImportFlow, ImportVia } from '../../composables/useImportFlow'
-import FileDrop from '../ui/FileDrop.vue'
-import Icon from '../ui/Icon.vue'
+import TransferDrop from './TransferDrop.vue'
+import TransferFile from './TransferFile.vue'
 import Segment from '../ui/Segment.vue'
 
 // Where a format's text comes from: a file dropped or chosen, an address read on Enter, or a
@@ -33,30 +32,14 @@ useFocus(field, { initialValue: true })
   />
 
   <template v-if="via === 'file'">
-    <FileDrop
+    <TransferDrop
       v-if="!preview"
-      as="button"
-      type="button"
-      class="drop"
+      :hint="accept"
       :disabled="!transfer.importOpen || transfer.busy"
       @files="readFile"
-      @click="pickFile"
-    >
-      <span>
-        {{ t('transfer.drop') }} <span class="drop-pick">{{ t('transfer.choose') }}</span>
-      </span>
-      <span class="drop-hint">{{ accept }}</span>
-    </FileDrop>
-    <div v-else class="file">
-      <Icon name="FileText" :size="16" class="file-icon" />
-      <div class="file-text">
-        <span class="file-name">{{ preview.file }}</span>
-        <span class="file-meta">{{ found }}</span>
-      </div>
-      <button type="button" class="replace" @click="dropPreview()">
-        {{ t('transfer.replace') }}
-      </button>
-    </div>
+      @pick="pickFile"
+    />
+    <TransferFile v-else :name="preview.file" :meta="found" replaceable @replace="dropPreview()" />
   </template>
 
   <template v-else-if="via === 'url'">
@@ -71,20 +54,7 @@ useFocus(field, { initialValue: true })
       @input="dropPreview()"
       @keydown.enter="!isComposing($event) && readUrl()"
     />
-    <div v-if="readingUrl" class="file linked" :title="t('transfer.loadingFile')">
-      <span class="sk sk-icon"></span>
-      <div class="sk-lines">
-        <span class="sk sk-name"></span>
-        <span class="sk sk-meta"></span>
-      </div>
-    </div>
-    <div v-else-if="preview" class="file linked">
-      <Icon name="FileText" :size="16" class="file-icon" />
-      <div class="file-text">
-        <span class="file-name">{{ linkName }}</span>
-        <span class="file-meta">{{ found }}</span>
-      </div>
-    </div>
+    <TransferFile v-if="readingUrl || preview" :loading="readingUrl" :name="linkName" :meta="found" />
   </template>
 
   <textarea
@@ -103,93 +73,6 @@ useFocus(field, { initialValue: true })
 
 <style scoped>
 @reference "../../style.css";
-
-.drop {
-  @apply flex flex-col items-center justify-center text-center;
-  height: 8.75rem;
-  gap: 0.25rem;
-  border-radius: 0.625rem;
-  border: 1px dashed var(--border);
-  background: var(--bg-panel);
-  cursor: default;
-}
-
-.drop-pick {
-  color: var(--accent);
-}
-
-.drop-hint {
-  color: var(--text-tertiary);
-  font-size: var(--text-12);
-}
-
-.file {
-  @apply flex items-center;
-  gap: 0.6875rem;
-  padding: 0.625rem 0.3125rem 0.625rem 0.75rem;
-  border-radius: 0.625rem;
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-
-.file-icon {
-  @apply flex-none;
-  color: var(--text-secondary);
-}
-
-.file-text {
-  @apply flex flex-col flex-1 min-w-0;
-  gap: 0.0625rem;
-}
-
-.file-name {
-  @apply font-medium truncate;
-}
-
-.file-meta {
-  color: var(--text-tertiary);
-  font-size: var(--text-12);
-}
-
-.file.linked {
-  padding-inline-end: 0.75rem;
-}
-
-.sk-icon {
-  width: 1rem;
-  height: 1rem;
-  border-radius: 0.25rem;
-}
-
-.sk-lines {
-  @apply flex flex-col flex-1 min-w-0;
-  gap: 0.375rem;
-}
-
-.sk-name {
-  width: 42%;
-  height: 0.625rem;
-  border-radius: 0.3125rem;
-}
-
-.sk-meta {
-  width: 28%;
-  height: 0.5rem;
-  border-radius: 0.25rem;
-}
-
-.replace {
-  @apply flex-none border-0 cursor-pointer;
-  height: 1.75rem;
-  padding: 0 0.5rem;
-  border-radius: 0.4375rem;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-}
-
-.replace:hover {
-  background: var(--bg-hover);
-}
 
 .url,
 .paste {

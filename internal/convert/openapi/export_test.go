@@ -2,6 +2,7 @@ package openapi
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -467,5 +468,37 @@ func TestExportWritesAJWTAsABearerFormat(t *testing.T) {
 	}
 	if got := doc.Components.SecuritySchemes["jwtAuth"]; got["scheme"] != "bearer" || got["bearerFormat"] != "JWT" {
 		t.Errorf("jwtAuth = %v, want a bearer scheme with its format", got)
+	}
+}
+
+// A body comes back as it left: a JSON example with its numbers, a urlencoded text under its type,
+// and a form with its fields.
+func TestExportRoundTripsBodies(t *testing.T) {
+	back := reimport(t, domain.Collection{Name: "Bodies", Items: []domain.CollectionNode{
+		{Name: "JSON", Method: "POST", URL: "{{baseUrl}}/json", BodyKind: domain.BodyJSON,
+			Body: `{"zeta":9007199254740993,"alpha":1}`},
+		{Name: "Text", Method: "POST", URL: "{{baseUrl}}/text", BodyKind: domain.BodyRaw, Body: "a=1&b=2",
+			Headers: []domain.Row{{Name: "Content-Type", Value: domain.MediaForm, Enabled: true}}},
+		{Name: "Form", Method: "POST", URL: "{{baseUrl}}/form", BodyKind: domain.BodyForm, Form: []domain.FormRow{
+			{Name: "title", Value: "Logo", Enabled: true},
+			{Name: "logo", Src: "/tmp/logo.png", File: true, Enabled: true},
+		}},
+	}})
+
+	if one := node(t, back, "JSON"); one.Body != `{"zeta":9007199254740993,"alpha":1}` {
+		t.Errorf("JSON body = %s, want it as it left", one.Body)
+	}
+	text := node(t, back, "Text")
+	if text.BodyKind != domain.BodyRaw || text.Body != "a=1&b=2" || len(text.Headers) != 1 ||
+		text.Headers[0].Value != domain.MediaForm {
+		t.Errorf("text = %+v, want the urlencoded body with its type", text)
+	}
+	form := node(t, back, "Form")
+	want := []domain.FormRow{
+		{Name: "title", Value: "Logo", Enabled: true},
+		{Name: "logo", File: true, Enabled: true},
+	}
+	if form.BodyKind != domain.BodyForm || !reflect.DeepEqual(form.Form, want) {
+		t.Errorf("form = %+v, want %+v", form.Form, want)
 	}
 }

@@ -87,13 +87,13 @@ const copyQuery = () => copy(query.value)
             <span class="params-spacer"></span>
             <IconButton
               :hint="copied ? t('common.copied') : t('response.copyQuery')"
-              size="xl"
+              size="bar"
               @click="copyQuery"
             >
               <Icon :name="copied ? 'Check' : 'Copy'" :size="14" />
             </IconButton>
             <PopoverClose as-child>
-              <IconButton :hint="t('common.close')" size="xl">
+              <IconButton :hint="t('common.close')" size="bar">
                 <Icon name="X" :size="14" />
               </IconButton>
             </PopoverClose>

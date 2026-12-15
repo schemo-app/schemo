@@ -11,6 +11,7 @@ import { formatClock, t } from '../../i18n'
 import NoMatches from '../ui/NoMatches.vue'
 import MarkdownText from '../ui/MarkdownText.vue'
 import Icon from '../ui/Icon.vue'
+import SearchField from '../ui/SearchField.vue'
 import StatusBadge from '../ui/StatusBadge.vue'
 import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
@@ -130,10 +131,7 @@ function toggleMethod(method: string, checked: boolean) {
 
     <div class="table">
       <div class="overview-filters">
-        <label class="overview-search">
-          <Icon name="Search" :size="12" />
-          <input v-model="query" :aria-label="t('collections.filterPlaceholder')" :placeholder="t('collections.filterPlaceholder')" spellcheck="false" autocorrect="off" autocapitalize="off" />
-        </label>
+        <SearchField v-model="query" class="overview-search" :label="t('collections.filterPlaceholder')" />
         <DropdownMenuRoot>
           <DropdownMenuTrigger as-child>
             <button type="button" class="overview-methods">
@@ -253,7 +251,6 @@ function toggleMethod(method: string, checked: boolean) {
   padding-bottom: 0.625rem;
 }
 
-.overview-search,
 .overview-methods {
   @apply flex items-center gap-1.5 min-w-0 bg-transparent border-0;
   padding: 0 0.625rem;
@@ -262,20 +259,8 @@ function toggleMethod(method: string, checked: boolean) {
 }
 
 .overview-search {
-  @apply text-text-tertiary;
   flex: 0 1 17.5rem;
   min-width: 8.75rem;
-  height: 1.875rem;
-}
-
-.overview-search input {
-  @apply flex-1 min-w-0 border-0 bg-transparent text-text;
-  outline: none;
-  font: inherit;
-}
-
-.overview-search:focus-within {
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .overview-methods {

@@ -121,9 +121,7 @@ type Field struct {
 	Options     []Option   `json:"options,omitempty"`
 	Default     string     `json:"default,omitempty"`
 	Secret      bool       `json:"secret,omitzero"`
-	Full        bool       `json:"full,omitzero"`
 	Mono        bool       `json:"mono,omitzero"`
-	Height      int        `json:"height,omitzero"`
 	When        *Condition `json:"when,omitempty"`
 }
 
@@ -167,12 +165,12 @@ func usernameAndPassword() []Field {
 func tokenPlacement() []Field {
 	return []Field{
 		{Key: "place", Kind: FieldSelect, Label: "request.auth.field.addTokenTo",
-			Default: "header", Full: true, Options: []Option{
+			Default: "header", Options: []Option{
 				{Value: "header", Label: "request.auth.place.header"},
 				{Value: "query", Label: "request.auth.place.query"},
 			}},
 		{Key: "prefix", Kind: FieldText, Label: "request.auth.field.headerPrefix",
-			Placeholder: "request.auth.ph.bearer", Default: "Bearer", Full: true},
+			Placeholder: "request.auth.ph.bearer", Default: "Bearer"},
 	}
 }
 
@@ -210,9 +208,9 @@ var authSchemes = []Scheme{
 		Where: "request.auth.where.header", Sends: "request.auth.sends.bearer",
 		Fields: []Field{
 			{Key: "prefix", Kind: FieldText, Label: "request.auth.field.prefix",
-				Placeholder: "request.auth.ph.bearer", Default: "Bearer", Full: true},
+				Placeholder: "request.auth.ph.bearer", Default: "Bearer"},
 			{Key: "token", Kind: FieldTextarea, Label: "request.auth.field.token",
-				Placeholder: "request.auth.ph.token", Secret: true, Full: true, Height: 64},
+				Placeholder: "request.auth.ph.token", Secret: true},
 		},
 	},
 	{
@@ -229,7 +227,7 @@ var authSchemes = []Scheme{
 			{Key: "value", Kind: FieldText, Label: "request.auth.field.value",
 				Placeholder: "request.auth.ph.apiKeyValue", Secret: true},
 			{Key: "place", Kind: FieldSelect, Label: "request.auth.field.addTo",
-				Default: "header", Full: true, Options: []Option{
+				Default: "header", Options: []Option{
 					{Value: "header", Label: "request.auth.place.header"},
 					{Value: "query", Label: "request.auth.place.query"},
 				}},
@@ -240,7 +238,7 @@ var authSchemes = []Scheme{
 		Where: "request.auth.where.tokenUrl", Sends: "request.auth.sends.oauth2",
 		Fields: append([]Field{
 			{Key: "grant", Kind: FieldSelect, Label: "request.auth.field.grantType",
-				Default: GrantClientCredentials, Full: true, Options: []Option{
+				Default: GrantClientCredentials, Options: []Option{
 					{Value: GrantClientCredentials, Label: "request.auth.grant.clientCredentials"},
 					{Value: GrantAuthorizationCode, Label: "request.auth.grant.authorizationCode"},
 					{Value: GrantImplicit, Label: "request.auth.grant.implicit"},
@@ -248,34 +246,34 @@ var authSchemes = []Scheme{
 				}},
 			// Where the person is sent to say yes. Only the two grants that send them anywhere have it.
 			{Key: "authUrl", Kind: FieldText, Label: "request.auth.field.authUrl",
-				Placeholder: "request.auth.ph.authUrl", Mono: true, Full: true,
+				Placeholder: "request.auth.ph.authUrl", Mono: true,
 				When: grants(GrantAuthorizationCode, GrantImplicit)},
 			// And where a token is exchanged for; the implicit grant is given one outright.
 			{Key: "tokenUrl", Kind: FieldText, Label: "request.auth.field.tokenUrl",
-				Placeholder: "request.auth.ph.tokenUrl", Mono: true, Full: true,
+				Placeholder: "request.auth.ph.tokenUrl", Mono: true,
 				When: grants(GrantClientCredentials, GrantAuthorizationCode, GrantPassword)},
 			{Key: "clientId", Kind: FieldText, Label: "request.auth.field.clientId",
-				Placeholder: "request.auth.ph.clientId", Full: true},
+				Placeholder: "request.auth.ph.clientId"},
 			{Key: "clientSecret", Kind: FieldPassword, Label: "request.auth.field.clientSecret",
-				Placeholder: "request.auth.ph.clientSecret", Secret: true, Full: true,
+				Placeholder: "request.auth.ph.clientSecret", Secret: true,
 				When: grants(GrantClientCredentials, GrantAuthorizationCode, GrantPassword)},
 			{Key: "clientAuth", Kind: FieldSelect, Label: "request.auth.field.clientAuth",
-				Default: "header", Full: true,
-				When: grants(GrantClientCredentials, GrantAuthorizationCode, GrantPassword),
+				Default: "header",
+				When:    grants(GrantClientCredentials, GrantAuthorizationCode, GrantPassword),
 				Options: []Option{
 					{Value: "header", Label: "request.auth.clientAuth.header"},
 					{Value: "body", Label: "request.auth.clientAuth.body"},
 				}},
 			{Key: "owner", Kind: FieldText, Label: "request.auth.field.owner",
-				Placeholder: "request.auth.ph.username", Full: true,
-				When: grants("password")},
+				Placeholder: "request.auth.ph.username",
+				When:        grants("password")},
 			{Key: "ownerPassword", Kind: FieldPassword, Label: "request.auth.field.ownerPassword",
-				Placeholder: "request.auth.ph.password", Secret: true, Full: true,
+				Placeholder: "request.auth.ph.password", Secret: true,
 				When: grants("password")},
 			{Key: "scope", Kind: FieldText, Label: "request.auth.field.scope",
-				Placeholder: "request.auth.ph.scope", Mono: true, Full: true},
+				Placeholder: "request.auth.ph.scope", Mono: true},
 			{Key: "audience", Kind: FieldText, Label: "request.auth.field.audience",
-				Placeholder: "request.auth.ph.audience", Mono: true, Full: true},
+				Placeholder: "request.auth.ph.audience", Mono: true},
 		}, tokenPlacement()...),
 	},
 	{
@@ -283,7 +281,7 @@ var authSchemes = []Scheme{
 		Where: "request.auth.where.signed", Sends: "request.auth.sends.jwt",
 		Fields: append([]Field{
 			{Key: "algorithm", Kind: FieldSelect, Label: "request.auth.field.algorithm",
-				Default: "HS256", Full: true, Options: []Option{
+				Default: "HS256", Options: []Option{
 					{Value: "HS256", Label: "request.auth.alg.hs256"},
 					{Value: "HS384", Label: "request.auth.alg.hs384"},
 					{Value: "HS512", Label: "request.auth.alg.hs512"},
@@ -292,22 +290,20 @@ var authSchemes = []Scheme{
 					{Value: "RS512", Label: "request.auth.alg.rs512"},
 				}},
 			{Key: "secret", Kind: FieldPassword, Label: "request.auth.field.secret",
-				Placeholder: "request.auth.ph.secret", Secret: true, Full: true},
+				Placeholder: "request.auth.ph.secret", Secret: true},
 			{Key: "secretEncoding", Kind: FieldSelect, Label: "request.auth.field.secretEncoding",
-				Default: "plain", Full: true, Options: []Option{
+				Default: "plain", Options: []Option{
 					{Value: "plain", Label: "request.auth.encoding.plain"},
 					{Value: "base64", Label: "request.auth.encoding.base64"},
 				}},
 			{Key: "payload", Kind: FieldTextarea, Label: "request.auth.field.payload",
-				Default: `{ "sub": "1234567890" }`, Hint: "request.auth.hint.payload",
-				Full: true, Height: 76},
+				Default: `{ "sub": "1234567890" }`, Hint: "request.auth.hint.payload"},
 			// Seconds, as the `exp` claim counts them: an hour is what a token gets when nobody says.
 			{Key: "expiresIn", Kind: FieldNumber, Label: "request.auth.field.expiresIn",
 				Placeholder: "request.auth.ph.expiresIn", Default: "3600",
-				Hint: "request.auth.hint.expiresIn", Mono: true, Full: true},
+				Hint: "request.auth.hint.expiresIn", Mono: true},
 			{Key: "joseHeader", Kind: FieldTextarea, Label: "request.auth.field.joseHeader",
-				Default: `{ "kid": "key-1" }`, Hint: "request.auth.hint.joseHeader",
-				Full: true, Height: 56},
+				Default: `{ "kid": "key-1" }`, Hint: "request.auth.hint.joseHeader"},
 		}, tokenPlacement()...),
 	},
 	{
@@ -326,7 +322,7 @@ var authSchemes = []Scheme{
 				Placeholder: "request.auth.ph.secretAccessKey", Secret: true},
 			{Key: "sessionToken", Kind: FieldPassword, Label: "request.auth.field.sessionToken",
 				Placeholder: "request.auth.ph.sessionToken", Hint: "request.auth.hint.sessionToken",
-				Secret: true, Full: true},
+				Secret: true},
 			{Key: "region", Kind: FieldText, Label: "request.auth.field.region",
 				Placeholder: "request.auth.ph.region", Mono: true},
 			{Key: "service", Kind: FieldText, Label: "request.auth.field.service",

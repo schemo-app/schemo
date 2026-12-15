@@ -12,8 +12,7 @@ import (
 	"schemo/internal/workspace"
 )
 
-// watchSettings connects saved settings to what carries them out. The MCP server goes first: it is
-// the one that can refuse (a port that cannot be taken), and a refusal undoes the save.
+// watchSettings connects saved settings to what carries them out.
 func watchSettings(
 	settings *workspace.Settings,
 	net *request.Engine,
@@ -22,20 +21,10 @@ func watchSettings(
 	bridge *agent.Extension,
 	history *request.History,
 ) {
-	settings.Watch(func(_ context.Context, before, after domain.Settings) error {
-		if reflect.DeepEqual(before.MCP, after.MCP) {
-			return nil
-		}
-		if err := server.Apply(after.MCP); err != nil {
-			return err
-		}
-		if before.MCP.Token != "" && before.MCP.Token != after.MCP.Token {
-			// A new token ends every agent that was speaking through the old one.
-			server.Rotate(after.MCP.Token)
-		}
-		return nil
-	})
 	settings.Watch(func(ctx context.Context, before, after domain.Settings) error {
+		if !reflect.DeepEqual(before.MCP, after.MCP) {
+			server.Apply(after.MCP)
+		}
 		if !reflect.DeepEqual(before.Network(), after.Network()) {
 			net.Apply(after.Network())
 		}

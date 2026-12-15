@@ -30,20 +30,6 @@ type appTools struct {
 	environments *workspace.Environments
 }
 
-var _ Tools = appTools{}
-
-func NewTools(
-	workspaces *workspace.Workspaces,
-	collections *workspace.Collections,
-	runs *request.Runs,
-	history *request.History,
-	environments *workspace.Environments,
-) Tools {
-	return appTools{
-		workspaces: workspaces, collections: collections, runs: runs, history: history, environments: environments,
-	}
-}
-
 func (t appTools) Workspaces(ctx context.Context) ([]Workspace, error) {
 	state, err := t.workspaces.Snapshot(ctx)
 	if err != nil {
@@ -192,18 +178,10 @@ func (t appTools) Response(ctx context.Context, recordID string) (Response, erro
 	return t.responseOf(ctx, rec)
 }
 
-func (t appTools) Send(ctx context.Context, requestID, agent string) (Response, error) {
-	node, err := t.collections.Node(ctx, requestID)
-	if err != nil {
-		return Response{}, err
-	}
-	workspace, err := t.collections.WorkspaceOf(ctx, node.CollectionID)
-	if err != nil {
-		return Response{}, err
-	}
-	// The app's own send path: inheritance, the active environment and masking, with the agent's name
-	// recorded in history.
-	rec, err := t.runs.Send(ctx, workspace, requestID, agent)
+// Send goes through the app's own send path: inheritance, the active environment and masking, with the
+// agent's name recorded in history.
+func (t appTools) Send(ctx context.Context, workspaceID, requestID, agent string) (Response, error) {
+	rec, err := t.runs.Send(ctx, workspaceID, requestID, agent)
 	if err != nil {
 		return Response{}, err
 	}
@@ -335,34 +313,37 @@ func (t appTools) DeleteCollection(ctx context.Context, in IDInput) (IDOutput, e
 	if _, err := t.collectionIn(ctx, in); err != nil {
 		return IDOutput{}, err
 	}
-	err := t.collections.InWorkspace(in.Workspace).Delete(ctx, in.ID)
-	return IDOutput{ID: in.ID}, err
+	return t.delete(ctx, in)
 }
 
 func (t appTools) MoveCollection(ctx context.Context, in MoveInput) (IDOutput, error) {
 	if _, err := t.collectionIn(ctx, in.IDInput); err != nil {
 		return IDOutput{}, err
 	}
+	return t.move(ctx, in)
+}
+
+// delete and move take a row its tool has found to be of the kind it is about.
+func (t appTools) delete(ctx context.Context, in IDInput) (IDOutput, error) {
+	return IDOutput{ID: in.ID}, t.collections.InWorkspace(in.Workspace).Delete(ctx, in.ID)
+}
+
+func (t appTools) move(ctx context.Context, in MoveInput) (IDOutput, error) {
 	if in.Position < 0 {
 		return IDOutput{}, errors.New("position must not be negative")
 	}
-	err := t.collections.InWorkspace(in.Workspace).Move(ctx, in.ID, in.Parent, in.Position)
-	return IDOutput{ID: in.ID}, err
+	return IDOutput{ID: in.ID}, t.collections.InWorkspace(in.Workspace).Move(ctx, in.ID, in.Parent, in.Position)
 }
 
 func (t appTools) CreateRequest(ctx context.Context, in RequestInput) (IDOutput, error) {
 	if _, err := t.collectionIn(ctx, IDInput{WorkspaceInput: in.WorkspaceInput, ID: in.Collection}); err != nil {
 		return IDOutput{}, err
 	}
-	node := domain.CollectionNode{}
+	node := domain.CollectionNode{CollectionID: in.Collection}
 	if err := patchRequest(&node, in.RequestFields); err != nil {
 		return IDOutput{}, err
 	}
-	one, err := t.collections.InWorkspace(in.Workspace).CreateNode(ctx, workspace.RequestDraft{
-		CollectionID: in.Collection, Name: node.Name, Method: node.Method, URL: node.URL,
-		Description: node.Description, Headers: node.Headers, Params: node.Params,
-		Body: node.Body, BodyKind: node.BodyKind, Form: node.Form, Auth: node.Auth,
-	})
+	one, err := t.collections.InWorkspace(in.Workspace).AddNode(ctx, node)
 	return IDOutput{ID: one.ID}, err
 }
 
@@ -384,19 +365,14 @@ func (t appTools) DeleteRequest(ctx context.Context, in IDInput) (IDOutput, erro
 	if _, err := t.requestIn(ctx, in); err != nil {
 		return IDOutput{}, err
 	}
-	err := t.collections.InWorkspace(in.Workspace).Delete(ctx, in.ID)
-	return IDOutput{ID: in.ID}, err
+	return t.delete(ctx, in)
 }
 
 func (t appTools) MoveRequest(ctx context.Context, in MoveInput) (IDOutput, error) {
 	if _, err := t.requestIn(ctx, in.IDInput); err != nil {
 		return IDOutput{}, err
 	}
-	if in.Position < 0 {
-		return IDOutput{}, errors.New("position must not be negative")
-	}
-	err := t.collections.InWorkspace(in.Workspace).Move(ctx, in.ID, in.Parent, in.Position)
-	return IDOutput{ID: in.ID}, err
+	return t.move(ctx, in)
 }
 
 func (t appTools) CreateEnvironment(ctx context.Context, in EnvironmentInput) (IDOutput, error) {

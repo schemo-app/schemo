@@ -5,6 +5,7 @@ import { Members } from '../../../bindings/schemo/internal/cloud'
 import { Feature, type Role } from '../../../bindings/schemo/internal/domain'
 import type { InviteOutcome } from '../../../bindings/schemo/internal/workspace'
 import Button from '../ui/Button.vue'
+import Input from '../ui/Input.vue'
 import ColorSwatches from '../ui/ColorSwatches.vue'
 import Segment from '../ui/Segment.vue'
 import ManagerHeader from '../ui/ManagerHeader.vue'
@@ -148,9 +149,9 @@ function cancel() {
       <div class="pair">
         <label class="field">
           <span class="field-label">{{ t('workspaces.nameLabel') }}</span>
-          <input
+          <Input
             v-model="name"
-            class="input"
+            variant="panel"
             maxlength="40"
             spellcheck="false"
             autocorrect="off"
@@ -240,34 +241,6 @@ function cancel() {
 
 <style scoped>
 @reference "../../style.css";
-
-.pair {
-  @apply flex gap-3.5 items-end;
-}
-
-.field {
-  @apply flex flex-col gap-1.5 min-w-0;
-}
-
-.pair > .field {
-  @apply flex-1;
-}
-
-.pair > .field.tight {
-  @apply flex-none;
-}
-
-.field-label {
-  @apply section-label;
-}
-
-.input {
-  @apply w-full h-8 px-2.5 rounded-lg text-13 text-text outline-none;
-  font-family: inherit;
-  background: var(--bg-panel);
-  border: 1px solid var(--accent);
-  box-shadow: var(--ring-accent);
-}
 
 .kinds {
   max-width: 16.25rem;

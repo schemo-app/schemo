@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	snapshotv1 "github.com/schemo-app/proto/snapshot/v1"
@@ -73,14 +74,11 @@ func (f *fakeRemote) Fetch(_ context.Context, address string) ([]byte, error) {
 	return f.content, nil
 }
 
-// fakeCommands reads a paste as the nodes a test seeded and writes a marker per request, so the
-// joined text says which requests were written and in what order.
+// fakeCommands writes a marker per request, so the joined text says which requests were written
+// and in what order.
 type fakeCommands struct {
-	nodes []domain.CollectionNode
 	asked []bool
 }
-
-func (f *fakeCommands) Read(string) ([]domain.CollectionNode, error) { return f.nodes, nil }
 
 func (f *fakeCommands) Curl(_ context.Context, request domain.ResolvedRequest,
 	secrets bool) (string, error) {
@@ -318,10 +316,6 @@ func TestApplyWritesWhatThePreviewRead(t *testing.T) {
 // that names its collection keeps that name instead.
 func TestApplyFillsTheNameTheDocumentLeftEmpty(t *testing.T) {
 	h := newHarness(t)
-	h.commands.nodes = []domain.CollectionNode{
-		{Name: "List users", Method: "GET", URL: "https://api.example.com/users"},
-		{Name: "Create user", Method: "POST", URL: "https://api.example.com/users"},
-	}
 	ctx := t.Context()
 
 	preview, err := h.transfer.PreviewText(ctx, string(FormatCurl), "curl https://api.example.com/users", "")
@@ -589,6 +583,33 @@ func TestExportPreservesProtocolInSchemoAndRefusesLossyConverters(t *testing.T) 
 	}
 }
 
+// A folder exported alone carries what it inherits: the collection's credentials and its address.
+func TestAFolderExportedAloneCarriesWhatItInherits(t *testing.T) {
+	h := newHarness(t)
+	h.seed(personal, domain.Collection{
+		Name: "Shop",
+		Auth: &domain.Auth{Type: domain.AuthBearer, Fields: map[string]string{"token": "{{token}}"}},
+		Variables: []domain.Variable{
+			{Name: "baseUrl", Value: "https://api.example.com", Kind: domain.VariableText, Enabled: true},
+		},
+		Children: []domain.Collection{{Name: "Orders", Items: []domain.CollectionNode{
+			{Name: "List", Method: "GET", URL: "{{baseUrl}}/orders"},
+		}}},
+	})
+	folder := h.tree()[0].Children[0]
+
+	for _, id := range []string{folder.ID, folder.Items[0].ID} {
+		export, err := h.transfer.export(t.Context(), id, FormatOpenAPI, false)
+		if err != nil {
+			t.Fatalf("Export: %v", err)
+		}
+		text := string(export.Data)
+		if !strings.Contains(text, "bearerAuth") || !strings.Contains(text, "url: https://api.example.com") {
+			t.Errorf("export of %s =\n%s\nwant the collection's scheme and server", id, text)
+		}
+	}
+}
+
 // A command is not a file: cURL is what Curl writes, so asking Export for it is the window saying
 // the wrong thing rather than a format that failed.
 func TestExportRefusesACommandFile(t *testing.T) {
@@ -653,9 +674,9 @@ func exportedVariable(t *testing.T, data []byte, name string) exportedVar {
 	t.Helper()
 
 	type variable struct {
-		Name   string `json:"name"`
-		Value  string `json:"value"`
-		Secret bool   `json:"secret"`
+		Name  string              `json:"name"`
+		Value string              `json:"value"`
+		Kind  domain.VariableKind `json:"kind"`
 	}
 	var file struct {
 		Environments []struct {
@@ -675,7 +696,7 @@ func exportedVariable(t *testing.T, data []byte, name string) exportedVar {
 		}
 		for _, one := range all {
 			if one.Name == name {
-				return exportedVar{value: one.Value, found: true, secret: one.Secret}
+				return exportedVar{value: one.Value, found: true, secret: one.Kind == domain.VariableSecret}
 			}
 		}
 	}

@@ -3,9 +3,8 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import NoMatches from '../ui/NoMatches.vue'
 import Icon from '../ui/Icon.vue'
-import Input from '../ui/Input.vue'
-import Modal from '../ui/Modal.vue'
-import DialogButton from '../ui/DialogButton.vue'
+import SearchField from '../ui/SearchField.vue'
+import Confirm from '../ui/Confirm.vue'
 import VariableRow from '../environments/VariableRow.vue'
 import RowCreate from '../ui/RowCreate.vue'
 import EnvironmentMenu from '../environments/EnvironmentMenu.vue'
@@ -148,10 +147,7 @@ function confirmMove() {
 <template>
   <div class="vars">
     <div class="tools">
-      <div class="search">
-        <Icon name="Search" :size="12" />
-        <Input v-model="query" variant="bare" size="sm" :placeholder="t('collections.varsSearch')" />
-      </div>
+      <SearchField v-model="query" class="search" :label="t('collections.varsSearch')" />
       <DropdownMenuRoot v-if="hasBlocks">
         <DropdownMenuTrigger as-child>
           <button type="button" class="filter">
@@ -206,19 +202,14 @@ function confirmMove() {
       <NoMatches v-if="query.trim() && !shown.length" v-model="query" class="note" />
       <span v-if="notice" class="note bad">{{ notice }}</span>
     </div>
-    <Modal
+    <Confirm
       v-if="replacement"
-      :open="true"
       :title="t('collections.varReplaceTitle', { name: replacement.variable.name, where: environments.envOf(replacement.target)?.name ?? t('collections.varsAll') })"
-      variant="ask"
+      :description="t('collections.varReplaceSub')"
+      :action="t('common.replace')"
       @close="replacement = null"
-    >
-      <p class="replacement-note">{{ t('collections.varReplaceSub') }}</p>
-      <template #foot>
-        <DialogButton @click="replacement = null">{{ t('common.cancel') }}</DialogButton>
-        <DialogButton danger @click="confirmMove">{{ t('common.replace') }}</DialogButton>
-      </template>
-    </Modal>
+      @confirm="confirmMove"
+    />
   </div>
 </template>
 
@@ -232,12 +223,6 @@ function confirmMove() {
   padding: 12px 24px 24px;
 }
 
-.replacement-note {
-  @apply text-13 text-text-secondary;
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-
 .tools {
   display: flex;
   align-items: center;
@@ -247,22 +232,8 @@ function confirmMove() {
 }
 
 .search {
-  display: flex;
-  align-items: center;
   flex: 0 1 240px;
-  gap: 7px;
   min-width: 120px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 7px;
-  box-shadow: inset 0 0 0 1px var(--border);
-  color: var(--text-tertiary);
-}
-
-.search :deep(input) {
-  width: 100%;
-  min-width: 0;
-  font-size: var(--text-13);
 }
 
 .filter,

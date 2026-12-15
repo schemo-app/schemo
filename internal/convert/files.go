@@ -46,7 +46,7 @@ func (s *Transfer) readPath(ctx context.Context, format Format, path string) (do
 	if err != nil {
 		return domain.Document{}, 0, err
 	}
-	document, err := s.read(format, data)
+	document, err := read(format, data)
 	return document, len(data), err
 }
 
@@ -81,7 +81,7 @@ func (s *Transfer) readFolder(ctx context.Context, format Format, path, pattern 
 		if err != nil {
 			return domain.Document{}, 0, err
 		}
-		document, err := s.read(format, data)
+		document, err := read(format, data)
 		switch domain.CodeOf(err) {
 		case domain.CodeNotInsomnia, domain.CodeNothingToImport:
 			continue

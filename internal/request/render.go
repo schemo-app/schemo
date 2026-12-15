@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 
-	"schemo/internal/convert/command"
 	"schemo/internal/domain"
 	"schemo/internal/workspace"
 )
@@ -25,59 +24,25 @@ func partsOf(draft domain.Draft, inherits *domain.Auth, cookie string) parts {
 	return raw
 }
 
+// prepare fills a draft in with what the workspace and the levels above it answer.
 func (s *Drafts) prepare(
-	ctx context.Context,
-	workspace string,
-	draft domain.Draft,
-	inherits *domain.Auth,
-	above domain.VarLevels,
+	ctx context.Context, active string, draft domain.Draft, above workspace.Above,
 ) (SendInput, error) {
-	values, err := s.vars.Values(ctx, workspace, above)
+	values, err := s.vars.Values(ctx, active, above.Levels)
 	if err != nil {
 		return SendInput{}, err
 	}
-	cookie, err := s.cookieFor(ctx, workspace, draft, values)
+	cookie, err := s.cookieFor(ctx, active, draft, values)
 	if err != nil {
 		return SendInput{}, err
 	}
-	raw := partsOf(draft, inherits, cookie)
+	raw := partsOf(draft, above.Auth, cookie)
 	prepared, err := s.assemble(ctx, draft, raw.with(values.Fill), raw.with(values.Mask))
 	if err != nil {
 		return SendInput{}, err
 	}
-	if draft.Protocol == domain.ProtocolWebSocket {
-		prepared.message = func(text string) (string, string) { return values.Fill(text), values.Mask(text) }
-	}
-	prepared.remask = s.remask(workspace, above, prepared)
+	prepared.Node, prepared.values, prepared.levels = string(draft.ID), values, above.Levels
 	return prepared, nil
-}
-
-// remask masks again a request a pre-request script rewrote, within the workspace and levels it was
-// prepared in. Forms and files are not text a script returns, so their body stays the prepared one.
-func (s *Drafts) remask(
-	workspace string,
-	above domain.VarLevels,
-	prepared SendInput,
-) func(context.Context, domain.ScriptRequest) (Masked, error) {
-	return func(ctx context.Context, sent domain.ScriptRequest) (Masked, error) {
-		body := sent.Body
-		if prepared.Protocol == "" && (prepared.BodyKind == domain.BodyForm || prepared.BodyKind == domain.BodyBinary) {
-			body = prepared.Body
-		}
-		again, err := s.maskIn(ctx, workspace, Seed{
-			Method:   sent.Method,
-			URL:      sent.URL,
-			Body:     body,
-			BodyKind: prepared.BodyKind,
-			Form:     prepared.Form,
-			BodyFile: prepared.BodyFile,
-			Headers:  sent.Headers,
-		}, above)
-		if err != nil {
-			return Masked{}, err
-		}
-		return Masked{URL: again.MaskedURL, Headers: again.MaskedHeaders, Body: again.MaskedBody}, nil
-	}
 }
 
 // assemble is the request built from its two renderings: what goes out, and the copy that is
@@ -132,26 +97,26 @@ func (s *Drafts) assemble(
 	storedURL, storedHeaders := withAuth(stored.url, stored.headers, storedAuth)
 
 	prepared := SendInput{
-		Protocol:      protocol,
-		Method:        method,
-		URL:           sentURL,
-		Headers:       requestHeaders(draft, kind, boundary, withCookie(sentHeaders, sent.cookie)),
-		Body:          body,
-		BodyKind:      kind,
-		MaskedURL:     storedURL,
-		MaskedHeaders: requestHeaders(draft, kind, boundary, withCookie(storedHeaders, stored.cookie)),
-		MaskedBody:    masked,
-		Digest:        digest,
+		rendered: rendered{
+			URL:     sentURL,
+			Headers: requestHeaders(draft, kind, boundary, withCookie(sentHeaders, sent.cookie)),
+			Body:    body,
+		},
+		Stored: rendered{
+			URL:     storedURL,
+			Headers: requestHeaders(draft, kind, boundary, withCookie(storedHeaders, stored.cookie)),
+			Body:    masked,
+		},
+		Protocol: protocol,
+		Method:   method,
+		BodyKind: kind,
+		Digest:   digest,
 	}
 	if rpc {
 		prepared.rpc = rpcCall{method: sent.options.RPCMethod, descriptors: sent.options.Descriptors}
 		prepared.RecordOptions = &domain.ReplayOptions{
 			RPCMethod: stored.options.RPCMethod, Descriptors: stored.options.Descriptors,
 		}
-	}
-	if protocol == "" {
-		prepared.Form = sent.form
-		prepared.BodyFile = draft.BodyFile
 	}
 	return prepared, nil
 }
@@ -205,7 +170,7 @@ func hasHeader(headers []domain.HeaderPair, name string) bool {
 }
 
 func hasParam(rawURL, name string) bool {
-	return slices.ContainsFunc(paramsFromURL(rawURL), func(row domain.Row) bool {
+	return slices.ContainsFunc(domain.QueryRows(rawURL), func(row domain.Row) bool {
 		return row.Name == name
 	})
 }
@@ -265,83 +230,6 @@ func contentTypeFor(kind domain.BodyKind, file string, boundary string) (string,
 		return typeOfFile(file), true
 	default:
 		return "", false
-	}
-}
-
-// Seed is a whole request from outside a draft (a run, a link, a command, a script's answer).
-// Headers are pairs because names repeat.
-type Seed struct {
-	Protocol domain.Protocol         `json:"protocol,omitempty"`
-	Options  *domain.ProtocolOptions `json:"options,omitempty"`
-	Method   string                  `json:"method"`
-	URL      string                  `json:"url"`
-	Body     string                  `json:"body"`
-	BodyKind domain.BodyKind         `json:"bodyKind,omitempty"`
-	Form     []domain.FormRow        `json:"form,omitempty"`
-	BodyFile string                  `json:"bodyFile,omitempty"`
-	Headers  []domain.HeaderPair     `json:"headers,omitempty"`
-	// Auth travels resolved: whoever builds a seed knows where the request came from.
-	Auth *domain.Auth `json:"auth,omitempty"`
-}
-
-// Prepared fills in a draft; inherits and above are nil for a draft in no tree.
-//
-//wails:ignore
-func (s *Drafts) Prepared(
-	ctx context.Context,
-	d domain.Draft,
-	inherits *domain.Auth,
-	above domain.VarLevels,
-) (SendInput, error) {
-	workspace, err := s.scope.ActiveWorkspace(ctx)
-	if err != nil {
-		return SendInput{}, err
-	}
-	return s.prepare(ctx, workspace, d, inherits, above)
-}
-
-// maskIn masks an already resolved request within the workspace that sent it, without resolving
-// again or asking the jar.
-func (s *Drafts) maskIn(ctx context.Context, workspace string, seed Seed, above domain.VarLevels) (SendInput, error) {
-	draft := s.draftOfSeed(seed)
-	raw := partsOf(draft, nil, "")
-	values, err := s.vars.Values(ctx, workspace, above)
-	if err != nil {
-		return SendInput{}, err
-	}
-	return s.assemble(ctx, draft, raw, raw.with(values.Hide))
-}
-
-func (s *Drafts) draftOfSeed(seed Seed) domain.Draft {
-	auth := domain.NewAuth(domain.AuthNone)
-	if seed.Auth != nil {
-		auth = seed.Auth.Normalized()
-	}
-	return s.withRowIDs(domain.Draft{
-		Protocol: seed.Protocol,
-		Options:  seed.Options,
-		Method:   seed.Method,
-		URL:      seed.URL,
-		Body:     seed.Body,
-		BodyKind: domain.KindOf(seed.BodyKind),
-		Form:     seed.Form,
-		BodyFile: seed.BodyFile,
-		Headers:  s.rowsFromHeaders(seed.Headers),
-		Auth:     auth,
-	})
-}
-
-// seedOf is what a command came to: the same request, with the environment left to the window.
-func seedOf(req command.Request) Seed {
-	return Seed{
-		Method:   req.Method,
-		URL:      req.URL,
-		Headers:  req.Headers,
-		Body:     req.Body,
-		BodyKind: req.BodyKind,
-		Form:     req.Form,
-		BodyFile: req.BodyFile,
-		Auth:     req.Auth,
 	}
 }
 
@@ -426,7 +314,7 @@ func (s *Drafts) cookieFor(
 	d domain.Draft,
 	values workspace.Values,
 ) (string, error) {
-	if d.Protocol == domain.ProtocolGRPC || !s.net.SendsCookies() {
+	if d.Protocol == domain.ProtocolGRPC || !s.engine.SendsCookies() {
 		return "", nil
 	}
 	address := values.Fill(domain.FillPath(d.URL, d.PathParams))
@@ -491,10 +379,10 @@ func (s *Drafts) autoRows(d domain.Draft, raw parts, values workspace.Values) []
 	add := func(name, value string) {
 		rows = append(rows, domain.ProjectedRow{Target: domain.RowHeaders, Name: name, Value: value})
 	}
-	if parsed, err := url.Parse(s.net.CompleteURL(masked.url)); err == nil && parsed.Host != "" {
+	if parsed, err := url.Parse(s.engine.CompleteURL(masked.url)); err == nil && parsed.Host != "" {
 		add("Host", parsed.Host)
 	}
-	agent, compression := s.net.WireDefaults()
+	agent, compression := s.engine.WireDefaults()
 	if agent != "" {
 		add("User-Agent", agent)
 	}

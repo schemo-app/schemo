@@ -22,7 +22,6 @@ export type {
     InviteOutcome,
     ProxyAddress,
     Query,
-    RequestDraft,
     VariablePatch,
     WorkspaceInput,
     WorkspacePatch

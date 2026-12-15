@@ -14,7 +14,6 @@ import (
 // it has not seen; verdicts are per entity, so one refused row does not hold back the batch.
 func (s *Sync) push(
 	ctx context.Context,
-	caller domain.Caller,
 	workspace domain.SyncWorkspace,
 	limits domain.Limits,
 ) error {
@@ -25,7 +24,7 @@ func (s *Sync) push(
 		if err != nil || len(changes) == 0 {
 			return err
 		}
-		if err := s.pushBatch(ctx, caller, workspace, changes); err != nil {
+		if err := s.pushBatch(ctx, workspace, changes); err != nil {
 			return err
 		}
 	}
@@ -34,19 +33,18 @@ func (s *Sync) push(
 
 func (s *Sync) pushBatch(
 	ctx context.Context,
-	caller domain.Caller,
 	workspace domain.SyncWorkspace,
 	changes []domain.PendingChange,
 ) error {
 	entities, records := splitBatch(changes)
 	if len(entities) > 0 {
-		if err := s.sendBatches(ctx, caller, workspace, entities); err != nil {
+		if err := s.sendBatches(ctx, workspace, entities); err != nil {
 			return s.releaseInFlight(ctx, err)
 		}
 		s.addProgress(len(entities), 0)
 	}
 	if len(records) > 0 {
-		if err := s.uploadRecords(ctx, caller, workspace, records); err != nil {
+		if err := s.uploadRecords(ctx, workspace, records); err != nil {
 			return s.releaseInFlight(ctx, err)
 		}
 		s.addProgress(len(records), 0)
@@ -56,8 +54,8 @@ func (s *Sync) pushBatch(
 
 // sendBatches halves a batch the server refuses for its size until each half fits, or parks the one
 // row that never will.
-func (s *Sync) sendBatches(ctx context.Context, caller domain.Caller, workspace domain.SyncWorkspace, changes []domain.PendingChange) error {
-	verdicts, err := s.server.Push(ctx, caller, workspace.RemoteID, pushedOf(changes))
+func (s *Sync) sendBatches(ctx context.Context, workspace domain.SyncWorkspace, changes []domain.PendingChange) error {
+	verdicts, err := s.server.Push(ctx, workspace.RemoteID, pushedOf(changes))
 	if err == nil {
 		return s.applyVerdicts(ctx, workspace, changes, verdicts)
 	}
@@ -68,10 +66,10 @@ func (s *Sync) sendBatches(ctx context.Context, caller domain.Caller, workspace 
 		return s.store.Parked(ctx, changes[0], domain.ReasonTooLarge)
 	}
 	middle := len(changes) / 2
-	if err := s.sendBatches(ctx, caller, workspace, changes[:middle]); err != nil {
+	if err := s.sendBatches(ctx, workspace, changes[:middle]); err != nil {
 		return err
 	}
-	return s.sendBatches(ctx, caller, workspace, changes[middle:])
+	return s.sendBatches(ctx, workspace, changes[middle:])
 }
 
 // splitBatch separates history (records and runs) from everything else: one queue, two services.
@@ -186,22 +184,20 @@ func (s *Sync) releaseInFlight(ctx context.Context, err error) error {
 // uploadRecords uploads the history a workspace owes, records and runs, plus the deletions.
 func (s *Sync) uploadRecords(
 	ctx context.Context,
-	caller domain.Caller,
 	workspace domain.SyncWorkspace,
 	records []domain.PendingChange,
 ) error {
 	gone, keeping := partition(records, func(record domain.PendingChange) bool { return record.Entity.Deleted })
-	if err := s.sendRecords(ctx, caller, workspace, keeping); err != nil {
+	if err := s.sendRecords(ctx, workspace, keeping); err != nil {
 		return err
 	}
-	return s.retractRecords(ctx, caller, workspace, gone)
+	return s.retractRecords(ctx, workspace, gone)
 }
 
 // sendRecords uploads records and runs in one call, each kind answered on its own. Like sendBatches,
 // it halves a call refused for its size: sent whole again, it would hold the history back for good.
 func (s *Sync) sendRecords(
 	ctx context.Context,
-	caller domain.Caller,
 	workspace domain.SyncWorkspace,
 	keeping []domain.PendingChange,
 ) error {
@@ -211,7 +207,7 @@ func (s *Sync) sendRecords(
 	runs, entries := partition(keeping, func(record domain.PendingChange) bool {
 		return record.Entity.Kind == domain.EntityRun
 	})
-	answers, runAnswers, err := s.server.Sent(ctx, caller, workspace.RemoteID,
+	answers, runAnswers, err := s.server.Sent(ctx, workspace.RemoteID,
 		pushedOf(entries), pushedOf(runs))
 	switch {
 	case err == nil:
@@ -225,10 +221,10 @@ func (s *Sync) sendRecords(
 		return s.store.Parked(ctx, keeping[0], domain.ReasonTooLarge)
 	}
 	middle := len(keeping) / 2
-	if err := s.sendRecords(ctx, caller, workspace, keeping[:middle]); err != nil {
+	if err := s.sendRecords(ctx, workspace, keeping[:middle]); err != nil {
 		return err
 	}
-	return s.sendRecords(ctx, caller, workspace, keeping[middle:])
+	return s.sendRecords(ctx, workspace, keeping[middle:])
 }
 
 // retractRecords deletes records on the server. A retraction the server took is the answer for
@@ -236,7 +232,6 @@ func (s *Sync) sendRecords(
 // say about one record than another.
 func (s *Sync) retractRecords(
 	ctx context.Context,
-	caller domain.Caller,
 	workspace domain.SyncWorkspace,
 	gone []domain.PendingChange,
 ) error {
@@ -247,7 +242,7 @@ func (s *Sync) retractRecords(
 	for _, record := range gone {
 		ids = append(ids, record.Entity.ID)
 	}
-	if _, err := s.server.Retract(ctx, caller, workspace.RemoteID, ids); err != nil {
+	if _, err := s.server.Retract(ctx, workspace.RemoteID, ids); err != nil {
 		return err
 	}
 	for _, record := range gone {

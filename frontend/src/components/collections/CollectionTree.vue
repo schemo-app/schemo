@@ -13,7 +13,6 @@ import { useCollectionsStore } from '../../stores/collections'
 import { usePublicationsStore } from '../../stores/publications'
 import { useWorkspacesStore } from '../../stores/workspaces'
 import { useSyncStore } from '../../stores/sync'
-import { SyncState } from '../../../bindings/schemo/internal/domain'
 import { filterTree } from '../../lib/collectionTree'
 import { rem } from '../../lib/units'
 import { NEW_REQUEST_METHOD, useTreeEdits } from '../../composables/useTreeEdits'
@@ -28,8 +27,7 @@ const sync = useSyncStore()
 // A linked workspace that has never come down has nothing local yet: its tree is still on the way.
 const firstSync = computed(() => {
   const workspace = sync.workspaces.find((one) => one.id === workspaces.activeId)
-  return Boolean(workspace?.remoteId) && !workspace?.syncedAt &&
-    workspace?.state !== SyncState.SyncPaused && collections.tree.length === 0
+  return Boolean(workspace?.remoteId) && !workspace?.syncedAt && !sync.paused && collections.tree.length === 0
 })
 
 const shown = computed(() => filterTree(collections.tree, collections.filter))

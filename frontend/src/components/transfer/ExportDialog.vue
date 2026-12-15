@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { RadioGroupItem, RadioGroupRoot } from 'reka-ui'
 import Icon from '../ui/Icon.vue'
 import DialogButton from '../ui/DialogButton.vue'
-import TransferCheck from './TransferCheck.vue'
+import CheckMark from '../ui/CheckMark.vue'
 import TransferField from './TransferField.vue'
 import TransferRow from './TransferRow.vue'
 import Modal from '../ui/Modal.vue'
@@ -91,21 +92,25 @@ async function primary() {
     <TransferField v-if="!fixed" v-model="colId" :label="t('transfer.collection')" :options />
 
     <TransferField :label="fixed ? '' : t('transfer.format')">
-      <div class="formats">
-        <TransferRow
-          v-for="row in FORMATS"
-          :key="row.id"
-          :mark="row.mark"
-          :name="formatName(row.id)"
-          :hint="formatHint(row.id)"
-          :active="row.id === format"
-          @click="format = row.id"
-        >
-          <span class="slot">
-            <Icon v-if="row.id === format" name="Check" :size="12" />
-          </span>
-        </TransferRow>
-      </div>
+      <RadioGroupRoot
+        class="formats"
+        :model-value="format"
+        :aria-label="t('transfer.format')"
+        @update:model-value="format = $event as ExportFormat"
+      >
+        <RadioGroupItem v-for="row in FORMATS" :key="row.id" :value="row.id" as-child>
+          <TransferRow
+            :mark="row.mark"
+            :name="formatName(row.id)"
+            :hint="formatHint(row.id)"
+            :active="row.id === format"
+          >
+            <span class="slot">
+              <Icon v-if="row.id === format" name="Check" :size="12" />
+            </span>
+          </TransferRow>
+        </RadioGroupItem>
+      </RadioGroupRoot>
     </TransferField>
 
     <button
@@ -116,7 +121,7 @@ async function primary() {
       :disabled="format === 'openapi'"
       @click="toggleSecrets"
     >
-      <TransferCheck :on="carried" />
+      <CheckMark :on="carried" />
       <span>{{ t('transfer.secrets') }}</span>
     </button>
 

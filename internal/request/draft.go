@@ -14,15 +14,14 @@ import (
 )
 
 // Drafts is bound to the window as it is. The interfaces it holds are the boundaries a test
-// replaces: the network, the file system, the cookie jar and the values of the variables.
+// replaces: the network, the file system and the values of the variables.
 type Drafts struct {
 	store       *db.Store
 	scope       domain.Scope
 	vars        VariableSource
-	jar         CookieHeaders
+	jar         *Cookies
 	files       FileSource
 	auth        AuthMaterializer
-	net         NetDefaults
 	engine      *Engine
 	ids         platform.IDGen
 	collections *workspace.Collections
@@ -35,10 +34,9 @@ type DraftDeps struct {
 	Store       *db.Store
 	Scope       domain.Scope
 	Vars        VariableSource
-	Jar         CookieHeaders
+	Jar         *Cookies
 	Files       FileSource
 	Auth        AuthMaterializer
-	Net         NetDefaults
 	Engine      *Engine
 	IDs         platform.IDGen
 	Collections *workspace.Collections
@@ -48,7 +46,7 @@ type DraftDeps struct {
 
 func NewDrafts(d DraftDeps) *Drafts {
 	return &Drafts{store: d.Store, scope: d.Scope, vars: d.Vars, jar: d.Jar, files: d.Files,
-		auth: d.Auth, net: d.Net, engine: d.Engine, ids: d.IDs, collections: d.Collections, records: d.History,
+		auth: d.Auth, engine: d.Engine, ids: d.IDs, collections: d.Collections, records: d.History,
 		dialogs: d.Dialogs}
 }
 
@@ -75,49 +73,63 @@ type Copy struct {
 	Omitted []command.Omission `json:"omitted"`
 }
 
-// NodeEditor is a saved request and the draft its editor opens with.
-type NodeEditor struct {
-	Node  domain.CollectionNode `json:"node"`
-	Draft domain.Draft          `json:"draft"`
+// Editor is what a request tab opens with: the draft as it was left and the workspace it belongs to.
+// A tab of a saved request also gets the request and the draft it reads as, which the window tells
+// unsaved edits by.
+type Editor struct {
+	Workspace string                 `json:"workspace"`
+	Node      *domain.CollectionNode `json:"node,omitempty"`
+	Saved     *domain.Draft          `json:"saved,omitempty"`
+	Draft     domain.Draft           `json:"draft"`
 }
 
-// Open reads a tab's draft. A tab whose draft was never written starts on an empty GET.
-func (s *Drafts) Open(ctx context.Context, id domain.DraftID) (domain.Draft, error) {
+// Open reads the draft of a tab. With nothing written down, a saved request's starts as the request
+// and any other as an empty GET.
+func (s *Drafts) Open(ctx context.Context, id domain.DraftID) (Editor, error) {
 	workspace, err := s.scope.ActiveWorkspace(ctx)
 	if err != nil {
-		return domain.Draft{}, err
+		return Editor{}, err
 	}
-	stored, err := s.store.Draft(ctx, workspace, id)
+	opened := Editor{Workspace: workspace}
+	if domain.IsTabDraft(id) {
+		opened.Draft = domain.NewDraft()
+		opened.Draft.ID = id
+	} else {
+		node, err := s.collections.Node(ctx, string(id))
+		if err != nil {
+			return Editor{}, err
+		}
+		saved := s.withRowIDs(FromNode(node))
+		opened.Node, opened.Saved, opened.Draft = &node, &saved, saved
+	}
+	kept, err := s.store.Draft(ctx, workspace, id)
 	if errors.Is(err, domain.ErrNotFound) {
-		fresh := domain.NewDraft()
-		fresh.ID = id
-		return fresh, nil
+		return opened, nil
 	}
 	if err != nil {
-		return domain.Draft{}, err
+		return Editor{}, err
 	}
-	return s.withRowIDs(stored), nil
+	opened.Draft = s.withRowIDs(kept)
+	return opened, nil
 }
 
-// Save writes a tab's draft down. Only a tab's draft is kept: a saved request's draft becomes the
-// request through SaveNode and nothing else.
-func (s *Drafts) Save(ctx context.Context, d domain.Draft) error {
-	if !domain.IsTabDraft(d.ID) {
+// Save writes a draft down in the workspace it was opened in, which may no longer be the open one.
+// A workspace that is gone took its drafts with it, so nothing is left to write.
+func (s *Drafts) Save(ctx context.Context, workspace string, d domain.Draft) error {
+	if d.ID == "" {
 		return domain.Refuse(domain.CodeDraftWithoutID, domain.ErrNotAllowed, nil)
 	}
-	workspace, err := s.scope.ActiveWorkspace(ctx)
-	if err != nil {
+	if _, err := s.store.Workspace(ctx, workspace); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
 		return err
 	}
 	return s.store.SaveDraft(ctx, workspace, s.withRowIDs(d))
 }
 
-// Discard deletes the draft of a closed tab.
-func (s *Drafts) Discard(ctx context.Context, id domain.DraftID) error {
-	workspace, err := s.scope.ActiveWorkspace(ctx)
-	if err != nil {
-		return err
-	}
+// Discard deletes the draft of a closed tab, or the unsaved edits of a saved request.
+func (s *Drafts) Discard(ctx context.Context, workspace string, id domain.DraftID) error {
 	return s.store.DeleteDraft(ctx, workspace, id)
 }
 
@@ -144,53 +156,51 @@ func (s *Drafts) FromRecord(ctx context.Context, id domain.DraftID, recordID str
 	}
 	seeded.BodyKind = requestBodyKind(seeded)
 	seeded.Headers = s.rowsFromHeaders(rec.RequestHeaders)
-	return s.Save(ctx, seeded)
+	return s.saveHere(ctx, seeded)
 }
 
-// Copy writes a new tab's draft from another tab's or from a saved request, for a duplicated tab.
+// Copy writes a new tab's draft from another tab's, unsaved edits included, for a duplicated tab.
 func (s *Drafts) Copy(ctx context.Context, from, to domain.DraftID) error {
-	var source domain.Draft
-	if domain.IsTabDraft(from) {
-		read, err := s.Open(ctx, from)
-		if err != nil {
-			return err
-		}
-		source = read
-	} else {
-		node, err := s.collections.Node(ctx, string(from))
-		if err != nil {
-			return err
-		}
-		source = FromNode(node)
-	}
-	source.ID = to
-	return s.Save(ctx, source)
-}
-
-// OpenNode is a saved request and the draft its editor starts from.
-func (s *Drafts) OpenNode(ctx context.Context, id string) (NodeEditor, error) {
-	node, err := s.collections.Node(ctx, id)
+	source, err := s.Open(ctx, from)
 	if err != nil {
-		return NodeEditor{}, err
+		return err
 	}
-	return NodeEditor{Node: node, Draft: s.withRowIDs(FromNode(node))}, nil
+	source.Draft.ID = to
+	return s.saveHere(ctx, source.Draft)
 }
 
-// SaveNode writes an edited draft back into the request it was opened from. The node keeps what
-// the editor does not own: its name, its position and when it was made.
-func (s *Drafts) SaveNode(ctx context.Context, d domain.Draft) (NodeEditor, error) {
+// saveHere writes a draft of the workspace on screen.
+func (s *Drafts) saveHere(ctx context.Context, d domain.Draft) error {
+	workspace, err := s.scope.ActiveWorkspace(ctx)
+	if err != nil {
+		return err
+	}
+	return s.Save(ctx, workspace, d)
+}
+
+// SaveNode writes an edited draft back into the request it was opened from, and the draft has nothing
+// left to keep. The node keeps what the editor does not own: its name, its position and when it was
+// made.
+func (s *Drafts) SaveNode(ctx context.Context, d domain.Draft) (Editor, error) {
 	id := string(d.ID)
-	err := s.collections.Atomic(ctx, "saving request "+id, func(ctx context.Context) error {
+	workspace, err := s.scope.ActiveWorkspace(ctx)
+	if err != nil {
+		return Editor{}, err
+	}
+	err = s.collections.Atomic(ctx, "saving request "+id, func(ctx context.Context) error {
 		node, err := s.collections.Node(ctx, id)
 		if err != nil {
 			return err
 		}
-		return s.collections.SaveNode(ctx, nodeFromDraft(node, d))
+		if err := s.collections.SaveNode(ctx, nodeFromDraft(node, d)); err != nil {
+			return err
+		}
+		return s.store.DeleteDraft(ctx, workspace, d.ID)
 	})
 	if err != nil {
-		return NodeEditor{}, err
+		return Editor{}, err
 	}
-	return s.OpenNode(ctx, id)
+	return s.Open(ctx, d.ID)
 }
 
 // SaveAsNode copies a draft into a collection as a new request; the draft stays as it was.
@@ -200,37 +210,30 @@ func (s *Drafts) SaveAsNode(
 	name string,
 	d domain.Draft,
 ) (domain.CollectionNode, error) {
-	return s.collections.CreateNode(ctx, workspace.RequestDraft{
-		CollectionID: collectionID,
-		Name:         name,
-		Protocol:     d.Protocol,
-		Options:      d.Options,
-		Method:       d.Method,
-		URL:          d.URL,
-		Params:       d.Params,
-		Headers:      d.Headers,
-		PathParams:   d.PathParams,
-		Body:         d.Body,
-		BodyKind:     d.BodyKind,
-		Form:         d.Form,
-		BodyFile:     d.BodyFile,
-		Auth:         &d.Auth,
-	})
+	node := nodeFromDraft(domain.CollectionNode{CollectionID: collectionID, Name: name}, d)
+	// A new tab starts with "None", which nobody chose: saved into a collection, it inherits.
+	node.Auth = d.Auth.Stored()
+	return s.collections.AddNode(ctx, node)
 }
 
-// SaveAsNewCollection creates a collection with the draft as its first request, in one call so no
-// empty collection is left on failure.
+// SaveAsNewCollection creates a collection with the draft as its first request: both or neither, so
+// no empty collection is left on failure.
 func (s *Drafts) SaveAsNewCollection(
 	ctx context.Context,
 	collectionName string,
 	name string,
 	d domain.Draft,
 ) (domain.CollectionNode, error) {
-	made, err := s.collections.CreateCollection(ctx, collectionName, "", "")
-	if err != nil {
-		return domain.CollectionNode{}, err
-	}
-	return s.SaveAsNode(ctx, made.ID, name, d)
+	var saved domain.CollectionNode
+	err := s.store.Atomic(ctx, "saving into a new collection", func(ctx context.Context) error {
+		made, err := s.collections.CreateCollection(ctx, collectionName, "", "")
+		if err != nil {
+			return err
+		}
+		saved, err = s.SaveAsNode(ctx, made.ID, name, d)
+		return err
+	})
+	return saved, err
 }
 
 // Preview works out everything a draft shows beside what was typed. A tree that cannot be reached
@@ -272,20 +275,23 @@ func (s *Drafts) values(ctx context.Context, above domain.VarLevels) (string, wo
 // Send sends a draft with what the levels above it answer, and answers with the send's id; the
 // record arrives as an event.
 func (s *Drafts) Send(ctx context.Context, d domain.Draft) (string, error) {
-	workspace, err := s.scope.ActiveWorkspace(ctx)
-	if err != nil {
-		return "", err
-	}
 	above, err := s.above(ctx, d.ID)
 	if err != nil {
 		return "", err
 	}
-	prepared, err := s.prepare(ctx, workspace, d, above.Auth, above.Levels)
+	return s.send(ctx, d, above)
+}
+
+func (s *Drafts) send(ctx context.Context, d domain.Draft, above workspace.Above) (string, error) {
+	active, err := s.scope.ActiveWorkspace(ctx)
 	if err != nil {
 		return "", err
 	}
-	prepared.Node = string(d.ID)
-	return s.records.send(ctx, workspace, prepared)
+	prepared, err := s.prepare(ctx, active, d, above)
+	if err != nil {
+		return "", err
+	}
+	return s.records.send(ctx, active, prepared)
 }
 
 // SendMessage writes a message using the environment captured when the WebSocket was opened.
@@ -293,19 +299,12 @@ func (s *Drafts) SendMessage(ctx context.Context, id string, message domain.Save
 	return s.records.sendMessage(ctx, id, message)
 }
 
-// SendSeed sends a request that is in no tab and no tree (a history row sent again, say), and
+// Follow asks for an address found in a response, with the headers that response was asked with, and
 // leaves every draft as it is.
-func (s *Drafts) SendSeed(ctx context.Context, seed Seed) (string, error) {
-	workspace, err := s.scope.ActiveWorkspace(ctx)
-	if err != nil {
-		return "", err
-	}
-	draft := s.draftOfSeed(seed)
-	prepared, err := s.prepare(ctx, workspace, draft, nil, domain.VarLevels{})
-	if err != nil {
-		return "", err
-	}
-	return s.records.send(ctx, workspace, prepared)
+func (s *Drafts) Follow(ctx context.Context, url string, headers []domain.HeaderPair) (string, error) {
+	link := domain.NewDraft()
+	link.URL, link.Headers = url, s.rowsFromHeaders(headers)
+	return s.send(ctx, link, workspace.Above{})
 }
 
 // CopyAs writes a draft out as a command for one tool, with the real values on it. It asks for no
@@ -325,8 +324,27 @@ func (s *Drafts) Paste(text string) Paste {
 	if reading.Kind != command.KindOK {
 		return Paste{Reading: reading}
 	}
-	d := s.draftOfSeed(seedOf(reading.Request))
+	d := s.draftOfCommand(reading.Request)
 	return Paste{Reading: reading, Draft: &d}
+}
+
+// draftOfCommand is the request a command holds. A command that names no credentials sends none, so it
+// does not inherit any either.
+func (s *Drafts) draftOfCommand(from command.Request) domain.Draft {
+	auth := domain.NewAuth(domain.AuthNone)
+	if from.Auth != nil {
+		auth = from.Auth.Normalized()
+	}
+	return s.withRowIDs(domain.Draft{
+		Method:   from.Method,
+		URL:      from.URL,
+		Headers:  s.rowsFromHeaders(from.Headers),
+		Body:     from.Body,
+		BodyKind: domain.KindOf(from.BodyKind),
+		Form:     from.Form,
+		BodyFile: from.BodyFile,
+		Auth:     auth,
+	})
 }
 
 // ObtainAuth fetches the token the draft's authorization (or the one it inherits) asks for.
@@ -457,18 +475,6 @@ func (s *Drafts) rowsFromHeaders(headers []domain.HeaderPair) []domain.Row {
 			domain.Row{ID: s.ids(), Name: header.Name, Value: header.Value, Enabled: true})
 	}
 	return rows
-}
-
-type CookieHeaders interface {
-	CookieHeader(ctx context.Context, workspace, rawURL string) (string, error)
-}
-
-// NetDefaults is what the engine adds to every request (URL completion, User-Agent, compression,
-// the jar's cookies), read from it so the editor shows the same.
-type NetDefaults interface {
-	CompleteURL(raw string) string
-	WireDefaults() (userAgent string, acceptEncoding bool)
-	SendsCookies() bool
 }
 
 type FileSource interface {

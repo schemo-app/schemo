@@ -18,7 +18,7 @@ const { state, serverDown, syncing, lastReach, checkServer, openSignIn, openSign
 const account = computed(() => state.value?.account ?? null)
 const signedIn = computed(() => state.value?.signedIn === true)
 const accountMeta = computed(() =>
-  metaLine(account.value?.server, syncLine(sync.workspaces, workspaces.activeId, sync.waitingCount))
+  metaLine(account.value?.server, syncLine(sync.workspaces, workspaces.activeId, sync.paused, sync.waitingCount))
 )
 
 function onAccountOpen(open: boolean) {

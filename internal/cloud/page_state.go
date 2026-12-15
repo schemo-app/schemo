@@ -20,10 +20,6 @@ func (s *Publications) Refresh(ctx context.Context, workspace string) ([]domain.
 	if err != nil {
 		return nil, err
 	}
-	caller, err := s.caller.Caller(ctx)
-	if err != nil {
-		return known, nil
-	}
 	row, err := s.store.Workspace(ctx, workspace)
 	if err != nil {
 		return nil, err
@@ -31,7 +27,10 @@ func (s *Publications) Refresh(ctx context.Context, workspace string) ([]domain.
 	if row.RemoteID == "" {
 		return known, nil
 	}
-	answered, err := s.server.Published(ctx, caller, row.RemoteID)
+	answered, err := s.server.Published(ctx, row.RemoteID)
+	if domain.CodeOf(err) == domain.CodeNotSignedIn {
+		return known, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +55,7 @@ func (s *Publications) Refresh(ctx context.Context, workspace string) ([]domain.
 		if page.Runnable() && page.ContentHash != before.NotedHash {
 			// The changes since are counted against the document the page shows, so they are read from
 			// it. One that cannot be read now is read on the next refresh.
-			if err := s.readShown(ctx, caller, page); ctx.Err() != nil {
+			if err := s.readShown(ctx, page); ctx.Err() != nil {
 				return nil, err
 			}
 		}
@@ -66,8 +65,8 @@ func (s *Publications) Refresh(ctx context.Context, workspace string) ([]domain.
 
 // readShown takes a page's outline, changelog and options from the document it shows, so that a page
 // published on another device is compared, and published again, from where it stands.
-func (s *Publications) readShown(ctx context.Context, caller domain.Caller, page domain.Publication) error {
-	shown, document, err := s.server.Document(ctx, caller, page.ID)
+func (s *Publications) readShown(ctx context.Context, page domain.Publication) error {
+	shown, document, err := s.server.Document(ctx, page.ID)
 	if err != nil {
 		return err
 	}

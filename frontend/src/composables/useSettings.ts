@@ -4,6 +4,7 @@ import { Settings as SettingsService } from '../../bindings/schemo/internal/work
 import type { Settings } from '../../bindings/schemo/internal/domain'
 import { callOrToast } from '../lib/calls'
 import { DEFAULTS } from '../lib/layout'
+import { useSheetNotice } from './useSheetNotice'
 import { useChangedEvent } from './useWailsEvent'
 
 /**
@@ -73,6 +74,18 @@ async function saveOrToast(patch: SettingsPatch): Promise<Settings | undefined> 
   return await callOrToast(save(patch), 'settings.writeFailed')
 }
 
+/**
+ * Like `save`, for the settings window: a refusal is said in the window's notice line and the
+ * control goes back to what is stored. Answers the saved settings, or nothing when Go refused.
+ */
+async function write(patch: SettingsPatch): Promise<Settings | undefined> {
+  let saved: Settings | undefined
+  await useSheetNotice().withNotice(async () => {
+    saved = await save(patch)
+  })
+  return saved
+}
+
 /** Panel sizes and visibility: shown at once, written after the drag settles. */
 function setLayout(patch: SettingsPatch): void {
   if (settings.value) Object.assign(settings.value, patch)
@@ -96,6 +109,7 @@ export function useSettings() {
     loadSettings,
     save,
     saveOrToast,
+    write,
     setLayout,
     addRootCertificate,
     rotateMCPToken,

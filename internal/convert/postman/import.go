@@ -247,11 +247,13 @@ func applyBody(node *domain.CollectionNode, from *body) {
 	}
 	switch from.Mode {
 	case "raw":
-		node.BodyKind = domain.BodyRaw
-		node.Body = from.Raw
+		language := ""
+		if from.Options != nil {
+			language = from.Options.Raw.Language
+		}
+		node.SetBody(languages[language], from.Raw)
 	case "urlencoded":
-		// The app composes no urlencoded kind, so this arrives as the text it means.
-		node.BodyKind = domain.BodyRaw
+		// The app composes no urlencoded kind, so this arrives as the text it means, under its type.
 		parts := make([]string, 0, len(from.URLEncoded))
 		for _, row := range from.URLEncoded {
 			if row.Disabled {
@@ -259,7 +261,7 @@ func applyBody(node *domain.CollectionNode, from *body) {
 			}
 			parts = append(parts, row.Key+"="+row.Value)
 		}
-		node.Body = strings.Join(parts, "&")
+		node.SetBody(domain.MediaForm, strings.Join(parts, "&"))
 	case "formdata":
 		node.BodyKind = domain.BodyForm
 		for _, row := range from.FormData {

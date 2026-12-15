@@ -2,9 +2,12 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSection from './SettingsSection.vue'
+import SettingsStatus from './SettingsStatus.vue'
+import SettingsSwitch from './SettingsSwitch.vue'
 import Segment from '../ui/Segment.vue'
 import Button from '../ui/Button.vue'
 import Switch from '../ui/Switch.vue'
+import CheckMark from '../ui/CheckMark.vue'
 import Icon from '../ui/Icon.vue'
 import type { MCPMode } from '../../../bindings/schemo/internal/domain'
 import { useFailure } from '../../composables/useFailure'
@@ -111,18 +114,13 @@ function toggleWorkspace(id: string): void {
 <template>
   <div v-if="mcp" class="pane">
     <!-- Where the server stands: a lamp, what it is, and the one switch that decides it. -->
-    <div class="status">
-      <span class="dot" :class="{ live: running, warn: busy }"></span>
-      <span class="status-text">
-        <span class="status-title">{{ title }}</span>
-        <span class="status-note">{{ note }}</span>
-      </span>
+    <SettingsStatus :title :note :lamp="busy ? 'warn' : running ? 'live' : 'off'">
       <Switch
         :model-value="mcp.enabled"
         :aria-label="t('mcp.toggleTitle')"
         @update:model-value="save({ enabled: !!$event })"
       />
-    </div>
+    </SettingsStatus>
 
     <template v-if="mcp.enabled">
       <SettingsSection :label="t('mcp.connection')">
@@ -191,20 +189,19 @@ function toggleWorkspace(id: string): void {
             @pick="setMode"
           />
         </SettingsRow>
-        <SettingsRow v-if="canSend" :title="t('mcp.ask')" :note="t('mcp.askNote')">
-          <Switch
-            :model-value="mcp.ask"
-            :aria-label="t('mcp.ask')"
-            @update:model-value="save({ ask: !!$event })"
-          />
-        </SettingsRow>
-        <SettingsRow :title="t('mcp.write')" :note="t('mcp.writeNote')">
-          <Switch
-            :model-value="mcp.write"
-            :aria-label="t('mcp.write')"
-            @update:model-value="save({ write: !!$event })"
-          />
-        </SettingsRow>
+        <SettingsSwitch
+          v-if="canSend"
+          :title="t('mcp.ask')"
+          :note="t('mcp.askNote')"
+          :model-value="mcp.ask"
+          @update:model-value="save({ ask: $event })"
+        />
+        <SettingsSwitch
+          :title="t('mcp.write')"
+          :note="t('mcp.writeNote')"
+          :model-value="mcp.write"
+          @update:model-value="save({ write: $event })"
+        />
         <SettingsRow :title="t('mcp.workspaces')" :note="workspacesNote">
           <Segment
             :value="mcp.allWorkspaces ? 'all' : 'pick'"
@@ -223,12 +220,12 @@ function toggleWorkspace(id: string): void {
               :key="workspace.id"
               type="button"
               class="chip"
+              role="checkbox"
+              :aria-checked="picked.includes(workspace.id)"
               :class="{ picked: picked.includes(workspace.id) }"
               @click="toggleWorkspace(workspace.id)"
             >
-              <span class="tick">
-                <Icon v-if="picked.includes(workspace.id)" name="Check" :size="9" :stroke-width="4" />
-              </span>
+              <CheckMark :on="picked.includes(workspace.id)" />
               <span class="swatch" :style="{ background: tintOf(workspace.color) }"></span>
               <span class="cap-line">{{ workspaceName(workspace) }}</span>
             </button>
@@ -272,40 +269,6 @@ function toggleWorkspace(id: string): void {
 
 .bad {
   @apply m-0 text-13 text-red;
-}
-
-.status {
-  @apply flex items-center gap-3 border border-border rounded-[0.625rem];
-  padding: 0.875rem 1rem;
-}
-
-.dot {
-  @apply flex-none block rounded-full;
-  width: 0.5rem;
-  height: 0.5rem;
-  background: var(--text-tertiary);
-}
-
-.dot.live {
-  background: var(--green-text);
-}
-
-.dot.warn {
-  background: var(--warn-dot);
-}
-
-.status-text {
-  @apply flex-1 min-w-0 flex flex-col;
-  gap: 0.125rem;
-}
-
-.status-title {
-  @apply text-14 font-semibold;
-}
-
-.status-note {
-  @apply text-12 text-text-tertiary;
-  line-height: 1.45;
 }
 
 .port {
@@ -378,21 +341,6 @@ function toggleWorkspace(id: string): void {
 .chip.picked {
   background: var(--sel-card);
   border-color: var(--accent);
-}
-
-.tick {
-  @apply inline-flex items-center justify-center flex-none;
-  width: 0.875rem;
-  height: 0.875rem;
-  box-sizing: border-box;
-  border-radius: 0.25rem;
-  border: 1px solid var(--border-strong);
-  color: var(--accent-text);
-}
-
-.chip.picked .tick {
-  background: var(--accent-fill);
-  border-color: var(--accent-fill);
 }
 
 .swatch {
