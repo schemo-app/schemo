@@ -74,9 +74,9 @@ func enqueue(
 // workspaceRights is what this device knows of a workspace's place in an account and of the right to
 // write in it. A row that is not there is the person's own, and so is any workspace nobody described.
 type workspaceRights struct {
-	// remote is the workspace's id in the account, empty while it is not linked.
-	remote string
-	access domain.WorkspaceAccess
+	// remote is the workspace's id in the account; both are empty while it is not linked.
+	account, remote string
+	access          domain.WorkspaceAccess
 }
 
 // mayChange reports whether a row of the given kind may be written: the workspace's own row is judged
@@ -89,16 +89,18 @@ func (r workspaceRights) mayChange(kind domain.EntityType) bool {
 }
 
 func rightsIn(ctx context.Context, tx *writeTx, workspaceID string) (workspaceRights, error) {
-	var remote, access string
-	err := tx.QueryRowContext(ctx, `SELECT remote_workspace_id, access_json FROM workspaces WHERE id = ?`,
-		workspaceID).Scan(&remote, &access)
+	var account, remote, access string
+	err := tx.QueryRowContext(ctx, `
+	SELECT remote_account, remote_workspace_id, access_json
+	FROM workspaces
+	WHERE id = ?`, workspaceID).Scan(&account, &remote, &access)
 	if errors.Is(err, sql.ErrNoRows) {
 		return workspaceRights{access: domain.OwnAccess()}, nil
 	}
 	if err != nil {
 		return workspaceRights{}, err
 	}
-	return workspaceRights{remote: remote, access: accessOf(access)}, nil
+	return workspaceRights{account: account, remote: remote, access: accessOf(access)}, nil
 }
 
 // actionFor determines whether a target row exists to select between create and update actions.

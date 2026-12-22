@@ -61,7 +61,7 @@ func (s *Store) SaveDraft(ctx context.Context, workspaceID string, draft domain.
 func (s *Store) DropStrayDrafts(ctx context.Context) error {
 	_, err := s.conn(ctx).ExecContext(ctx, `
 	DELETE FROM entities
-	WHERE kind = ?
+	WHERE kind = ? AND `+notShelved+`
 	  AND NOT EXISTS (
 	      SELECT 1
 	      FROM entities AS strip, json_each(strip.data, '$.tabs') AS tab

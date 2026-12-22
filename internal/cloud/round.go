@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"log"
 	"schemo/internal/domain"
 	"slices"
 	"strings"
@@ -165,22 +164,26 @@ func (s *Sync) reconcile(ctx context.Context, who domain.Identity) error {
 	}
 	remote, mine := account.Workspaces, who.Key
 
-	if err := s.rebindIfRecreated(ctx, who); err != nil {
+	if err := s.releaseOtherAccounts(ctx, mine); err != nil {
 		return err
 	}
-	if err := s.releaseOtherAccounts(ctx, mine); err != nil {
+	// From here on every workspace in sight is this account's own or nobody's.
+	if err := s.store.Shelve(ctx, mine); err != nil {
+		return err
+	}
+	if err := s.rebindIfRecreated(ctx, who); err != nil {
 		return err
 	}
 	workspaces, err := s.store.SyncWorkspaces(ctx)
 	if err != nil {
 		return err
 	}
-	if err := s.discardRemovedWorkspaces(ctx, workspaces, remote, mine); err != nil {
+	if err := s.discardRemovedWorkspaces(ctx, workspaces, remote); err != nil {
 		return err
 	}
 
 	pairs := newPairing(workspaces, remote)
-	if err := s.adoptKinds(ctx, pairs, mine); err != nil {
+	if err := s.adoptKinds(ctx, pairs); err != nil {
 		return err
 	}
 	if err := s.pairPersonal(ctx, pairs, mine); err != nil {
@@ -254,18 +257,13 @@ func (p *pairing) unpaired() ([]domain.SyncWorkspace, []domain.RemoteWorkspace) 
 }
 
 // adoptKinds applies the account's kind and access for paired workspaces; a revoked role stops pushes.
-// A copy kept for another member's account keeps the access that account had.
-func (s *Sync) adoptKinds(ctx context.Context, p *pairing, mine string) error {
+func (s *Sync) adoptKinds(ctx context.Context, p *pairing) error {
 	for _, workspace := range p.workspaces {
 		if workspace.RemoteID == "" {
 			continue
 		}
 		for _, one := range p.remote {
 			if one.ID != workspace.RemoteID {
-				continue
-			}
-			if isForeign(workspace, mine) {
-				log.Printf("[sync] %s is not shown: another account of this device keeps its copy", workspace.ID)
 				continue
 			}
 			if err := s.store.Adopt(ctx, workspace.ID, one); err != nil {
@@ -317,7 +315,7 @@ func (s *Sync) createWaiting(
 	mine string,
 ) (refused, err error) {
 	for _, workspace := range p.workspaces {
-		if p.linked[workspace.ID] || !isWaitingToLink(workspace) || isForeign(workspace, mine) {
+		if p.linked[workspace.ID] || !isWaitingToLink(workspace) {
 			continue
 		}
 		if workspace.Name == "" {
@@ -405,7 +403,6 @@ func (s *Sync) discardRemovedWorkspaces(
 	ctx context.Context,
 	workspaces []domain.SyncWorkspace,
 	remote []domain.RemoteWorkspace,
-	mine string,
 ) error {
 	if len(remote) == 0 {
 		return nil
@@ -417,7 +414,7 @@ func (s *Sync) discardRemovedWorkspaces(
 
 	gone := false
 	for _, workspace := range workspaces {
-		if !workspace.Linked() || workspace.RemoteAccount != mine || seen[workspace.RemoteID] {
+		if !workspace.Linked() || seen[workspace.RemoteID] {
 			continue
 		}
 		if err := s.store.DeleteWorkspace(ctx, workspace.ID); err != nil {

@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -121,31 +122,105 @@ func TestAnotherAccountNeitherLosesNorSeesWhatIsOnlyHere(t *testing.T) {
 	}
 }
 
-// Both accounts may be members of one workspace. The copy kept for the first is not the second's to
-// rule: its role would park the first one's edits.
-func TestACopyKeptForAnAccountIsNotTouchedByAnothersRole(t *testing.T) {
+// Both accounts may be members of one workspace. Each works in a copy of its own, and the role of one
+// does not park the edits of the other.
+func TestTwoAccountsOfADeviceWorkInTheSameWorkspace(t *testing.T) {
 	remote := newFakeCloud(t)
 	d := newDevice(t)
 	ctx := t.Context()
+	names := func() (out []string) {
+		t.Helper()
+		tree, err := d.Collections.Tree(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, collection := range tree {
+			out = append(out, collection.Name)
+		}
+		return out
+	}
+	// open turns to the workspace both are members of; each account has a personal one besides.
+	open := func() string {
+		t.Helper()
+		workspaces, err := d.Store.SyncWorkspaces(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range workspaces {
+			if remote.holds(w.RemoteID, "ann") && remote.holds(w.RemoteID, "bob") {
+				if _, err := d.Workspaces.Switch(ctx, w.ID); err != nil {
+					t.Fatal(err)
+				}
+				return w.ID
+			}
+		}
+		t.Fatalf("the shared workspace is not among %+v", workspaces)
+		return ""
+	}
+
 	d.signIn(remote, "ann")
+	made, err := d.Collections.CreateCollection(ctx, "Shared", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := d.Collections.CreateNode(ctx, made.ID, "List", "GET")
+	if err != nil {
+		t.Fatal(err)
+	}
 	d.sync()
 	home := d.active()
 	draft := domain.NewDraft()
-	draft.ID = "tab:1"
+	draft.ID, draft.URL = domain.DraftID(node.ID), "https://unsaved.example.test"
 	if err := d.Drafts.Save(ctx, home, draft); err != nil {
+		t.Fatal(err)
+	}
+	remote.share("bob", false)
+
+	d.signIn(remote, "bob")
+	d.sync()
+	his := open()
+	if got := names(); his == home || !slices.Equal(got, []string{"Shared"}) {
+		t.Fatalf("the second account sees %v in %s, want a copy of its own with the collection", got, his)
+	}
+	if kept, err := d.Store.Draft(ctx, his, draft.ID); err == nil {
+		t.Errorf("the second account sees the first one's draft %+v", kept)
+	}
+	if err := d.Collections.Update(ctx, made.ID, workspace.CollectionPatch{Name: new("Renamed")}); err != nil {
+		t.Fatal(err)
+	}
+	d.sync()
+	// A restart drops the drafts no tab names, and must not take the shelved ones for such.
+	if err := d.Store.DropStrayDrafts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Something of the second account's stays only here as well.
+	second := domain.NewDraft()
+	second.ID, second.URL = draft.ID, "https://second.example.test"
+	if err := d.Drafts.Save(ctx, his, second); err != nil {
 		t.Fatal(err)
 	}
 	remote.share("bob", true)
 
-	d.signIn(remote, "bob")
-	d.sync()
-	workspaces, err := d.Store.SyncWorkspaces(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, w := range workspaces {
-		if w.ID == home && w.ReadOnly {
-			t.Error("the kept workspace became read-only by the other account's role")
+	for range 2 {
+		d.signIn(remote, "ann")
+		d.sync()
+		if got := open(); got != home {
+			t.Fatalf("the first account is in %s, want its own copy %s back", got, home)
+		}
+		if got := names(); !slices.Equal(got, []string{"Renamed"}) {
+			t.Errorf("the first account sees %v, want the second one's edit", got)
+		}
+		if kept, err := d.Store.Draft(ctx, home, draft.ID); err != nil || kept.URL != draft.URL {
+			t.Errorf("draft = %+v, %v, want the first account's kept", kept, err)
+		}
+
+		d.signIn(remote, "bob")
+		d.sync()
+		if got := open(); got != his {
+			t.Fatalf("the second account is in %s, want its own copy %s back", got, his)
+		}
+		if kept, err := d.Store.Draft(ctx, his, draft.ID); err != nil || kept.URL != second.URL {
+			t.Errorf("draft = %+v, %v, want the second account's kept", kept, err)
 		}
 	}
 }

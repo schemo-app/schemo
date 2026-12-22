@@ -80,9 +80,11 @@ Only a refusal of the refresh token itself ends the session. A server that is do
 answers with something else is retried.
 
 Signing in to another account removes the first one's workspaces only when the server holds them whole.
-One with drafts, withheld secrets, held-back runs, unsent changes or history stays hidden until its
-account returns, and the other account neither sees nor syncs it, even if it is a member of the same
-remote workspace: a device keeps one copy of it. Signing out with the wipe removes everything.
+One with drafts, withheld secrets, held-back runs, unsent changes or history is shelved until its
+account returns, and the other account neither sees nor syncs it. A member of the same remote workspace
+gets a copy of its own: the server gives the rows the same ids for both, so the rows of the shelved copy
+stand under prefixed ids until it is taken back (`db/shelf.go`). Signing out with the wipe removes the
+account's copies and leaves the others'.
 
 History keeps the server's retention; a device keeps a smaller window and loads older records on
 demand without adding them to its synced window.

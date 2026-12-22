@@ -141,9 +141,9 @@ func (s *Store) visible(ctx context.Context) (string, []any, error) {
 		return "", nil, err
 	}
 	if key == "" {
-		return "1 = 1", nil, nil
+		return "shelved = 0", nil, nil
 	}
-	return "(remote_account = '' OR remote_account = ?)", []any{key}, nil
+	return "shelved = 0 AND remote_account IN ('', ?)", []any{key}, nil
 }
 
 // Context is the key of the account this installation works as, empty until one has signed in.

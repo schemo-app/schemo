@@ -89,7 +89,7 @@ func (s *Store) Open(ctx context.Context) error {
 //go:embed schema.sql
 var schema string
 
-const schemaVersion = 7
+const schemaVersion = 8
 
 // ErrNewerSchema is a database written by a newer build. It is left alone: moving it aside would
 // hide everything in it that has not reached the server, and that build reads it again.
@@ -152,6 +152,17 @@ var upgrades = map[int]func(context.Context, *sql.Tx) error{
 	ALTER TABLE workspace_sync DROP COLUMN state;
 	ALTER TABLE workspace_sync DROP COLUMN error;
 	ALTER TABLE workspace_sync DROP COLUMN attempts`),
+	7: execUpgrade(`
+	ALTER TABLE workspaces ADD COLUMN shelved INTEGER NOT NULL DEFAULT 0 CHECK (shelved IN (0, 1));
+	DROP INDEX workspaces_remote_account;
+	DROP INDEX workspaces_remote_id_uq;
+	CREATE UNIQUE INDEX workspaces_remote_uq
+	    ON workspaces(remote_account, remote_workspace_id)
+	    WHERE remote_workspace_id <> '';
+	UPDATE settings
+	SET key = 'sync.historyCleared:' || w.remote_account || '/' || w.remote_workspace_id
+	FROM workspaces w
+	WHERE w.remote_workspace_id <> '' AND settings.key = 'sync.historyCleared:' || w.remote_workspace_id`),
 }
 
 func (s *Store) upgrade(ctx context.Context, version int) error {

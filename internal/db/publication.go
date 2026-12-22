@@ -50,7 +50,7 @@ func (s *Store) OfWorkspace(ctx context.Context, workspace string) ([]domain.Pub
 // down off the network is one this device owes the server an answer for.
 func (s *Store) AwaitingUnpublish(ctx context.Context) ([]domain.Publication, error) {
 	held, err := queryAll(ctx, s.conn(ctx), scanPublication, selectPublications+`
-	WHERE pending_unpublish = 1 AND publication_id <> ''
+	WHERE pending_unpublish = 1 AND publication_id <> '' AND `+notShelved+`
 	ORDER BY updated_at`)
 	if err != nil {
 		return nil, fmt.Errorf("listing the takedowns owed: %w", err)

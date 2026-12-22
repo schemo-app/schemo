@@ -315,8 +315,19 @@ func TestTheOutboxHoldsOneWaitingEntryPerRow(t *testing.T) {
 	}
 }
 
-// version6 puts back what version 7 took out of the schema.
-const version6 = `
+// version7 puts the schema back to what it was before workspaces could be shelved.
+const version7 = `
+	DROP INDEX workspaces_remote_uq;
+	ALTER TABLE workspaces DROP COLUMN shelved;
+	CREATE INDEX workspaces_remote_account
+	    ON workspaces(remote_account, remote_workspace_id)
+	    WHERE remote_account <> '' AND remote_workspace_id <> '';
+	CREATE UNIQUE INDEX workspaces_remote_id_uq
+	    ON workspaces(remote_workspace_id)
+	    WHERE remote_workspace_id <> '';`
+
+// version6 also puts back what version 7 took out.
+const version6 = version7 + `
 	ALTER TABLE workspace_sync ADD COLUMN state TEXT NOT NULL DEFAULT 'local';
 	ALTER TABLE workspace_sync ADD COLUMN error TEXT NOT NULL DEFAULT '';
 	ALTER TABLE workspace_sync ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0);`
@@ -339,6 +350,26 @@ func TestPauseUpgradeKeepsThePauseAndTheCursors(t *testing.T) {
 		if held := onlyWorkspace(t, store); held.Cursor != 7 {
 			t.Errorf("cursor after upgrade = %d, want it kept", held.Cursor)
 		}
+	}
+}
+
+func TestShelfUpgradeKeepsWorkspacesAndAWaitingClearing(t *testing.T) {
+	store := newMigratedStore(t)
+	ctx := t.Context()
+	workspace := linked(t, store)
+	if _, err := store.DB().ExecContext(ctx, version7+`
+		INSERT INTO settings (key, value, updated_at) VALUES ('sync.historyCleared:' || ?, '42', 0);
+		PRAGMA user_version = 7`, workspace.RemoteID); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := store.Migrate(ctx); moved != "" || err != nil {
+		t.Fatalf("Migrate = %q, %v", moved, err)
+	}
+	if held := onlyWorkspace(t, store); held.RemoteID != workspace.RemoteID || held.RemoteAccount != account {
+		t.Errorf("workspace after upgrade = %+v, want its link kept", held)
+	}
+	if cleared, err := store.HistoryCleared(ctx, workspace); err != nil || cleared != 42 {
+		t.Errorf("HistoryCleared = %d, %v, want the clearing still waiting", cleared, err)
 	}
 }
 

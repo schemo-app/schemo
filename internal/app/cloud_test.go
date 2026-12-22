@@ -126,6 +126,14 @@ func (c *fakeCloud) share(user string, reader bool) {
 	}
 }
 
+// holds reports whether a user is a member of a workspace.
+func (c *fakeCloud) holds(workspaceID, user string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	w := c.workspaces[workspaceID]
+	return w != nil && w.members[user]
+}
+
 // nameOf is what the cloud calls an entity, wherever it stands.
 func (c *fakeCloud) nameOf(id string) string {
 	c.mu.Lock()

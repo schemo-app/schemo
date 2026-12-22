@@ -9,6 +9,7 @@ import (
 
 	"github.com/tailscale/hujson"
 
+	"schemo/internal/db/dbtest"
 	"schemo/internal/domain"
 )
 
@@ -16,7 +17,7 @@ import (
 // ending in a slash.
 func computer(t *testing.T, files map[string]string) Machine {
 	t.Helper()
-	home := t.TempDir()
+	home := dbtest.Dir(t)
 	for name, text := range files {
 		path := filepath.Join(home, filepath.FromSlash(name))
 		if strings.HasSuffix(name, "/") {

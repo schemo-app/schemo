@@ -12,6 +12,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"schemo/internal/db/dbtest"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
 )
@@ -45,7 +46,7 @@ func (r *recorder) any(topic string) bool {
 // start is a server on a computer with no agents and a data folder of its own.
 func start(t *testing.T, app *app, held domain.MCPSettings, bus *recorder) *MCP {
 	t.Helper()
-	return startOn(t, app, held, bus, Machine{Home: t.TempDir(), Env: func(string) string { return "" }})
+	return startOn(t, app, held, bus, Machine{Home: dbtest.Dir(t), Env: func(string) string { return "" }})
 }
 
 func startOn(t *testing.T, app *app, held domain.MCPSettings, bus *recorder, machine Machine) *MCP {

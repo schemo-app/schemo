@@ -11,7 +11,7 @@ import (
 	"schemo/internal/platform"
 )
 
-// Dir is t.TempDir for a folder a database lives in. Windows may list the files of a closed database for
+// Dir is t.TempDir for a folder files are written in to the end of a test. Windows may list files for
 // a moment after they are deleted, and t.TempDir fails the test on the "directory is not empty" that
 // comes of it.
 func Dir(t testing.TB) string {

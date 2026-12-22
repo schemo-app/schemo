@@ -14,15 +14,13 @@ CREATE TABLE workspaces (
     remote_workspace_id TEXT NOT NULL DEFAULT '',
     remote_account TEXT NOT NULL DEFAULT '',
     link_pending INTEGER NOT NULL DEFAULT 0 CHECK (link_pending IN (0, 1)),
-    access_json TEXT NOT NULL DEFAULT ''
+    access_json TEXT NOT NULL DEFAULT '',
+    -- Kept for an account that is not at work now, with its rows under prefixed ids (see shelf.go).
+    shelved INTEGER NOT NULL DEFAULT 0 CHECK (shelved IN (0, 1))
 );
 
-CREATE INDEX workspaces_remote_account
+CREATE UNIQUE INDEX workspaces_remote_uq
     ON workspaces(remote_account, remote_workspace_id)
-    WHERE remote_account <> '' AND remote_workspace_id <> '';
-
-CREATE UNIQUE INDEX workspaces_remote_id_uq
-    ON workspaces(remote_workspace_id)
     WHERE remote_workspace_id <> '';
 
 INSERT INTO workspaces (id, name, kind, created_at, updated_at, version)

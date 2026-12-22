@@ -3,7 +3,9 @@ package cloud
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"sync"
@@ -528,6 +530,18 @@ func workspaceHere(t *testing.T, store *db.Store, id string) (domain.SyncWorkspa
 	return domain.SyncWorkspace{}, false
 }
 
+// keptFor is the account a workspace out of sight is kept for, empty when it is not here at all.
+func keptFor(t *testing.T, store *db.Store, id string) string {
+	t.Helper()
+	var account string
+	err := store.DB().QueryRowContext(t.Context(),
+		`SELECT remote_account FROM workspaces WHERE id = ? AND shelved = 1`, id).Scan(&account)
+	if !errors.Is(err, sql.ErrNoRows) {
+		must(t, err)
+	}
+	return account
+}
+
 func remoteOf(t *testing.T, store *db.Store, id string) string {
 	t.Helper()
 	workspace, found := workspaceHere(t, store, id)
@@ -1045,7 +1059,8 @@ func TestAClearingTheServerDoesNotMakeEndsTheRound(t *testing.T) {
 	if err := engine.round(t.Context(), nil); err == nil {
 		t.Error("the round went through with the history still on the server")
 	}
-	if cleared, err := store.HistoryCleared(t.Context(), remote); err != nil || cleared == 0 {
+	workspace, _ := workspaceHere(t, store, workspaceA)
+	if cleared, err := store.HistoryCleared(t.Context(), workspace); err != nil || cleared == 0 {
 		t.Errorf("the clearing is %d, %v, want it tried again by the next round", cleared, err)
 	}
 }
@@ -1437,8 +1452,8 @@ func TestAWorkspaceOfAnotherAccountIsNotDeleted(t *testing.T) {
 
 	round(t, engine)
 
-	if _, found := workspaceHere(t, store, workspaceA); !found {
-		t.Error("another account's workspace was deleted")
+	if got := keptFor(t, store, workspaceA); got != w.RemoteAccount {
+		t.Errorf("the workspace is kept for %q, want it kept for the other account", got)
 	}
 }
 
@@ -2142,8 +2157,8 @@ func TestADifferentAccountSigningInLetsGoOfWhatNothingIsOwedFrom(t *testing.T) {
 	if _, found := workspaceHere(t, store, "synced"); found {
 		t.Error("the workspace that owed nothing was not let go of")
 	}
-	if got, found := workspaceHere(t, store, "owes"); !found || got.RemoteAccount != before {
-		t.Errorf("owes = %+v, want it kept for the account it belongs to", got)
+	if got := keptFor(t, store, "owes"); got != before {
+		t.Errorf("owes is kept for %q, want the account it belongs to", got)
 	}
 	if _, found := workspaceHere(t, store, "local"); !found {
 		t.Error("a workspace that is only here was let go of")
@@ -2178,9 +2193,8 @@ func TestAWorkspaceOfAnotherPersonIsLeftAlone(t *testing.T) {
 
 	round(t, engine)
 
-	if got, found := workspaceHere(t, store, domain.WorkspacePersonalID); !found ||
-		got.RemoteID != "theirs" || got.RemoteAccount != theirs {
-		t.Errorf("workspace = %+v, want it still theirs", got)
+	if got := keptFor(t, store, domain.WorkspacePersonalID); got != theirs {
+		t.Errorf("the workspace is kept for %q, want it still theirs", got)
 	}
 	if got := copiesOf(t, store, "fresh"); got != 1 {
 		t.Errorf("copies of this account's workspace = %d, want it taken beside it", got)

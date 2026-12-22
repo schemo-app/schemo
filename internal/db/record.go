@@ -333,7 +333,8 @@ func (s *Store) DeleteAllRecords(ctx context.Context, workspaceID string) (int, 
 			return err
 		}
 		if workspace.remote != "" && workspace.access.Write {
-			err := saveSettingIn(ctx, tx, clearedKey(workspace.remote), strconv.FormatInt(now(), 10))
+			key := clearedKey(workspace.account, workspace.remote)
+			err := saveSettingIn(ctx, tx, key, strconv.FormatInt(now(), 10))
 			if err != nil {
 				return err
 			}
@@ -359,13 +360,15 @@ func (s *Store) DeleteAllRecords(ctx context.Context, workspaceID string) (int, 
 }
 
 // clearedKey names the workspace by its remote id: a local id may be linked anew to another workspace,
-// whose history nobody cleared.
-func clearedKey(remoteID string) string { return domain.SettingHistoryCleared + remoteID }
+// whose history nobody cleared. The account is in it, as only the one that cleared may ask the server to.
+func clearedKey(account, remoteID string) string {
+	return domain.SettingHistoryCleared + account + "/" + remoteID
+}
 
 // HistoryCleared is when a person cleared the whole history of a remote workspace, zero once the server
 // has been told.
-func (s *Store) HistoryCleared(ctx context.Context, remoteID string) (int64, error) {
-	value, _, err := s.Setting(ctx, clearedKey(remoteID))
+func (s *Store) HistoryCleared(ctx context.Context, workspace domain.SyncWorkspace) (int64, error) {
+	value, _, err := s.Setting(ctx, clearedKey(workspace.RemoteAccount, workspace.RemoteID))
 	if err != nil || value == "" {
 		return 0, err
 	}
@@ -373,12 +376,12 @@ func (s *Store) HistoryCleared(ctx context.Context, remoteID string) (int64, err
 }
 
 // HistoryClearedRemotely forgets a clearing the server has made too, unless a later one waits.
-func (s *Store) HistoryClearedRemotely(ctx context.Context, remoteID string, at int64) error {
+func (s *Store) HistoryClearedRemotely(ctx context.Context, workspace domain.SyncWorkspace, at int64) error {
 	_, err := s.conn(ctx).ExecContext(ctx, `
 	DELETE FROM settings
-	WHERE key = ? AND value = ?`, clearedKey(remoteID), strconv.FormatInt(at, 10))
+	WHERE key = ? AND value = ?`, clearedKey(workspace.RemoteAccount, workspace.RemoteID), strconv.FormatInt(at, 10))
 	if err != nil {
-		return fmt.Errorf("settling the cleared history of %s: %w", remoteID, err)
+		return fmt.Errorf("settling the cleared history of %s: %w", workspace.ID, err)
 	}
 	return nil
 }

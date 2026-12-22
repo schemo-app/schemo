@@ -70,7 +70,7 @@ const maxCatchUp = 500
 // clearHistory makes a clearing of the whole history on the server, which holds records this device
 // never read. It runs before anything is sent, so what was recorded after the clearing stays.
 func (s *Sync) clearHistory(ctx context.Context, workspace domain.SyncWorkspace) error {
-	cleared, err := s.store.HistoryCleared(ctx, workspace.RemoteID)
+	cleared, err := s.store.HistoryCleared(ctx, workspace)
 	if err != nil || cleared == 0 {
 		return err
 	}
@@ -81,7 +81,7 @@ func (s *Sync) clearHistory(ctx context.Context, workspace domain.SyncWorkspace)
 			return err
 		}
 		if len(list.Records) == 0 {
-			return s.store.HistoryClearedRemotely(ctx, workspace.RemoteID, cleared)
+			return s.store.HistoryClearedRemotely(ctx, workspace, cleared)
 		}
 		ids := make([]string, 0, len(list.Records))
 		for _, record := range list.Records {
@@ -209,7 +209,7 @@ func (s *Sync) Older(
 	}
 
 	// A clearing the server has not made yet leaves only what came after it to read.
-	cleared, err := s.store.HistoryCleared(ctx, found.RemoteID)
+	cleared, err := s.store.HistoryCleared(ctx, *found)
 	if err != nil {
 		return nil, err
 	}

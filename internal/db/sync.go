@@ -9,7 +9,7 @@ import (
 	"schemo/internal/domain"
 )
 
-// SyncWorkspaces returns all local workspaces and their sync state.
+// SyncWorkspaces returns the local workspaces that are not shelved, with their sync state.
 func (s *Store) SyncWorkspaces(ctx context.Context) ([]domain.SyncWorkspace, error) {
 	workspaces, err := queryAll(ctx, s.conn(ctx), scanSyncWorkspace, `
 	SELECT w.id, w.name, w.color, w.kind, w.remote_workspace_id, w.remote_account, w.link_pending,
@@ -17,6 +17,7 @@ func (s *Store) SyncWorkspaces(ctx context.Context) ([]domain.SyncWorkspace, err
 	       w.access_json
 	FROM workspaces w
 	LEFT JOIN workspace_sync y ON y.workspace_id = w.id
+	WHERE w.shelved = 0
 	ORDER BY w.position`)
 	if err != nil {
 		return nil, fmt.Errorf("reading the workspaces: %w", err)
@@ -94,7 +95,10 @@ func (s *Store) Mirror(ctx context.Context, remote domain.RemoteWorkspace, accou
 		                        remote_workspace_id, remote_account, access_json)
 		SELECT :id, :name, :kind, :color, (SELECT coalesce(max(position), -1) + 1 FROM workspaces),
 		       :now, :now, :version, :remote, :account, :access
-		WHERE NOT EXISTS (SELECT 1 FROM workspaces WHERE remote_workspace_id = :remote)`,
+		WHERE NOT EXISTS (
+		    SELECT 1
+		    FROM workspaces
+		    WHERE remote_account = :account AND remote_workspace_id = :remote)`,
 			sql.Named("id", newID()),
 			sql.Named("name", remote.Name),
 			sql.Named("kind", kindOr(remote.Kind)),
@@ -226,7 +230,7 @@ func (s *Store) Release(ctx context.Context, key string) error {
 	FROM workspaces w
 	WHERE w.remote_account = ? AND w.remote_workspace_id <> '' AND w.link_pending = 0
 	  AND NOT EXISTS (SELECT 1 FROM sync_queue q WHERE q.workspace_id = w.id)
-	  AND NOT EXISTS (SELECT 1 FROM settings c WHERE c.key = ? || w.remote_workspace_id)`,
+	  AND NOT EXISTS (SELECT 1 FROM settings c WHERE c.key = ? || w.remote_account || '/' || w.remote_workspace_id)`,
 		key, domain.SettingHistoryCleared)
 	if err != nil {
 		return fmt.Errorf("reading the workspaces of %s that owe nothing: %w", key, err)
