@@ -10,6 +10,7 @@ import {
   type Collection,
   type CollectionRun,
   type CollectionRunResult,
+  type Draft,
   type DraftID,
 } from '../../bindings/schemo/internal/domain'
 import { Collections, type CollectionPatch } from '../../bindings/schemo/internal/workspace'
@@ -21,6 +22,7 @@ import { useWorkspacesStore } from './workspaces'
 import {
   draftById,
   recordInto,
+  refreshRequests,
 } from './content'
 
 /** Which of a collection's page's sections is on screen. The page owns the choice and the tree asks
@@ -82,7 +84,7 @@ export const useCollectionsStore = defineStore('collections', () => {
       snapshot.take(Collections.Tree(), (tree) => tree ?? []),
       'collections.readFailed'
     )
-    if (loaded !== undefined && !signal.aborted) tabs.reconcile(tree.value)
+    if (loaded !== undefined && !signal.aborted) tabs.reconcile(tree.value, removedHere)
   }
 
   // A write answers with nothing but what it made; the tree is read again once Go has it.
@@ -102,8 +104,12 @@ export const useCollectionsStore = defineStore('collections', () => {
     return done
   }
 
-  // Another window, an agent, sync or an import changed the tree: it is read again.
-  useChangedEvent(['collection', 'request'], () => void load(), () => workspaces.activeId)
+  // Another window, an agent, sync or an import changed the tree: it is read again, and so are the
+  // requests open in tabs.
+  useChangedEvent(['collection', 'request'], async () => {
+    await load()
+    await refreshRequests()
+  }, () => workspaces.activeId)
 
   // What a workspace switch leaves behind: everything that names something of the workspace being left.
   function reset() {
@@ -148,14 +154,27 @@ export const useCollectionsStore = defineStore('collections', () => {
   const saveAuth = (id: string, auth: Auth) => update(id, { auth })
   const duplicate = (id: string) =>
     change(Collections.Duplicate(id, t('collections.copySuffix')))
-  const remove = (id: string) => change(Collections.Delete(id))
+
+  // What was removed in this window, each after a question of its own.
+  const removedHere = new Set<string>()
+
+  async function remove(id: string): Promise<boolean> {
+    const collection = findCollection(tree.value, id)
+    const going = [id, ...[...walkTree(collection ? [collection] : [])].flatMap(({ collection }) =>
+      [collection.id, ...(collection.items ?? []).map((node) => node.id)]
+    )]
+    for (const gone of going) removedHere.add(gone)
+    const done = await change(Collections.Delete(id))
+    if (!done) for (const kept of going) removedHere.delete(kept)
+    return done
+  }
 
   // Saving a request tab makes the tab the node's own: it stays where it was, pin and position
   // kept, and what stands under it becomes the card of the collection it was just saved to.
-  function bindTabToNode(nodeId: string, draftID: DraftID) {
+  async function bindTabToNode(nodeId: string, sent: Draft) {
     markStep('save')
-    const tab = tabs.tabs.find((tab) => tab.kind === TabKind.TabKindRequest && tab.draftId === draftID)
-    if (tab) void tabs.adoptNode(tab.id, nodeId)
+    const tab = tabs.tabs.find((tab) => tab.kind === TabKind.TabKindRequest && tab.draftId === sent.id)
+    if (tab) await tabs.adoptNode(tab.id, nodeId, sent)
   }
 
   // Saving copies the named draft into a collection; the draft is not touched. Answers whether it
@@ -168,7 +187,7 @@ export const useCollectionsStore = defineStore('collections', () => {
     if (!created || signal.aborted) return false
     expanded.value[collection] = true
     lastSaveTarget.value = collection
-    bindTabToNode(created.id, draftID)
+    await bindTabToNode(created.id, edited)
     return true
   }
 
@@ -182,7 +201,7 @@ export const useCollectionsStore = defineStore('collections', () => {
     if (!created || signal.aborted) return false
     expanded.value[created.collectionId] = true
     lastSaveTarget.value = created.collectionId
-    bindTabToNode(created.id, draftID)
+    await bindTabToNode(created.id, edited)
     return true
   }
 

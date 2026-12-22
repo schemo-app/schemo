@@ -8,6 +8,8 @@ import { findCollection } from '../../lib/collectionTree'
 import { useCommands } from '../../composables/useCommands'
 import { useTabRow } from '../../composables/useTabRow'
 import { useTabView } from '../../composables/useTabView'
+import { tabLabels } from '../../lib/tabLabels'
+import type { TabView } from '../../lib/tabView'
 import { useInlineName } from '../../composables/useTreeEdits'
 import { saveRequest } from '../../lib/intents'
 import { t } from '../../i18n'
@@ -50,15 +52,19 @@ const ordered = computed(() => [
 ])
 // What each tab shows, apart from the views below: the row sizes tabs by it, and the views read the row.
 const describeTab = useTabView()
-const described = computed(() => ordered.value.map((tab) => ({ tab, ...describeTab(tab) })))
+const described = computed(() => {
+  const shown = ordered.value.map((tab) => ({ tab, ...describeTab(tab) }))
+  const labels = tabLabels(shown.map(({ view }) => view.title))
+  return shown.map((one, at) => ({ ...one, label: labels[at] }))
+})
 
 const stripEl = useTemplateRef<HTMLElement>('stripEl')
 const row = useTabRow({
   tabs: () =>
-    described.value.map(({ tab, view }) => ({
+    described.value.map(({ tab, view, label }) => ({
       id: tab.id,
       compact: isCompactTab(tab),
-      title: view.title,
+      title: label.text,
       method: view.method,
     })),
   activeId: () => tabs.activeId,
@@ -97,16 +103,20 @@ function commitRename() {
 }
 
 const allViews = computed(() =>
-  described.value.map(({ tab, request, draft, view }, position) => {
+  described.value.map(({ tab, request, draft, view, label }, position) => {
     const node = request?.node.value ?? null
     const active = tab.id === tabs.activeId
     const carrying = !!carried.value
     const over = hovered.value === tab.id && !carrying
     const dirty = request?.draft.changed.value ?? false
+    const outdated = request?.draft.outdated.value ?? false
     const fixed = isCompactTab(tab)
     const slot = fixed ? undefined : row.slotOf(tab.id)
     const tiny = !!slot?.tiny
-    const closeOk = !carrying && !tab.pinned && (active || (over && !slot?.compact))
+    // The shown tab gives its close button up to the title until the pointer comes, when both do not fit.
+    const closeOk = !carrying && !tab.pinned && (active ? over || !slot?.narrow : over && !slot?.compact)
+    const showX = !fixed && closeOk && !(dirty && !over)
+    const showDot = !fixed && dirty && !(over && closeOk) && !(tiny && !active)
     const off = slot ? row.offsetOf(tab.id) : 0
     return {
       tab,
@@ -115,15 +125,19 @@ const allViews = computed(() =>
       dirty,
       draft,
       node,
+      label,
       ...view,
+      hint: hintOf(view, dirty, outdated),
+      said: outdated ? t('tabs.outdatedName', { name: view.title })
+        : dirty ? t('tabs.unsavedName', { name: view.title }) : view.title,
       pinEnd: fixed && !isCompactTab(ordered.value[position + 1] ?? { pinned: false, kind: TabKind.TabKindRequest }),
       pill: over && !active,
       tiny,
-      cut: !!slot?.cut,
+      cut: !!slot?.cut && !(slot.whole && !showX && !showDot),
       showIcon: fixed || !(tiny && active),
       showTitle: !fixed && !tiny,
-      showX: !fixed && closeOk && !(dirty && !over),
-      showDot: !fixed && dirty && !(over && closeOk) && !(tiny && !active),
+      showX,
+      showDot,
       lifted: carried.value === tab.id && settling.value !== tab.id,
       settling: settling.value === tab.id,
       style: slot ? { width: `${slot.width}px`, transform: off ? `translateX(${off}px)` : undefined } : undefined,
@@ -131,10 +145,20 @@ const allViews = computed(() =>
   })
 )
 
+// The whole address, which the tab itself has no room for, and whether somebody else changed it.
+function hintOf(view: TabView, dirty: boolean, outdated: boolean): string {
+  const lines = [view.title]
+  if (view.address && view.address !== view.title) lines.push(view.address)
+  if (dirty && outdated) lines.push(t('request.saveOutdatedTitle'))
+  return lines.join('\n')
+}
+
 const views = computed(() => allViews.value.filter((entry) => visibleIds.value.has(entry.tab.id)))
 const switcherEntries = computed(() => allViews.value.map((entry) => ({
   id: entry.tab.id,
   title: entry.title,
+  address: entry.address,
+  label: entry.label,
   method: entry.method,
   icon: entry.icon,
   preview: !!entry.tab.preview,
@@ -244,8 +268,8 @@ const closeHint = computed(() =>
               settling: entry.settling,
             }"
             :style="entry.style"
-            :title="entry.title"
-            :aria-label="entry.dirty ? t('tabs.unsavedName', { name: entry.title }) : undefined"
+            :title="entry.hint"
+            :aria-label="entry.said"
             @pointerdown="onTabDown($event, entry.tab.id)"
             @keydown="onTabKey($event, entry.tab.id)"
             @dblclick="onTabDbl(entry, $event)"
@@ -270,11 +294,14 @@ const closeHint = computed(() =>
               autocapitalize="off"
               @pointerdown.stop
               @click.stop
+              @keydown.stop
               @keydown.enter.prevent="!isComposing($event) && commitRename()"
-              @keydown.esc="cancelRename()"
+              @keydown.esc="!isComposing($event) && cancelRename()"
               @blur="commitRename()"
             />
-            <span v-else-if="entry.showTitle" class="tab-title cap-line">{{ entry.title }}</span>
+            <span v-else-if="entry.showTitle" class="tab-title cap-line" :class="{ 'from-end': entry.label.address }">
+              <span class="tab-text">{{ entry.label.text }}</span>
+            </span>
             <!-- The pointer's way to close, so not a control of its own inside the tab: a tab is
                  closed from the keyboard with Delete, and its unsaved state is in its name. -->
             <span
@@ -468,6 +495,18 @@ const closeHint = computed(() =>
 .tab.cut .tab-title {
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
   mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+}
+
+/* The end of an address tells tabs apart, so the start is what a narrow tab gives up. */
+.tab.cut .tab-title.from-end {
+  @apply flex;
+  justify-content: flex-end;
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 18px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 18px), transparent);
+}
+
+.tab-text {
+  @apply flex-none;
 }
 
 .tab-rename {

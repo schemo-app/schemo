@@ -34,7 +34,7 @@ func signIn(
 	browser Browser,
 	auth domain.Auth,
 	pages domain.SignInPages,
-) (string, time.Time, error) {
+) (*oauth2.Token, error) {
 	implicit := auth.OrDefault("grant") == domain.GrantImplicit
 	config := oauthConfig(auth)
 
@@ -42,14 +42,14 @@ func signIn(
 	// system and only one app can hold it, while every provider already allows this machine's address.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("listening for the sign-in answer: %w", err)
+		return nil, fmt.Errorf("listening for the sign-in answer: %w", err)
 	}
 	defer listener.Close()
 	config.RedirectURL = fmt.Sprintf("http://%s/callback", listener.Addr().String())
 
 	state, err := nonce()
 	if err != nil {
-		return "", time.Time{}, err
+		return nil, err
 	}
 	// PKCE is what makes the code useless to anybody who reads it off the redirect: only the app that
 	// started the sign-in can exchange it. It costs one field and closes the one hole in the grant.
@@ -63,35 +63,36 @@ func signIn(
 	go func() { _ = server.Serve(listener) }()
 	defer func() { _ = server.Close() }()
 
-	authorize := config.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier))
+	audience := audienceOption(auth)
+	authorize := config.AuthCodeURL(state, append(audience, oauth2.S256ChallengeOption(verifier))...)
 	if implicit {
 		// The grant that skips the exchange asks the provider for the token itself, and gets it in the
 		// part of a URL a server never sees.
-		authorize = config.AuthCodeURL(state, oauth2.SetAuthURLParam("response_type", "token"))
+		authorize = config.AuthCodeURL(state, append(audience, oauth2.SetAuthURLParam("response_type", "token"))...)
 	}
 	if err := browser.OpenURL(authorize); err != nil {
-		return "", time.Time{}, fmt.Errorf("opening a browser to sign in: %w", err)
+		return nil, fmt.Errorf("opening a browser to sign in: %w", err)
 	}
 
 	select {
 	case got := <-answers:
 		if got.err != nil {
-			return "", time.Time{}, got.err
+			return nil, got.err
 		}
 		if implicit {
-			return got.token, got.expires, nil
+			return &oauth2.Token{AccessToken: got.token, Expiry: got.expires}, nil
 		}
-		token, err := config.Exchange(ctx, got.code, oauth2.VerifierOption(verifier))
+		token, err := config.Exchange(ctx, got.code, append(audience, oauth2.VerifierOption(verifier))...)
 		if err != nil {
-			return "", time.Time{}, fmt.Errorf("exchanging the code for a token: %w", err)
+			return nil, fmt.Errorf("exchanging the code for a token: %w", err)
 		}
-		return token.AccessToken, token.Expiry, nil
+		return token, nil
 
 	case <-ctx.Done():
-		return "", time.Time{}, ctx.Err()
+		return nil, ctx.Err()
 
 	case <-time.After(signInTimeout):
-		return "", time.Time{}, fmt.Errorf("waiting for the sign-in: %w", domain.ErrNotAllowed)
+		return nil, fmt.Errorf("waiting for the sign-in: %w", domain.ErrNotAllowed)
 	}
 }
 

@@ -11,12 +11,12 @@ import { System } from '../../bindings/schemo/internal/app'
 import { Search } from '../../bindings/schemo/internal/workspace'
 import type { IconName } from '../components/ui/Icon.vue'
 import { kindLabel } from '../lib/searchKinds'
-import { focusUrlField } from '../lib/intents'
 import { callOrToast } from '../lib/calls'
 import { t } from '../i18n'
 import { useCollectionsStore } from './collections'
 import { useEnvironmentsStore } from './environments'
 import { useRecordsStore } from './records'
+import { useTabsStore } from './tabs'
 import { useTransferStore } from './transfer'
 
 export interface Command {
@@ -173,7 +173,7 @@ export const useSearchStore = defineStore('search', () => {
   function run(command: Command) {
     switch (command.id) {
       case 'new-request':
-        focusUrlField()
+        useTabsStore().newTab()
         break
       case 'import-collection':
         useTransferStore().askImport()

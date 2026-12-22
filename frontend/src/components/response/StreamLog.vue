@@ -5,6 +5,8 @@ import { useStreamTranscript } from '../../composables/useStreamTranscript'
 import { formatBytes, formatClock, formatDuration, t } from '../../i18n'
 import type { RecordView } from '../../lib/requestRecord'
 import { formatStatus, statusBadgeClass } from '../../lib/format'
+import { recordFailure } from '../../lib/requestRecord'
+import FailureNotice from './FailureNotice.vue'
 import { protocolOf } from '../../lib/protocol'
 import NoMatches from '../ui/NoMatches.vue'
 import Button from '../ui/Button.vue'
@@ -158,7 +160,7 @@ function pick(message: StreamMessage) {
       @close="closeSearch"
     />
 
-    <p v-if="current?.error" class="stream-notice stream-error" role="alert">{{ current.error }}</p>
+    <FailureNotice v-if="current && recordFailure(current)" :record="current" class="stream-notice stream-error" />
     <p v-else-if="current && !current.active && !count && stream?.outgoing" class="stream-notice">{{ current.statusText }}</p>
     <p v-if="count > messages.length" class="stream-notice">{{ t('request.protocol.logTruncated') }}</p>
     <RequestShortcuts v-if="!rows.length && !emptyHint" :protocol />

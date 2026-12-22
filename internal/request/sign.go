@@ -2,16 +2,20 @@ package request
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/aws/smithy-go/aws-http-auth/credentials"
 	"github.com/aws/smithy-go/aws-http-auth/sigv4"
+	v4 "github.com/aws/smithy-go/aws-http-auth/v4"
 	"github.com/golang-jwt/jwt/v5"
 
 	"schemo/internal/domain"
@@ -130,13 +134,18 @@ func awsSignature(auth domain.Auth, req domain.AuthRequest) (domain.AuthOutput, 
 		return domain.AuthOutput{}, nil
 	}
 
-	signable, err := http.NewRequest(req.Method, req.URL, seekable{bytes.NewReader(req.Body)})
+	signable, err := http.NewRequest(req.Method, wireAddress(req.URL), seekable{bytes.NewReader(req.Body)})
 	if err != nil {
 		return domain.AuthOutput{}, fmt.Errorf("building the request to sign: %w", err)
 	}
 	for _, pair := range req.Headers {
 		signable.Header.Add(pair.Name, pair.Value)
 	}
+
+	if host := signable.Header.Get("Host"); host != "" {
+		signable.Host = host
+	}
+	payload := writtenPayloadHash(signable.Header.Get(payloadHashHeader))
 
 	// What the request already carried is not the signature's to report: only the headers the signer
 	// added are what this scheme puts on the wire.
@@ -152,8 +161,13 @@ func awsSignature(auth domain.Auth, req domain.AuthRequest) (domain.AuthOutput, 
 			SecretAccessKey: secretKey,
 			SessionToken:    auth.Answer("sessionToken"),
 		},
-		Service: service,
-		Region:  region,
+		PayloadHash: payload,
+		Service:     service,
+		Region:      region,
+	}, func(options *v4.SignerOptions) {
+		// S3 refuses a request without the hash of its body, and signs the path as it is sent.
+		options.AddPayloadHashHeader = true
+		options.DisableDoublePathEscape = service == "s3"
 	})
 	if err != nil {
 		return domain.AuthOutput{}, fmt.Errorf("signing a request for AWS: %w", err)
@@ -169,6 +183,40 @@ func awsSignature(auth domain.Auth, req domain.AuthRequest) (domain.AuthOutput, 
 		}
 	}
 	return out, nil
+}
+
+const payloadHashHeader = "X-Amz-Content-Sha256"
+
+// writtenPayloadHash is the hash a request already names for its body, which the signature must cover. Nil
+// leaves the body to be hashed.
+func writtenPayloadHash(written string) []byte {
+	if written == string(v4.UnsignedPayload()) {
+		return v4.UnsignedPayload()
+	}
+	hash, err := hex.DecodeString(written)
+	if err != nil || len(hash) != sha256.Size {
+		return nil
+	}
+	return hash
+}
+
+var (
+	signedWith  = regexp.MustCompile(`Credential=[^/]*/`)
+	signatureOf = regexp.MustCompile(`Signature=[0-9a-f]+`)
+)
+
+// storedSignature keeps what a signature covered, which is what a refusal is looked into with, and hides
+// the signature itself and the credentials.
+func storedSignature(auth domain.Auth, pair domain.HeaderPair) string {
+	switch pair.Name {
+	case "Authorization":
+		masked := "Credential=" + strings.TrimSpace(auth.Answer("accessKeyId")) + "/"
+		return signatureOf.ReplaceAllLiteralString(signedWith.ReplaceAllLiteralString(pair.Value, masked),
+			"Signature="+domain.SecretMask)
+	case "X-Amz-Security-Token":
+		return domain.SecretMask
+	}
+	return pair.Value
 }
 
 // seekable lets the signer hash, rewind and close the body; bytes.Reader alone seeks but does not close.

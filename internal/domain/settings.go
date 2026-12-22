@@ -347,7 +347,7 @@ func (p *ProxySettings) normalize() {
 	p.Bypass = cleanList(p.Bypass, false)
 }
 
-// normalize drops roots with no certificate in them.
+// normalize drops roots with no certificate in them and client certificates nothing can use.
 func (c *Certificates) normalize() {
 	roots := make([]Root, 0, len(c.Roots))
 	for _, root := range c.Roots {
@@ -356,6 +356,7 @@ func (c *Certificates) normalize() {
 		}
 	}
 	c.Roots = roots
+	c.Clients = usableCertificates(c.Clients)
 }
 
 func (r *Requests) normalize() {

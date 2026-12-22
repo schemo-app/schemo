@@ -1,12 +1,14 @@
 import { computed, ref, shallowRef } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import {
+  AuthType,
   BodyKind,
   RowKind,
   Protocol,
   type ProtocolOptions,
   type Auth,
   type Draft,
+  type DraftID,
   type FormRow,
   type Record as RequestRecord,
   type Row,
@@ -26,6 +28,12 @@ import { useDraftSend } from './useDraftSend'
 import { NO_AUTH, type ChipName } from '../lib/requestSource'
 import { callOrToast, runOrToast } from '../lib/calls'
 import { firstChip, protocolOf } from '../lib/protocol'
+
+/** A pasted text as it was read, and the way back when it replaced a request. */
+export interface Pasted {
+  reading: Reading
+  undo?: () => void
+}
 
 /** What the editor is told about the tab it edits for. */
 export interface DraftTarget {
@@ -87,6 +95,8 @@ export function useDraft(target: DraftTarget) {
   let home = ''
   // Whether it edits a saved request, which is then the only thing its changes are told by.
   let bound = false
+  // The version of the saved request to edit from, when it is no longer the one these edits started from.
+  const newer = shallowRef<Draft | null>(null)
 
   // Bodies are compared as is (they can be megabytes and this runs per keystroke); the rest serialised.
   interface Standing {
@@ -105,15 +115,16 @@ export function useDraft(target: DraftTarget) {
       // Row ids are the window's own: a request may be read with new ones every time.
       structure: JSON.stringify({
         method: d.method,
-        protocol: d.protocol,
-        options: d.options,
-        bodyKind: d.bodyKind,
-        form: d.form,
-        bodyFile: d.bodyFile,
-        params: d.params,
-        headers: d.headers,
-        pathParams: d.pathParams,
-        auth: [d.auth?.type, fields],
+        // Go leaves an empty field out or sends it as null; either way it is the same request.
+        protocol: d.protocol || '',
+        options: d.options ?? null,
+        bodyKind: d.bodyKind || BodyKind.BodyRaw,
+        form: d.form ?? [],
+        bodyFile: d.bodyFile || '',
+        params: d.params ?? [],
+        headers: d.headers ?? [],
+        pathParams: d.pathParams ?? [],
+        auth: [d.auth?.type || AuthType.AuthNone, fields],
       }, (key, value) => (key === 'id' ? undefined : value)),
       url: d.url,
       body: d.body,
@@ -122,14 +133,22 @@ export function useDraft(target: DraftTarget) {
 
   const standing = computed(() => standingOf(current.value))
   const base = shallowRef<Standing | null>(null)
+  const blank = standingOf({
+    id: '' as DraftID, method: 'GET', url: '', body: '', bodyKind: BodyKind.BodyRaw,
+    params: [], headers: [], pathParams: [], form: [], auth: NO_AUTH, settled: true,
+  })
   const differs = (now: Standing | null, was: Standing | null) =>
     !!was && !!now && (now.structure !== was.structure || now.url !== was.url || now.body !== was.body)
   const changed = computed(() => differs(standing.value, base.value))
 
   /** Takes where a new request stands as nothing unsaved: after a paste, a send, a copy into a
    *  collection. A saved request stays changed until it is saved. */
-  function remember() {
-    if (!bound) base.value = standing.value
+  function remember(settled = current.value) {
+    if (bound || !settled || !current.value) return
+    base.value = standingOf(settled)
+    // Written down as well, or the request would ask to be saved after a restart.
+    dirty = true
+    void saveLater()
   }
 
   // A draft is written a pause after the last edit; `flush` writes it at once. The writes are chained
@@ -143,10 +162,13 @@ export function useDraft(target: DraftTarget) {
     return writing
   }
 
-  // Edits of a saved request are kept only while they differ from it.
+  // Edits of a saved request are kept only while they differ from it; a new request is kept with
+  // whether anything in it is unsaved.
   function put(edited: Draft): Promise<boolean> {
-    const keep = !bound || differs(standingOf(edited), base.value)
-    return runOrToast(keep ? Drafts.Save(home, edited) : Drafts.Discard(home, edited.id), 'request.editFailed')
+    const unsaved = differs(standingOf(edited), base.value)
+    const write = !bound ? Drafts.Save(home, { ...edited, settled: !unsaved })
+      : unsaved ? Drafts.Save(home, edited) : Drafts.Discard(home, edited.id)
+    return runOrToast(write, 'request.editFailed')
   }
 
   function flush(): Promise<boolean> {
@@ -187,7 +209,7 @@ export function useDraft(target: DraftTarget) {
   }
 
   /** Opens a draft as the one being edited. What is unsaved in it is told from the saved request,
-   *  when there is one. */
+   *  when there is one, and by a new request itself. */
   function load(opened: Editor) {
     const d = opened.draft
     dirty = false
@@ -195,22 +217,63 @@ export function useDraft(target: DraftTarget) {
     home = opened.workspace
     bound = !!opened.saved
     const previous = current.value?.protocol
-    current.value = followUrl(d)
+    // Edits written down before their origin was kept have none: they are taken as made from this one.
+    current.value = followUrl({ ...d, origin: d.origin || opened.saved?.origin })
     if (previous !== d.protocol) openChip.value = firstChip(d.protocol)
     preview.value = null
-    base.value = standingOf(followUrl(opened.saved ?? d))
+    base.value = opened.saved || d.settled !== false ? standingOf(followUrl(opened.saved ?? d)) : blank
+    newer.value = isStale(d, opened.saved) ? opened.saved! : null
     void refreshPreview()
   }
 
-  /** Takes the request as just saved. What was typed while it was being saved is still unsaved. */
-  function settle(saved: Editor, sent: Draft) {
+  const isStale = (d: Draft, saved: Draft | null | undefined) =>
+    !!saved?.origin && !!d.origin && saved.origin !== d.origin
+
+  /** Takes the request as just saved, in place or as a new one of a collection. What was typed while
+   *  it was being saved is still unsaved. */
+  function settle(opened: Editor, sent: Draft) {
     const now = current.value
     if (!now || now === sent) {
-      load({ ...saved, draft: { ...saved.draft, inactiveProtocols: sent.inactiveProtocols } })
+      load({ ...opened, draft: { ...opened.draft, inactiveProtocols: sent.inactiveProtocols } })
       return
     }
-    base.value = standingOf(followUrl(saved.saved ?? saved.draft))
-    apply(now)
+    const saved = opened.saved ?? opened.draft
+    home = opened.workspace
+    bound = !!opened.saved
+    newer.value = null
+    base.value = standingOf(followUrl(saved))
+    apply({ ...now, id: saved.id, origin: saved.origin, auth: now.auth === sent.auth ? saved.auth : now.auth })
+  }
+
+  /** Takes the saved request as it is now, after something else may have changed it: an untouched
+   *  draft follows it, and an edited one is only marked. */
+  function refresh(opened: Editor) {
+    const now = current.value
+    if (!now || !opened.saved) return
+    if (now.origin === opened.saved.origin) newer.value = null
+    else if (changed.value) newer.value = opened.saved
+    else load({ ...opened, draft: { ...opened.saved, inactiveProtocols: now.inactiveProtocols } })
+  }
+
+  /** Lets the next save replace the newer version: whoever edits has been told of it. */
+  function replaceNewer() {
+    const seen = newer.value
+    if (!seen) return
+    newer.value = null
+    base.value = standingOf(followUrl(seen))
+    edit((d) => ({ ...d, origin: seen.origin }))
+  }
+
+  /** Goes on as a new request under another draft: the saved one is gone, and its edits are not. */
+  function detach(id: DraftID) {
+    const d = current.value
+    if (!d) return
+    bound = false
+    newer.value = null
+    base.value = blank
+    apply({ ...d, id, origin: undefined, settled: false })
+    // Scripts are written beside a stored draft, so the draft goes first.
+    void flush().then((stored) => { if (stored) void copyScripts(id) })
   }
 
   /** Forgets the draft of a closed tab once its last keystrokes are written: the tab may have closed
@@ -337,17 +400,29 @@ export function useDraft(target: DraftTarget) {
     return (await callOrToast(call, 'files.pickFailed')) ?? ''
   }
 
-  /** A pasted command replaces the request; the draft keeps its id and its environment. */
-  async function pasteCommand(text: string): Promise<Reading | null> {
+  /** A pasted command replaces the request; the draft keeps its id and its environment. The answer
+   *  can take the request that stood there back, when it was more than an empty one. */
+  async function pasteCommand(text: string): Promise<Pasted | null> {
     const pasted = await callOrToast(Drafts.Paste(text), 'request.editFailed')
     if (!pasted) return null
     const d = current.value
-    if (pasted.draft && d) {
-      apply(followUrl({ ...pasted.draft, id: d.id }))
-      openChip.value = firstChip(pasted.draft.protocol)
-      remember()
+    if (!pasted.draft || !d) return { reading: pasted.reading }
+    const was = { base: base.value, chip: openChip.value }
+    const filled = differs(standingOf({ ...d, method: 'GET' }), blank)
+    apply(followUrl({ ...pasted.draft, id: d.id, origin: d.origin }))
+    openChip.value = firstChip(pasted.draft.protocol)
+    remember()
+    if (!filled) return { reading: pasted.reading }
+    return {
+      reading: pasted.reading,
+      undo() {
+        const now = current.value
+        if (!now) return
+        if (!bound) base.value = was.base
+        openChip.value = was.chip
+        apply({ ...d, id: now.id, origin: now.origin })
+      },
     }
-    return pasted.reading
   }
 
   async function copyAs(format: Format): Promise<Copy | null> {
@@ -371,10 +446,10 @@ export function useDraft(target: DraftTarget) {
   }
 
   const sending = useDraftSend({ current, remember, finished: target.finished })
-  const { loading, stopping, pendingSendId, sentIds, send, follow, claim, cancel, failSend, finishSend } = sending
+  const { loading, stopping, pendingSendId, sentIds, send, follow, claim, cancel, failSend, refuseSend, refusal, takeRefusal, opened, finishSend } = sending
 
   const {
-    scriptsFor, scripts, chain, captures, loadScripts, saveScripts, appendPostScript, saveCaptures, inheritedScript,
+    scriptsFor, scripts, chain, captures, loadScripts, saveScripts, appendPostScript, saveCaptures, inheritedScript, copyScripts,
   } = useDraftScripts(target.scriptsLevel)
 
   const openChip = ref<ChipName | null>('params')
@@ -386,6 +461,7 @@ export function useDraft(target: DraftTarget) {
   return {
     current: draft,
     changed,
+    outdated: computed(() => newer.value !== null),
     remember,
     url,
     body,
@@ -409,6 +485,9 @@ export function useDraft(target: DraftTarget) {
     hasBody,
     load,
     settle,
+    refresh,
+    replaceNewer,
+    detach,
     discard,
     abandon,
     setUrl,
@@ -440,6 +519,10 @@ export function useDraft(target: DraftTarget) {
     claim,
     cancel,
     failSend,
+    refuseSend,
+    refusal,
+    takeRefusal,
+    opened,
     finishSend,
     scriptsFor,
     scripts,

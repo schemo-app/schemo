@@ -2,6 +2,9 @@ package request
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"schemo/internal/convert/command"
 	"schemo/internal/db"
@@ -84,7 +87,7 @@ type Editor struct {
 }
 
 // Open reads the draft of a tab. With nothing written down, a saved request's starts as the request
-// and any other as an empty GET.
+// and any other as an empty GET, which has nothing in it to lose.
 func (s *Drafts) Open(ctx context.Context, id domain.DraftID) (Editor, error) {
 	workspace, err := s.scope.ActiveWorkspace(ctx)
 	if err != nil {
@@ -93,13 +96,17 @@ func (s *Drafts) Open(ctx context.Context, id domain.DraftID) (Editor, error) {
 	opened := Editor{Workspace: workspace}
 	if domain.IsTabDraft(id) {
 		opened.Draft = domain.NewDraft()
-		opened.Draft.ID = id
+		opened.Draft.ID, opened.Draft.Settled = id, true
 	} else {
 		node, err := s.collections.Node(ctx, string(id))
 		if err != nil {
 			return Editor{}, err
 		}
-		saved := s.withRowIDs(FromNode(node))
+		saved := FromNode(node)
+		if saved.Origin, err = fingerprint(saved); err != nil {
+			return Editor{}, err
+		}
+		saved = s.withRowIDs(saved)
 		opened.Node, opened.Saved, opened.Draft = &node, &saved, saved
 	}
 	kept, err := s.store.Draft(ctx, workspace, id)
@@ -156,6 +163,7 @@ func (s *Drafts) FromRecord(ctx context.Context, id domain.DraftID, recordID str
 	}
 	seeded.BodyKind = requestBodyKind(seeded)
 	seeded.Headers = s.rowsFromHeaders(rec.RequestHeaders)
+	seeded.Settled = true
 	return s.saveHere(ctx, seeded)
 }
 
@@ -165,8 +173,35 @@ func (s *Drafts) Copy(ctx context.Context, from, to domain.DraftID) error {
 	if err != nil {
 		return err
 	}
-	source.Draft.ID = to
-	return s.saveHere(ctx, source.Draft)
+	copied := source.Draft
+	// A copy of a saved request as it stands loses nothing when it closes; one of edits does.
+	if source.Saved != nil {
+		content, err := fingerprint(copied)
+		if err != nil {
+			return err
+		}
+		copied.Settled = content == source.Saved.Origin
+	}
+	copied.ID, copied.Origin = to, ""
+	return s.store.Atomic(ctx, "copying draft "+string(from), func(ctx context.Context) error {
+		if err := s.saveHere(ctx, copied); err != nil {
+			return err
+		}
+		return s.copyScripts(ctx, source.Workspace, from, string(to))
+	})
+}
+
+// copyScripts gives a copied request the scripts of the draft it was made from, which are kept apart
+// from the rest of it.
+func (s *Drafts) copyScripts(ctx context.Context, workspace string, from domain.DraftID, to string) error {
+	scripts, err := s.store.Scripts(ctx, workspace, string(from))
+	if errors.Is(err, domain.ErrNotFound) || err == nil && scripts == nil {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.store.SaveScripts(ctx, workspace, to, scripts)
 }
 
 // saveHere writes a draft of the workspace on screen.
@@ -180,7 +215,8 @@ func (s *Drafts) saveHere(ctx context.Context, d domain.Draft) error {
 
 // SaveNode writes an edited draft back into the request it was opened from, and the draft has nothing
 // left to keep. The node keeps what the editor does not own: its name, its position and when it was
-// made.
+// made. A request changed since the edits started is not written over: the draft has to name the
+// version it replaces.
 func (s *Drafts) SaveNode(ctx context.Context, d domain.Draft) (Editor, error) {
 	id := string(d.ID)
 	workspace, err := s.scope.ActiveWorkspace(ctx)
@@ -191,6 +227,13 @@ func (s *Drafts) SaveNode(ctx context.Context, d domain.Draft) (Editor, error) {
 		node, err := s.collections.Node(ctx, id)
 		if err != nil {
 			return err
+		}
+		origin, err := fingerprint(FromNode(node))
+		if err != nil {
+			return err
+		}
+		if d.Origin != "" && d.Origin != origin {
+			return domain.ErrStaleRevision
 		}
 		if err := s.collections.SaveNode(ctx, nodeFromDraft(node, d)); err != nil {
 			return err
@@ -213,7 +256,18 @@ func (s *Drafts) SaveAsNode(
 	node := nodeFromDraft(domain.CollectionNode{CollectionID: collectionID, Name: name}, d)
 	// A new tab starts with "None", which nobody chose: saved into a collection, it inherits.
 	node.Auth = d.Auth.Stored()
-	return s.collections.AddNode(ctx, node)
+	err := s.store.Atomic(ctx, "saving a new request", func(ctx context.Context) error {
+		var err error
+		if node, err = s.collections.AddNode(ctx, node); err != nil || !domain.IsTabDraft(d.ID) {
+			return err
+		}
+		active, err := s.scope.ActiveWorkspace(ctx)
+		if err != nil {
+			return err
+		}
+		return s.copyScripts(ctx, active, d.ID, node.ID)
+	})
+	return node, err
 }
 
 // SaveAsNewCollection creates a collection with the draft as its first request: both or neither, so
@@ -244,7 +298,7 @@ func (s *Drafts) Preview(ctx context.Context, d domain.Draft) (Preview, error) {
 	if err != nil {
 		return Preview{}, err
 	}
-	cookie, err := s.cookieFor(ctx, workspace, d, values)
+	cookie, err := s.cookieFor(ctx, workspace, d.Protocol, values.Fill(domain.FillPath(d.URL, d.PathParams)))
 	if err != nil {
 		return Preview{}, err
 	}
@@ -268,7 +322,7 @@ func (s *Drafts) values(ctx context.Context, above domain.VarLevels) (string, wo
 	if err != nil {
 		return "", workspace.Values{}, err
 	}
-	values, err := s.vars.Values(ctx, active, above)
+	values, err := s.vars.Values(ctx, active, s.scripted(above))
 	return active, values, err
 }
 
@@ -279,19 +333,23 @@ func (s *Drafts) Send(ctx context.Context, d domain.Draft) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return s.send(ctx, d, above)
-}
-
-func (s *Drafts) send(ctx context.Context, d domain.Draft, above workspace.Above) (string, error) {
 	active, err := s.scope.ActiveWorkspace(ctx)
 	if err != nil {
 		return "", err
 	}
-	prepared, err := s.prepare(ctx, active, d, above)
-	if err != nil {
-		return "", err
+	return s.records.send(ctx, active, s.outgoing(active, s.savedName(ctx, d.ID), d, above))
+}
+
+// savedName is what the saved request behind a draft is called.
+func (s *Drafts) savedName(ctx context.Context, id domain.DraftID) string {
+	if domain.IsTabDraft(id) || s.collections == nil {
+		return ""
 	}
-	return s.records.send(ctx, active, prepared)
+	node, err := s.collections.Node(ctx, string(id))
+	if err != nil {
+		return ""
+	}
+	return node.Name
 }
 
 // SendMessage writes a message using the environment captured when the WebSocket was opened.
@@ -299,12 +357,42 @@ func (s *Drafts) SendMessage(ctx context.Context, id string, message domain.Save
 	return s.records.sendMessage(ctx, id, message)
 }
 
-// Follow asks for an address found in a response, with the headers that response was asked with, and
-// leaves every draft as it is.
-func (s *Drafts) Follow(ctx context.Context, url string, headers []domain.HeaderPair) (string, error) {
+// Follow asks for an address found in the response to a draft, and leaves the draft as it is. The draft's
+// headers and authorization go along to its own origin only.
+func (s *Drafts) Follow(ctx context.Context, from domain.Draft, address string) (string, error) {
+	above, err := s.above(ctx, from.ID)
+	if err != nil {
+		return "", err
+	}
+	active, values, err := s.values(ctx, above.Levels)
+	if err != nil {
+		return "", err
+	}
 	link := domain.NewDraft()
-	link.URL, link.Headers = url, s.rowsFromHeaders(headers)
-	return s.send(ctx, link, workspace.Above{})
+	// The address is the server's words: braces in it name none of the person's variables.
+	link.URL = strings.ReplaceAll(address, "{{", "%7B%7B")
+	home := sameOrigin(values.Fill(domain.FillPath(from.URL, from.PathParams)), link.URL)
+	if home {
+		link.Auth = authToApply(from.Auth, above.Auth)
+	}
+	for _, row := range from.Headers {
+		if row.Enabled && followsLink(row, home) {
+			link.Headers = append(link.Headers, row)
+		}
+	}
+	return s.records.send(ctx, active, s.outgoing(active, "", link, workspace.Above{Levels: above.Levels}))
+}
+
+// followsLink says whether a header goes along with a link. The ones about a body have none to describe,
+// and another origin is told only what gives nothing away.
+func followsLink(row domain.Row, home bool) bool {
+	switch strings.ToLower(strings.TrimSpace(row.Name)) {
+	case "content-type", "content-length", "content-encoding", "transfer-encoding":
+		return false
+	case "accept", "accept-language", "user-agent":
+		return home || !strings.Contains(row.Value, "{{")
+	}
+	return home
 }
 
 // CopyAs writes a draft out as a command for one tool, with the real values on it. It asks for no
@@ -441,6 +529,32 @@ func nodeFromDraft(node domain.CollectionNode, d domain.Draft) domain.Collection
 	node.BodyFile = d.BodyFile
 	node.Auth = d.Auth.OnRequest()
 	return node
+}
+
+// fingerprint identifies what a request holds. Row ids are left out: a request may be read with new ones
+// every time.
+func fingerprint(d domain.Draft) (string, error) {
+	d.ID, d.Origin, d.Settled, d.InactiveProtocols = "", "", false, nil
+	d.Params, d.Headers = withoutRowIDs(d.Params), withoutRowIDs(d.Headers)
+	d.PathParams = withoutRowIDs(d.PathParams)
+	d.Form = append([]domain.FormRow{}, d.Form...)
+	for i := range d.Form {
+		d.Form[i].ID = ""
+	}
+	content, err := json.Marshal(d)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func withoutRowIDs(rows []domain.Row) []domain.Row {
+	bare := append([]domain.Row{}, rows...)
+	for i := range bare {
+		bare[i].ID = ""
+	}
+	return bare
 }
 
 // withRowIDs gives every row an id: the window addresses a row by its id, and a request that came

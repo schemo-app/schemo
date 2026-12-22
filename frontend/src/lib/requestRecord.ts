@@ -2,10 +2,13 @@ import {
   BodySide,
   type BodyRef,
   type CookieWrite,
+  type Failure,
   type HeaderPair,
+  type Protocol,
   type Record as RequestRecord,
 } from '../../bindings/schemo/internal/domain'
-import { formatBytes, formatDay, formatDuration, formatNumber, t } from '../i18n'
+import { failureText, formatBytes, formatDay, formatDuration, formatNumber, t } from '../i18n'
+import { hasResponseStatus } from './format'
 import { splitAddress } from './address'
 import { protocolOf, requestLabel } from './protocol'
 
@@ -42,7 +45,7 @@ export function matchesRecord(record: RequestRecord, query: string): boolean {
 }
 
 export function isRecordError(record: RequestRecord): boolean {
-  if (record.error) return true
+  if (record.error || record.failure) return true
   if (protocolOf(record.protocol).status === 'grpc') return record.status !== 0
   return record.status >= 400 && record.status < 600
 }
@@ -54,9 +57,38 @@ export function isSlow(record: Pick<RequestRecord, 'durationUs'>): boolean {
   return record.durationUs >= MICROS_PER_SECOND
 }
 
+/** What is known of how a request failed; a run's result and a record both carry it. */
+export interface FailedRecord {
+  error?: string
+  failure?: Failure | null
+}
+
+type AnsweredRecord = FailedRecord & Pick<RequestRecord, 'status'> &
+  Partial<Pick<RequestRecord, 'statusText' | 'protocol' | 'cancelled'>>
+
+/** Whether the server answered at all. Without an answer there is no status, size or body to draw. */
+export function hasAnswer(record: AnsweredRecord): boolean {
+  if (hasResponseStatus(record.status, record.protocol, record.statusText)) return true
+  return !record.error && !record.failure && !record.cancelled
+}
+
+/** Whether a run's result has a gRPC status, where 0 is "OK" unless the call never got an answer. */
+export function hasGrpcStatus(result: FailedRecord & { status?: number | null }, protocol?: Protocol): boolean {
+  if (protocolOf(protocol).status !== 'grpc' || result.status == null) return false
+  return result.status !== 0 || !(result.error || result.failure)
+}
+
+/** A failure in a few words, with the raw text as details; null for a request that got through. */
+export function recordFailure(record: FailedRecord): { text: string; details: string } | null {
+  if (!record.error && !record.failure) return null
+  return { text: failureText(record.failure) || t('errors.codes.requestFailed'), details: record.error ?? '' }
+}
+
 /** A list row's duration: milliseconds, seconds once slow, or a note while still running. */
-export function durationLabel(record: Pick<RequestRecord, 'active' | 'durationUs'>): string {
+export function durationLabel(record: AnsweredRecord & Pick<RequestRecord, 'active' | 'durationUs'>): string {
   if (record.active) return t('request.protocol.inProgress')
+  // A request refused on the spot took no time worth a number.
+  if (!hasAnswer(record) && record.durationUs < 1000) return '—'
   if (!isSlow(record)) return formatDuration(record.durationUs)
   return `${formatNumber(record.durationUs / MICROS_PER_SECOND, 1)} ${t('units.s')}`
 }

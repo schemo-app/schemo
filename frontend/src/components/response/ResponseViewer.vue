@@ -16,9 +16,10 @@ import { TabsRoot as Tabs, TabsContent } from 'reka-ui'
 import TabsList from '../ui/TabsList.vue'
 import TabsTrigger from '../ui/TabsTrigger.vue'
 import Segment from '../ui/Segment.vue'
-import type { RecordView } from '../../lib/requestRecord'
+import { hasAnswer, type RecordView } from '../../lib/requestRecord'
 import ResponseNodeBar from '../inspector/ResponseNodeBar.vue'
 import CookiesTab from './CookiesTab.vue'
+import FailureNotice from './FailureNotice.vue'
 import KeepExamplePopover from './KeepExamplePopover.vue'
 import TimingsTab from './TimingsTab.vue'
 import ScriptsTab from './ScriptsTab.vue'
@@ -91,6 +92,9 @@ const {
   raw: () => activeTab.value === 'body' && reader.value === 'raw',
   language: () => language.value,
 })
+
+// Without an answer there is no body: nothing to read, search or keep.
+const answered = computed(() => hasAnswer(record))
 
 const { runs: scriptRuns, isLoading: runsLoading } = useScriptRuns(() => record.id)
 
@@ -198,6 +202,7 @@ function onWindowKeydown(e: KeyboardEvent) {
     e.preventDefault()
     if (!e.repeat) openSearch()
   } else if (e.key === 'Escape' && searching.value && document.activeElement !== search.value?.input) {
+    e.preventDefault()
     closeSearch()
   }
 }
@@ -208,7 +213,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
 <template>
   <div class="resp">
     <div v-if="record.cancelled" class="resp-error">{{ t('response.cancelled') }}</div>
-    <div v-else-if="record.error" class="resp-error">{{ t('response.error', { error: record.error }) }}</div>
+    <FailureNotice v-else :record class="resp-error" />
 
     <Tabs v-model="activeTab" class="resp-tabs">
       <div class="tabs-row">
@@ -222,15 +227,16 @@ useEventListener(window, 'keydown', onWindowKeydown)
         </TabsList>
         <ResponseBar
           :record
-          :searchable
+          :searchable="searchable && (answered || activeTab !== 'body')"
           :searching
           :search-title="searchTitle"
           @toggle-search="searching ? closeSearch() : openSearch()"
         >
           <template #leading>
-            <KeepExamplePopover v-if="activeTab === 'body'" :record :pane />
+            <KeepExamplePopover v-if="activeTab === 'body' && answered" :record :pane />
           </template>
           <ResponseActions
+            v-if="answered || activeTab !== 'body'"
             :record
             :tab="activeTab"
             :copy-text="copyText"
@@ -305,7 +311,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
           </ResponseBodyBar>
 
           <ResponseReaders
-            v-if="!record.responseBinary"
+            v-if="!record.responseBinary && answered"
             ref="readers"
             v-model:matches="matchCount"
             :reader
@@ -402,7 +408,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
 }
 
 .resp-error {
-  @apply py-2.5 px-3 text-red bg-red-soft text-12;
+  @apply min-h-9 py-1.5 px-3 text-red bg-red-soft text-12;
 }
 
 .resp-tab {

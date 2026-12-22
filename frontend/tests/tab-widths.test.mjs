@@ -26,21 +26,21 @@ test('a long title stops at the cap and fades there', () => {
 })
 
 test('a short row shrinks every tab by the same factor', () => {
-  assert.deepEqual(fitWidths([200, 100, 100], 300), { widths: [150, 75, 75], cut: [true, true, true] })
+  assert.deepEqual(fitWidths([220, 200, 200], 310), { widths: [110, 100, 100], cut: [true, true, true] })
 })
 
-test('no tab shrinks below the floor, and what it keeps comes out of the others', () => {
+test('no tab shrinks below what it is owed, and what it keeps comes out of the others', () => {
   const fit = fitWidths([240, 240, 240, 83], 443)
-  assert.deepEqual(fit.widths, [123, 123, 123, 72])
+  assert.deepEqual(fit.widths, [120, 120, 120, 83])
   assert.ok(sum(fit.widths) <= 443)
-  assert.deepEqual(fitWidths([240, 100, 90], 230).widths, [86, 72, 72])
-  // Past the point where even the floor overruns the room, every tab stands at the floor.
-  assert.deepEqual(fitWidths([100, 100], 100).widths, [72, 72])
+  assert.deepEqual(fitWidths([240, 100, 90], 230).widths, [96, 96, 90])
+  // Past the point where what is owed overruns the room, every tab stands at that.
+  assert.deepEqual(fitWidths([100, 100], 100).widths, [96, 96])
 })
 
 test('a held width stands as it is and fades only when short of what its tab asks', () => {
   const fit = fitWidths([200, 100, 100], 300, 1, [undefined, 150, 90])
-  assert.deepEqual(fit, { widths: [150, 150, 90], cut: [true, false, true] })
+  assert.deepEqual(fit, { widths: [108, 150, 90], cut: [true, false, true] })
 })
 
 test('closing a tab hands its room to the right neighbour, whose close button lands under the pointer', () => {

@@ -129,13 +129,12 @@ export function useResponseView(
     setViewState(pane(), { collapsed: folded, selPath: '$' })
   }
 
-  // A plain GET with the headers that worked last time; the record is already masked. The answer
-  // lands in the tab the person is reading — the viewer is that tab's.
+  // A plain GET with what the tab's request is asked with; the answer lands in the same tab.
   function follow(url: string) {
     if (!url || !canNavigate()) return
     const instance = strip.activeInstance
     if (instance?.kind === TabKind.TabKindRequest) {
-      void instance.draft.follow(url, record().requestHeaders)
+      void instance.draft.follow(url)
     }
   }
 

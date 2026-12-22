@@ -295,7 +295,8 @@
     "deleteSheetEnvironmentsNote": "С переменными и секретами",
     "deleteSheetRunsNote": "С отчётами",
     "deleteSheetSettings": "Настройки приложения",
-    "deleteSheetSettingsNote": "Тема, язык и вид окна"
+    "deleteSheetSettingsNote": "Тема, язык и вид окна",
+    "switchFailed": "Не удалось открыть пространство: {error}"
   },
   "about": {
     "title": "О программе",
@@ -731,14 +732,16 @@
       "leftover": "часть аргументов не разобралась — проверьте флаги команды"
     },
     "missingHeader": "Не заданы — {n}",
-    "missingNote": "Вместо значения отправится пустая строка.",
+    "missingNote": "Без значения в адресе запрос не отправится, а в других местах имя уйдёт как написано.",
     "missingWhere": {
       "urlPath": "URL · путь",
       "urlQuery": "URL · параметры",
       "body": "Тело",
       "headers": "Заголовки · {field}",
       "auth": "Авторизация"
-    }
+    },
+    "saveOutdatedTitle": "Сохранённый запрос изменили в другом месте",
+    "pasteUndo": "Вернуть"
   },
   "response": {
     "cancelled": "Запрос отменён",
@@ -787,7 +790,6 @@
     "copyFailed": "Не удалось скопировать запрос: {error}",
     "openFailed": "Не удалось открыть запись: {error}",
     "queryString": "Строка",
-    "error": "Ошибка: {error}",
     "search": "Поиск ({shortcut})",
     "searchGeneric": "Ключ или значение",
     "searchHeaders": "Имя заголовка или значение",
@@ -866,7 +868,8 @@
       "empty": "Нет строк для отображения",
       "count": "{shown} из {total} строк"
     },
-    "waiting": "Ждём ответ…"
+    "waiting": "Ждём ответ…",
+    "copyFailure": "Скопировать полный текст ошибки"
   },
   "cookies": {
     "title": "Cookies",
@@ -924,6 +927,7 @@
     "secretHidden": "значение скрыто · секрет",
     "empty": "(пусто)",
     "unknown": "Нет такой переменной",
+    "dynamic": "Каждый раз новое значение",
     "fromGlobals": "Глобальные переменные",
     "fromCollection": "Коллекция {collection}",
     "fromEnv": "Окружение {env}",
@@ -942,6 +946,8 @@
     "clearShown": "Показанные запросы",
     "clearOlder": "Вчера и раньше",
     "clearAll": "Всю историю",
+    "clearsDevices": "История удалится с сервера и со всех устройств, с которыми синхронизируется это пространство.",
+    "clearsTeam": "История удалится у всей команды: с сервера и с устройств всех участников.",
     "clearedShown": "Удалены показанные запросы · {n}",
     "clearedOlder": "Удалены старые запросы · {n}",
     "clearedAll": "История очищена · {n}",
@@ -1087,7 +1093,8 @@
       "closeTab": "Закрыть вкладку",
       "closeOthers": "Закрыть остальные вкладки",
       "find": "Поиск в ответе",
-      "inspector": "Действия с узлом ответа"
+      "inspector": "Действия с узлом ответа",
+      "reopenTab": "Открыть закрытую вкладку"
     }
   },
   "browser": {
@@ -1381,7 +1388,12 @@
     "varEnvironment": "Окружение",
     "varReplaced": "«{name}» в «{where}» заменена",
     "varReplaceTitle": "Заменить «{name}» в «{where}»?",
-    "varReplaceSub": "Переменная с таким именем уже есть, её значение будет заменено."
+    "varReplaceSub": "Переменная с таким именем уже есть, её значение будет заменено.",
+    "newerTitle": "«{name}» изменили в другом месте",
+    "newerHint": "Он изменился после того, как вы начали правку. При сохранении ваша версия заменит новую.",
+    "newerReplace": "Заменить моей",
+    "newerReload": "Загрузить новую версию",
+    "saveNoCollections": "Коллекций пока нет. При сохранении будет создана коллекция с этим запросом."
   },
   "callouts": {
     "note": "Примечание",
@@ -1532,7 +1544,7 @@
     "new": "Новое окружение",
     "value": "Значение",
     "nameRequired": "Имя не может быть пустым",
-    "nameInvalid": "Только латинские буквы, цифры и подчёркивание; начинаться с цифры имя не может.",
+    "nameInvalid": "Только латинские буквы, цифры, подчёркивания, дефисы и точки; первой идёт буква или подчёркивание.",
     "nameTakenGlobals": "Такое имя уже есть в глобальных",
     "nameTakenHere": "Такое имя уже есть в этом окружении",
     "showValue": "Показать значение",
@@ -1570,7 +1582,7 @@
     "allowChanges": "Разрешить изменения",
     "deleteEnv": "Удалить окружение",
     "manage": "Управление окружениями…",
-    "nameInvalidLine": "«{name}»: только латинские буквы, цифры и подчёркивание, не с цифры",
+    "nameInvalidLine": "«{name}»: только латинские буквы, цифры, подчёркивания, дефисы и точки, первой идёт буква или подчёркивание",
     "nameRepeated": "Имя «{name}» повторяется",
     "search": "Имя или значение",
     "variables": "Переменные",
@@ -1586,7 +1598,9 @@
     "mergeSheetFromNote": "После переноса",
     "mergeSheetIntoNote": "Значения не изменятся",
     "deleteSheetTitle": "Удалить «{from}»?",
-    "deleteSheetBlocks": "Значения в {n} коллекции | Значения в {n} коллекциях | Значения в {n} коллекциях"
+    "deleteSheetBlocks": "Значения в {n} коллекции | Значения в {n} коллекциях | Значения в {n} коллекциях",
+    "valueMaskedLine": "«{name}»: точки стоят вместо скрытого значения. Введите новое значение целиком или оставьте точки как были.",
+    "undoFailed": "Не удалось вернуть: {error}"
   },
   "errors": {
     "codes": {
@@ -1617,6 +1631,11 @@
       "noReflection": "Сервер не поддерживает gRPC reflection — импортируйте его файлы .proto.",
       "noServices": "Сервер не сообщил ни одного сервиса.",
       "badCertificate": "В этом файле нет сертификата.",
+      "badCertificateHost": "«{host}» — не хост. Укажите имя вроде api.example.com или *.example.com, при необходимости с портом.",
+      "clientCertificateFile": "Файл клиентского сертификата не читается: {host}",
+      "clientCertificateFormat": "Неподходящий клиентский сертификат: {host}",
+      "clientCertificatePassphrase": "Неверный пароль сертификата: {host}",
+      "clientCertificateKey": "Ключ не подходит к сертификату: {host}",
       "notJson": "Файл не разбирается как JSON.",
       "notPostmanCollection": "Это не коллекция Postman.",
       "notSchemoCollection": "Это не файл коллекции Schemo.",
@@ -1675,7 +1694,24 @@
       "signInFailed": "Вход не завершён.",
       "skippedTemplateTag": "Шаблонные теги Insomnia оставлены текстом.",
       "skippedVariableClash": "Для повторяющегося имени переменной оставлено первое значение.",
-      "skippedCommand": "Команды, которые не удалось прочитать, пропущены."
+      "skippedCommand": "Команды, которые не удалось прочитать, пропущены.",
+      "skippedRequestKind": "Запросы, которые приложение не умеет отправлять, не переносились.",
+      "valueMasked": "Вместо значения «{name}» сохранились бы точки. Введите значение заново.",
+      "connectionRefused": "Соединение отклонено: {host}",
+      "connectionClosed": "Соединение закрыто: {host}",
+      "hostNotFound": "Сервер не найден: {host}",
+      "timedOut": "Нет ответа за {seconds} с: {host}",
+      "tlsFailed": "Ошибка защищённого соединения: {host}",
+      "certificateUntrusted": "Недоверенный сертификат: {host}",
+      "certificateExpired": "Сертификат истёк или ещё не действует: {host}",
+      "certificateWrongHost": "Сертификат выдан другому адресу: {host}",
+      "invalidAddress": "Неверный адрес",
+      "tooManyRedirects": "Слишком много перенаправлений ({count}): {host}",
+      "proxyFailed": "Ошибка прокси: {proxy}",
+      "notEventStream": "Это не поток событий: {contentType}",
+      "tokenFailed": "Токен не получен: {host}",
+      "unknownVariable": "Нет значения: {variable}",
+      "requestFailed": "Запрос не выполнен"
     },
     "features": {
       "shared_spaces": "Командные пространства",
@@ -1720,7 +1756,9 @@
     "requestFailed": "Запрос не выполнен: {error}",
     "updateCheckFailed": "Не удалось проверить обновления",
     "tabsFailed": "Не удалось изменить вкладки: {error}",
-    "updateFailed": "Не удалось обновиться: {error}"
+    "updateFailed": "Не удалось обновиться: {error}",
+    "server": "сервер",
+    "noContentType": "ответ без типа содержимого"
   },
   "files": {
     "exportCollection": "Экспорт коллекции",
@@ -1939,7 +1977,8 @@
       "overview": "Обзор возможностей",
       "shortcuts": "Сочетания клавиш",
       "checkUpdates": "Проверить обновления",
-      "about": "О Schemo"
+      "about": "О Schemo",
+      "reopenTab": "Открыть закрытую вкладку"
     }
   },
   "tabs": {
@@ -1962,7 +2001,10 @@
     "empty": {
       "newTab": "Новый запрос",
       "history": "История"
-    }
+    },
+    "outdatedName": "{name} · изменён в другом месте",
+    "reopen": "Открыть закрытую вкладку",
+    "keptAfterDelete": "«{name}» удалён в другом месте. Несохранённые изменения остались в этой вкладке как новый запрос."
   },
   "roles": {
     "shipped": {
@@ -2230,7 +2272,26 @@
       "rootsNote": "Для корпоративных сетей с подменой TLS · не добавлены",
       "rootsAdded": "Для корпоративных сетей с подменой TLS · добавлено {n}",
       "addRoot": "Добавить .pem",
-      "removeRoot": "Перестать доверять {name}"
+      "removeRoot": "Перестать доверять {name}",
+      "clients": "Клиентские сертификаты",
+      "clientsNote": "Предъявляются серверам, которые спрашивают, кто обращается · хранятся только на этом устройстве",
+      "addClient": "Добавить…",
+      "editClient": "Изменить сертификат для {host}",
+      "removeClient": "Удалить сертификат для {host}",
+      "useClient": "Использовать сертификат для {host}",
+      "clientTitle": "Клиентский сертификат",
+      "clientSub": "Schemo хранит пути, а не сами файлы. Ничего из этого не синхронизируется и не экспортируется.",
+      "clientHost": "Хост",
+      "clientHostNote": "api.example.com или *.example.com, с портом, если нужен только он",
+      "clientFile": "Сертификат",
+      "clientFileNote": "PEM, PFX или P12",
+      "clientKey": "Закрытый ключ",
+      "clientKeyNote": "Оставьте пустым, если ключ лежит в файле сертификата",
+      "clientPassphrase": "Парольная фраза",
+      "clientPassphraseNote": "Хранится в системном хранилище паролей",
+      "clientPassphraseSet": "Сохранена · введите новую, чтобы заменить",
+      "clientForget": "Забыть",
+      "clientChoose": "Выбрать файл"
     },
     "find": {
       "sync": "sync cloud облако синхронизация коллекции окружения конфликт",
@@ -2261,6 +2322,7 @@
       "verify": "tls ssl https verify сертификат проверка",
       "trustLocal": "self-signed localhost самоподписанный доверие",
       "roots": "root certificate ca pem корневой сертификат доверие",
+      "clientCertificates": "client certificate mtls pfx p12 pem key passphrase клиентский сертификат ключ парольная фраза",
       "theme": "theme light dark тема светлая тёмная",
       "accent": "accent colour color акцент цвет оформление",
       "uiSize": "interface size scale zoom размер интерфейса масштаб",

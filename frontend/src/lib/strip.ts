@@ -65,6 +65,12 @@ export function indexOfSameThing(tabs: Tab[], input: OpenInput): number {
   return -1
 }
 
+/** The open tab that shows what another one did, or -1. */
+export function indexOfSameTab(tabs: Tab[], tab: Tab): number {
+  if (isPage(tab.kind)) return tabs.findIndex((one) => one.kind === tab.kind)
+  return indexOfSameThing(tabs, { kind: tab.kind, ref: tab.ref, record: tab.record })
+}
+
 /** A stored strip as this build can draw it: unknown kinds go, and the shown tab is one that is there. */
 export function restored(tabs: Tab[], active: string): Change {
   const kept = tabs.filter((tab) => KINDS.has(tab.kind) && tab.id)
@@ -187,14 +193,30 @@ export function adopt(s: StripState, id: string, nodeId: string): Change {
   return { ...change, dropped: source.draftId !== nodeId ? draftsOf([source]) : [] }
 }
 
-/** Closes the tabs whose collection or saved request is gone from the tree. */
-export function reconcile(s: StripState, tree: Collection[]): Change {
+/** Turns the tab of a saved request into one of a new request, over a draft of its own. */
+export const detach = (s: StripState, id: string, draftId: DraftID) =>
+  update(s, id, { ref: undefined, draftId, preview: false })
+
+/** Puts a closed tab back where it stood, shown. It is never a preview: it was asked for by name. */
+export function reopen(s: StripState, tab: Tab, at: number): Change {
+  const tabs = [...s.tabs]
+  tabs.splice(Math.min(at, tabs.length), 0, { ...tab, preview: false })
+  return done(tabs, tab.id)
+}
+
+/** Tells whether a tab is about a collection or a saved request that the tree does not hold. */
+export function goneFrom(tree: Collection[]): (tab: Tab) => boolean {
   const refs = new Map<string, TabKind>()
   for (const { collection } of walkTree(tree)) {
     refs.set(collection.id, TabKind.TabKindCollections)
     for (const node of collection.items ?? []) refs.set(node.id, TabKind.TabKindRequest)
   }
-  const gone = (tab: Tab) => !!tab.ref && refs.get(tab.ref) !== tab.kind
+  return (tab) => !!tab.ref && refs.get(tab.ref) !== tab.kind
+}
+
+/** Closes the tabs whose collection or saved request is gone from the tree. */
+export function reconcile(s: StripState, tree: Collection[]): Change {
+  const gone = goneFrom(tree)
   const kept = s.tabs.filter((tab) => !gone(tab))
   if (kept.length === s.tabs.length) return same(s)
   const dropped = draftsOf(s.tabs.filter(gone))

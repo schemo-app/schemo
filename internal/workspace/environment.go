@@ -116,7 +116,11 @@ func (s *Environments) rewrite(
 	if err != nil {
 		return err
 	}
+	held := slices.Clone(vars)
 	if vars, err = change(vars); err != nil {
+		return err
+	}
+	if err := refuseMasks(held, vars); err != nil {
 		return err
 	}
 	vars = numberedVariables(vars)
@@ -129,6 +133,20 @@ func (s *Environments) rewrite(
 	}
 	collection.Variables = vars
 	return s.store.SaveCollection(ctx, workspace, collection)
+}
+
+// refuseMasks turns away the dots drawn for a withheld secret coming back as somebody's value. A list
+// that already holds such a value can still be edited.
+func refuseMasks(held, vars []domain.Variable) error {
+	for _, v := range vars {
+		if !strings.Contains(v.Value, domain.SecretMask) {
+			continue
+		}
+		if at := indexOfID(held, v.ID); at < 0 || held[at].Value != v.Value {
+			return domain.Refuse(domain.CodeValueMasked, domain.ErrNotAllowed, domain.Args{"name": v.Name})
+		}
+	}
+	return nil
 }
 
 // Update changes only the supplied environment metadata.

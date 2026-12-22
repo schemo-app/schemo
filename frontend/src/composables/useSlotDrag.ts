@@ -94,7 +94,9 @@ export function useSlotDrag({ axis, ids, size, drop, cursor = '' }: SlotDragOpti
   useEventListener(window, 'pointerup', onUp)
   useEventListener(window, 'pointercancel', release)
   useEventListener(window, 'keydown', (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && held) release()
+    if (e.key !== 'Escape' || !held) return
+    e.preventDefault()
+    release()
   })
   tryOnScopeDispose(release)
 

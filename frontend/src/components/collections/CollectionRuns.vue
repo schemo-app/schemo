@@ -8,7 +8,8 @@ import { useWorkspaceSnapshot } from '../../composables/useWorkspaceSnapshot'
 import { callOrToast } from '../../lib/calls'
 import { findNode } from '../../lib/collectionTree'
 import { hasResponseStatus, methodInkClass, metaLine } from '../../lib/format'
-import { protocolOf, requestLabel } from '../../lib/protocol'
+import { requestLabel } from '../../lib/protocol'
+import { hasGrpcStatus, recordFailure } from '../../lib/requestRecord'
 import { formatDate, formatMicros, t } from '../../i18n'
 import Icon from '../ui/Icon.vue'
 import StatusBadge from '../ui/StatusBadge.vue'
@@ -16,6 +17,7 @@ import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
 import PopoverContent from '../ui/PopoverContent.vue'
 import CollectionRunChecks from './CollectionRunChecks.vue'
+import FailureNotice from '../response/FailureNotice.vue'
 
 const { run, runs, levelId, loading, canRerun } = defineProps<{
   run: CollectionRun | null
@@ -64,7 +66,7 @@ const results = computed(() => {
       name: request?.name ?? t('collections.deletedRequest'),
       method: request ? requestLabel(request) : '',
       protocol: request?.protocol,
-      statusText: result.status != null && protocolOf(request?.protocol).status === 'grpc' ? String(result.status) : undefined,
+      statusText: hasGrpcStatus(result, request?.protocol) ? String(result.status) : undefined,
       failed: !result.skipped && (!result.ok || result.assertionsPassed < result.assertionsTotal),
     }
   })
@@ -148,7 +150,7 @@ function open(result: CollectionRunResult) {
       <span class="font-mono text-12 font-[550]" :class="methodInkClass(method)">{{ method }}</span>
       <button type="button" class="run-request" :title="name" @click.stop="open(result)">{{ name }}</button>
       <span class="run-tests">
-        <PopoverRoot v-if="failed && (result.recordId || result.error)">
+        <PopoverRoot v-if="failed && (result.recordId || recordFailure(result))">
           <PopoverTrigger as-child>
             <button type="button" class="run-test-button" :title="t('collections.showTests')" :aria-label="t('collections.showTests')" @click.stop>
               <span class="run-dot bad"></span>
@@ -160,7 +162,7 @@ function open(result: CollectionRunResult) {
             <div class="run-test-popover" @click.stop>
               <div class="run-test-details">
                 <CollectionRunChecks v-if="result.recordId" :record-id="result.recordId" />
-                <p v-if="result.error" class="run-test-error run-error-message">{{ result.error }}</p>
+                <FailureNotice :record="result" class="run-error-message" />
               </div>
               <PopoverClose as-child>
                 <button type="button" class="run-open" @click="open(result)">{{ t('collections.openRunRequest') }}</button>
@@ -356,8 +358,6 @@ function open(result: CollectionRunResult) {
 
 .run-error-message {
   @apply px-2.5 py-1.5 text-12 select-text;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 
 .run-open {

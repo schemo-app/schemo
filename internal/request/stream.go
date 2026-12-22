@@ -161,7 +161,12 @@ func (s *History) sendMessage(ctx context.Context, id string, message domain.Sav
 	if workspace != active.workspace {
 		return domain.Refuse(domain.CodeNotAllowed, domain.ErrNotAllowed, nil)
 	}
-	masked := active.values.Mask(message.Data)
-	message.Data = active.values.Fill(message.Data)
+	values := active.values.Load()
+	if values == nil {
+		return errDisconnected
+	}
+	text := domain.DrawDynamic(message.Data)
+	masked := values.Mask(text)
+	message.Data = values.Fill(text)
 	return active.stream.send(ctx, message, masked)
 }

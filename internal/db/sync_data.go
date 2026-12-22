@@ -65,6 +65,10 @@ var syncKinds = map[domain.EntityType]syncKind{
 			return []string{"/value"}, nil
 		},
 		key: func(row entity) string {
+			if row.Name == "" {
+				// As variableRow does: unnamed rows are drafts and never collide.
+				return ""
+			}
 			_, collection, _ := variableFrom(row)
 			return variableKey(row.Parent, collection, row.Name)
 		},

@@ -31,6 +31,12 @@ const INDEX: readonly Entry[] = [
     'settings.find.trustLocal',
   ],
   ['general', 'settings.sec.certificates', 'settings.certificates.roots', 'settings.find.roots'],
+  [
+    'general',
+    'settings.sec.certificates',
+    'settings.certificates.clients',
+    'settings.find.clientCertificates',
+  ],
 
   // Appearance. The theme's row is the three cards together, named by the section it heads.
   ['appearance', 'settings.sec.theme', 'theme.title', 'settings.find.theme'],

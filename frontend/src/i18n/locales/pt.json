@@ -184,7 +184,8 @@
     "deleteSheetEnvironmentsNote": "Com variáveis e segredos",
     "deleteSheetRunsNote": "Com seus relatórios",
     "deleteSheetSettings": "Configurações do aplicativo",
-    "deleteSheetSettingsNote": "Tema, idioma e layout"
+    "deleteSheetSettingsNote": "Tema, idioma e layout",
+    "switchFailed": "Não foi possível abrir o espaço: {error}"
   },
   "about": {
     "title": "Sobre",
@@ -620,14 +621,16 @@
       "leftover": "alguns argumentos não foram entendidos — verifique as opções do comando"
     },
     "missingHeader": "Não definida — {n}",
-    "missingNote": "Uma string vazia será enviada no lugar do valor.",
+    "missingNote": "Sem um valor no endereço, a requisição não é enviada; em outros lugares, o nome é enviado como está escrito.",
     "missingWhere": {
       "urlPath": "URL · caminho",
       "urlQuery": "URL · parâmetros de consulta",
       "body": "Corpo",
       "headers": "Cabeçalhos · {field}",
       "auth": "Autorização"
-    }
+    },
+    "saveOutdatedTitle": "A requisição salva foi alterada em outro lugar",
+    "pasteUndo": "Desfazer"
   },
   "response": {
     "cancelled": "A requisição foi cancelada",
@@ -676,7 +679,6 @@
     "copyFailed": "Não foi possível copiar a requisição: {error}",
     "openFailed": "Não foi possível abrir o registro: {error}",
     "queryString": "String",
-    "error": "Erro: {error}",
     "search": "Pesquisar ({shortcut})",
     "searchGeneric": "Uma chave ou um valor",
     "searchHeaders": "Um nome de cabeçalho ou um valor",
@@ -755,7 +757,8 @@
       "empty": "Nenhuma linha para exibir",
       "count": "{shown} de {total} linhas"
     },
-    "waiting": "Aguardando a resposta…"
+    "waiting": "Aguardando a resposta…",
+    "copyFailure": "Copiar o erro completo"
   },
   "cookies": {
     "title": "Cookies",
@@ -813,6 +816,7 @@
     "secretHidden": "valor oculto · segredo",
     "empty": "(vazio)",
     "unknown": "Variável inexistente",
+    "dynamic": "Um novo valor a cada uso",
     "fromGlobals": "Variáveis globais",
     "fromCollection": "Coleção {collection}",
     "fromEnv": "Ambiente {env}",
@@ -942,6 +946,8 @@
     "clearShown": "As requisições exibidas",
     "clearOlder": "De ontem e anteriores",
     "clearAll": "Todo o histórico",
+    "clearsDevices": "O histórico é removido do servidor e de todos os dispositivos com os quais este espaço de trabalho sincroniza.",
+    "clearsTeam": "O histórico é removido para toda a equipe: do servidor e dos dispositivos de todos os membros.",
     "clearedShown": "Requisições exibidas excluídas · {n}",
     "clearedOlder": "Requisições anteriores excluídas · {n}",
     "clearedAll": "Histórico limpo · {n}",
@@ -1087,7 +1093,8 @@
       "closeTab": "Fechar a aba",
       "closeOthers": "Fechar as outras abas",
       "find": "Pesquisar na resposta",
-      "inspector": "Ações do nó da resposta"
+      "inspector": "Ações do nó da resposta",
+      "reopenTab": "Reabrir a aba fechada"
     }
   },
   "browser": {
@@ -1381,7 +1388,12 @@
     "varEnvironment": "Ambiente",
     "varReplaced": "“{name}” substituída em “{where}”",
     "varReplaceTitle": "Substituir “{name}” em “{where}”?",
-    "varReplaceSub": "Já existe uma variável com este nome; o valor dela será substituído."
+    "varReplaceSub": "Já existe uma variável com este nome; o valor dela será substituído.",
+    "newerTitle": "“{name}” foi alterada em outro lugar",
+    "newerHint": "Ela mudou desde que você começou a editar. Ao salvar, a sua versão substitui essa.",
+    "newerReplace": "Substituir pela minha",
+    "newerReload": "Carregar a nova versão",
+    "saveNoCollections": "Ainda não há coleções. Ao salvar, uma será criada com esta requisição."
   },
   "callouts": {
     "note": "Observação",
@@ -1532,7 +1544,7 @@
     "new": "Novo ambiente",
     "value": "Valor",
     "nameRequired": "O nome é obrigatório",
-    "nameInvalid": "Somente letras latinas, dígitos e sublinhado — e não pode começar com dígito.",
+    "nameInvalid": "Somente letras latinas, dígitos, sublinhados, hifens e pontos, começando com uma letra ou um sublinhado.",
     "nameTakenGlobals": "Esse nome já existe nas variáveis globais",
     "nameTakenHere": "Esse nome já existe neste ambiente",
     "showValue": "Mostrar o valor",
@@ -1570,7 +1582,7 @@
     "allowChanges": "Permitir alterações",
     "deleteEnv": "Excluir o ambiente",
     "manage": "Gerenciar ambientes…",
-    "nameInvalidLine": "“{name}”: somente letras latinas, dígitos e sublinhados, sem começar com dígito",
+    "nameInvalidLine": "“{name}”: somente letras latinas, dígitos, sublinhados, hifens e pontos, começando com uma letra ou um sublinhado",
     "nameRepeated": "“{name}” aparece mais de uma vez",
     "search": "Nome ou valor",
     "variables": "Variáveis",
@@ -1586,7 +1598,9 @@
     "mergeSheetFromNote": "Depois da transferência",
     "mergeSheetIntoNote": "Os valores continuam os mesmos",
     "deleteSheetTitle": "Excluir “{from}”?",
-    "deleteSheetBlocks": "Valores em {n} coleção | Valores em {n} coleções"
+    "deleteSheetBlocks": "Valores em {n} coleção | Valores em {n} coleções",
+    "valueMaskedLine": "“{name}”: os pontos representam um valor oculto. Digite o novo valor inteiro ou deixe-os como estavam.",
+    "undoFailed": "Não foi possível restaurar: {error}"
   },
   "errors": {
     "codes": {
@@ -1617,6 +1631,11 @@
       "noReflection": "O servidor não suporta reflexão gRPC. Importe os arquivos .proto dele.",
       "noServices": "O servidor não lista nenhum serviço.",
       "badCertificate": "Esse arquivo não contém nenhum certificado.",
+      "badCertificateHost": "“{host}” não é um host. Escreva um nome como api.example.com ou *.example.com, com porta se necessário.",
+      "clientCertificateFile": "Não foi possível ler o certificado de cliente: {host}",
+      "clientCertificateFormat": "Certificado de cliente inutilizável: {host}",
+      "clientCertificatePassphrase": "Frase secreta incorreta: {host}",
+      "clientCertificateKey": "A chave não corresponde ao certificado: {host}",
       "notJson": "O arquivo não pode ser lido como JSON.",
       "notPostmanCollection": "Isto não é uma coleção do Postman.",
       "notSchemoCollection": "Isto não é um arquivo de coleção do Schemo.",
@@ -1675,7 +1694,24 @@
       "signInFailed": "O login não foi concluído.",
       "skippedTemplateTag": "As tags de template do Insomnia foram mantidas como texto.",
       "skippedVariableClash": "Uma variável cujo nome já existia manteve o primeiro valor.",
-      "skippedCommand": "Os comandos que não puderam ser lidos foram deixados de fora."
+      "skippedCommand": "Os comandos que não puderam ser lidos foram deixados de fora.",
+      "skippedRequestKind": "As requisições de um tipo que este aplicativo não envia foram deixadas de fora.",
+      "valueMasked": "Pontos seriam salvos no lugar do valor de “{name}”. Digite o valor novamente.",
+      "connectionRefused": "Conexão recusada: {host}",
+      "connectionClosed": "Conexão encerrada: {host}",
+      "hostNotFound": "Servidor não encontrado: {host}",
+      "timedOut": "Sem resposta em {seconds} s: {host}",
+      "tlsFailed": "Falha na conexão segura: {host}",
+      "certificateUntrusted": "Certificado não confiável: {host}",
+      "certificateExpired": "Certificado expirado ou ainda não válido: {host}",
+      "certificateWrongHost": "O certificado é de outro host: {host}",
+      "invalidAddress": "Endereço inválido",
+      "tooManyRedirects": "Redirecionamentos demais ({count}): {host}",
+      "proxyFailed": "Falha no proxy: {proxy}",
+      "notEventStream": "Não é um fluxo de eventos: {contentType}",
+      "tokenFailed": "Nenhum token de acesso: {host}",
+      "unknownVariable": "Sem valor: {variable}",
+      "requestFailed": "A requisição falhou"
     },
     "features": {
       "shared_spaces": "espaços de trabalho compartilhados",
@@ -1720,7 +1756,9 @@
     "requestFailed": "A requisição não foi concluída: {error}",
     "updateCheckFailed": "Não foi possível verificar atualizações",
     "tabsFailed": "Não foi possível alterar as abas: {error}",
-    "updateFailed": "Não foi possível atualizar: {error}"
+    "updateFailed": "Não foi possível atualizar: {error}",
+    "server": "o servidor",
+    "noContentType": "nenhum tipo de conteúdo"
   },
   "files": {
     "exportCollection": "Exportar uma coleção",
@@ -1939,7 +1977,8 @@
       "overview": "Visão geral dos recursos",
       "shortcuts": "Atalhos de teclado",
       "checkUpdates": "Verificar atualizações…",
-      "about": "Sobre o Schemo"
+      "about": "Sobre o Schemo",
+      "reopenTab": "Reabrir a aba fechada"
     }
   },
   "tabs": {
@@ -1962,7 +2001,10 @@
     "empty": {
       "newTab": "Nova requisição",
       "history": "Histórico"
-    }
+    },
+    "outdatedName": "{name} · alterada em outro lugar",
+    "reopen": "Reabrir a aba fechada",
+    "keptAfterDelete": "“{name}” foi excluída em outro lugar. Suas alterações não salvas continuam nesta aba como uma nova requisição."
   },
   "roles": {
     "shipped": {
@@ -2230,7 +2272,26 @@
       "rootsNote": "Para redes corporativas que interceptam TLS · nenhum adicionado ainda",
       "rootsAdded": "Para redes corporativas que interceptam TLS · adicionados: {n}",
       "addRoot": "Adicionar .pem",
-      "removeRoot": "Deixar de confiar em {name}"
+      "removeRoot": "Deixar de confiar em {name}",
+      "clients": "Certificados de cliente",
+      "clientsNote": "Mostrados a servidores que perguntam quem está chamando · guardados só neste dispositivo",
+      "addClient": "Adicionar…",
+      "editClient": "Alterar o certificado de {host}",
+      "removeClient": "Remover o certificado de {host}",
+      "useClient": "Usar o certificado de {host}",
+      "clientTitle": "Certificado de cliente",
+      "clientSub": "O Schemo guarda os caminhos, não os arquivos. Nada disso é sincronizado ou exportado.",
+      "clientHost": "Host",
+      "clientHostNote": "api.example.com ou *.example.com, com porta se só uma for usada",
+      "clientFile": "Certificado",
+      "clientFileNote": "PEM, PFX ou P12",
+      "clientKey": "Chave privada",
+      "clientKeyNote": "Deixe em branco se o arquivo do certificado contiver a chave",
+      "clientPassphrase": "Frase secreta",
+      "clientPassphraseNote": "Guardada no armazenamento de credenciais do sistema",
+      "clientPassphraseSet": "Salva · digite para substituir",
+      "clientForget": "Esquecer",
+      "clientChoose": "Escolher arquivo"
     },
     "find": {
       "sync": "sync cloud nuvem sincronização sincronizar coleções ambientes conflito",
@@ -2261,6 +2322,7 @@
       "verify": "tls ssl https verify certificado verificação",
       "trustLocal": "self-signed localhost autoassinado confiança",
       "roots": "root certificate ca pem certificado raiz confiança",
+      "clientCertificates": "client certificate mtls pfx p12 pem key passphrase certificado de cliente chave",
       "theme": "theme light dark tema claro escuro",
       "accent": "accent colour color destaque cor aparência",
       "uiSize": "interface size scale zoom tamanho interface escala",

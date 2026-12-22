@@ -635,3 +635,59 @@ func TestTheCachePrunesByWhenItWasRead(t *testing.T) {
 		t.Errorf("pruned %d by age, want rec-b to be removed", removed)
 	}
 }
+
+// Retention runs on its own clock, not the network's: what it may drop is what the server already has.
+func TestPruneKeepsWhatTheServerHasNotHeardOf(t *testing.T) {
+	limits := map[string]domain.PruneOptions{
+		"by age":   {MaxAge: time.Hour},
+		"by count": {MaxCount: 1},
+	}
+	for name, limit := range limits {
+		t.Run(name, func(t *testing.T) {
+			store, ctx := newMigratedStore(t), t.Context()
+			workspace := linked(t, store)
+			keep := func(id string, age time.Duration) {
+				t.Helper()
+				rec := sampleRecord(id, domain.SourceManual)
+				rec.StartedAt = time.Now().Add(-age).UnixMilli()
+				if err := store.SaveRecord(ctx, ws, rec); err != nil {
+					t.Fatal(err)
+				}
+				if err := store.QueueRecord(ctx, ws, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			keep("rec-deleted", 72*time.Hour)
+			keep("rec-sent", 48*time.Hour)
+			keep("rec-new", 0)
+			settle(t, store)
+			if err := store.DeleteRecords(ctx, ws, []string{"rec-deleted"}); err != nil {
+				t.Fatal(err)
+			}
+			keep("rec-unsent", 24*time.Hour)
+
+			if removed, err := store.Prune(ctx, ws, limit); err != nil || removed != 1 {
+				t.Errorf("Prune = %d, %v, want only the record the server has", removed, err)
+			}
+			changes := owed(t, store, workspace)
+			if sent := entityIn(t, changes, domain.EntityRecord, "rec-unsent"); sent.Deleted {
+				t.Error("the record made offline went out as a deletion")
+			}
+			if sent := entityIn(t, changes, domain.EntityRecord, "rec-deleted"); !sent.Deleted {
+				t.Error("the deletion made offline did not go out as one")
+			}
+
+			for _, change := range changes {
+				if err := store.Accepted(ctx, change, 4); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := store.Prune(ctx, ws, limit); err != nil {
+				t.Fatal(err)
+			}
+			if left, err := store.Records(ctx, ws, "", 0); err != nil || len(left) != 1 || left[0].ID != "rec-new" {
+				t.Errorf("records = %v, %v, want only the new one once the server has them", ids(left), err)
+			}
+		})
+	}
+}

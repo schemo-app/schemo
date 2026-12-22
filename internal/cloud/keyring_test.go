@@ -64,3 +64,24 @@ func TestCredentialsAreScopedToInstallationServerAccountAndSession(t *testing.T)
 		t.Fatal("credential identity does not survive restart")
 	}
 }
+
+func TestCertificatePassphrasesBelongToOneInstallation(t *testing.T) {
+	keyring.MockInit()
+	store := NewKeyring(platform.DataDir(t.TempDir()))
+	if err := store.SetCertificatePassphrase("entry", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := store.CertificatePassphrase("entry"); err != nil || held != "secret" {
+		t.Fatalf("CertificatePassphrase = %q, %v", held, err)
+	}
+	other := NewKeyring(platform.DataDir(t.TempDir()))
+	if _, err := other.CertificatePassphrase("entry"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("a passphrase crossed an installation boundary: %v", err)
+	}
+	if err := store.DeleteCertificatePassphrase("entry"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CertificatePassphrase("entry"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal("a passphrase survived deletion")
+	}
+}

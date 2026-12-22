@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"strings"
 )
 
@@ -177,6 +178,28 @@ type ScriptInput struct {
 	Request   *ScriptRequest
 	Response  *Response
 	Variables VarStore
+	NodeID    string
+	Name      string
+	Tools     ScriptTools
+}
+
+// ScriptTools is what the sender of a request lends the scripts around it. A nil one is not available.
+type ScriptTools struct {
+	// Send makes a request of the script's own, with the proxy, the cookies and the time limits of any other.
+	Send func(ctx context.Context, call ScriptCall) (*Response, error)
+	// Cookies are the ones the jar holds for the request.
+	Cookies func(ctx context.Context) ([]HeaderPair, error)
+	// Fill puts variables into a text as the request being sent has them.
+	Fill func(ctx context.Context, text string) (string, error)
+}
+
+// ScriptCall is a request a script makes itself. A form is written out by the app.
+type ScriptCall struct {
+	Method  string       `json:"method"`
+	URL     string       `json:"url"`
+	Headers []HeaderPair `json:"headers"`
+	Body    string       `json:"body"`
+	Form    []HeaderPair `json:"form"`
 }
 
 // ScriptRequest is a request as a script sees it: the address it goes to, the headers as sent and
@@ -197,9 +220,13 @@ type ScriptPass struct {
 	Request  *ScriptRequest
 	Response *Response
 	Ran      []ScriptRun
+	// Name is the request's, for its scripts to print.
+	Name   string
+	Levels VarLevels
+	Tools  ScriptTools
 }
 
-// VarScope names one of the three places a script's variables live, by the name the script uses. It
+// VarScope names one of the places a script's variables live, by the name the script uses. It
 // is not an EnvScope: the active environment is a place a script only knows exists.
 type VarScope string
 
@@ -208,13 +235,17 @@ const (
 	ScopeRun         VarScope = "variables"
 	ScopeEnvironment VarScope = "environment"
 	ScopeGlobals     VarScope = "globals"
+	// ScopeCollection is the collection the request is in. What a script writes there stays on this device
+	// and ends with the app: the collection itself is shared, and these are mostly tokens.
+	ScopeCollection VarScope = "collectionVariables"
 )
 
-// VarStore holds script variables. `variables` reads run scope, environment, then globals; the others
-// read one scope. Errors are distinct from "no value".
+// VarStore holds script variables. `variables` reads the run scope, the environment, the collection, then
+// the globals; the others read one scope. Errors are distinct from "no value".
 type VarStore interface {
 	Lookup(scope VarScope, name string) (string, bool, error)
 	Set(scope VarScope, name string, value string) error
+	Unset(scope VarScope, name string) error
 }
 
 // ScriptRun is one execution of one script: what ran, whether it went through, what it printed and

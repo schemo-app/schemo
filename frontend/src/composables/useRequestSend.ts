@@ -66,14 +66,25 @@ export function useRequestSend(source: RequestSource) {
     }
   }
 
-  function onSend() {
-    if (disabled.value) return
-    if (messaging.value) void message.send()
-    else if (source.loading) void source.cancel()
+  /** What Enter and the shortcut do: they send, and pressed again while a request runs they leave it
+   *  running. */
+  function submit() {
+    if (messaging.value && !disabled.value) void message.send()
     else void send()
+  }
+
+  /** What the button does: it says "Cancel" while a request runs, and cancels it. */
+  function press() {
+    if (disabled.value) return
+    if (source.loading && !messaging.value) cancel()
+    else submit()
+  }
+
+  function cancel() {
+    if (source.loading && source.pendingSendId) void source.cancel()
   }
 
   onScopeDispose(sendRequest.on(send).off)
 
-  return { label, key, disabled, messaging, onSend }
+  return { label, key, disabled, messaging, submit, press, cancel }
 }

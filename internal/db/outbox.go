@@ -41,7 +41,7 @@ func enqueue(
 	switch {
 	case domain.ThroughHistory(entityType):
 		// History syncs only after linking, and never for read-only workspaces whose queue would not drain.
-		if !workspace.linked || !workspace.access.Write {
+		if workspace.remote == "" || !workspace.access.Write {
 			return nil
 		}
 	case !workspace.mayChange(entityType):
@@ -74,7 +74,8 @@ func enqueue(
 // workspaceRights is what this device knows of a workspace's place in an account and of the right to
 // write in it. A row that is not there is the person's own, and so is any workspace nobody described.
 type workspaceRights struct {
-	linked bool
+	// remote is the workspace's id in the account, empty while it is not linked.
+	remote string
 	access domain.WorkspaceAccess
 }
 
@@ -97,7 +98,7 @@ func rightsIn(ctx context.Context, tx *writeTx, workspaceID string) (workspaceRi
 	if err != nil {
 		return workspaceRights{}, err
 	}
-	return workspaceRights{linked: remote != "", access: accessOf(access)}, nil
+	return workspaceRights{remote: remote, access: accessOf(access)}, nil
 }
 
 // actionFor determines whether a target row exists to select between create and update actions.

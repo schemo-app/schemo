@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { vite } from './vite.mjs'
 
 const load = await vite()
-const { comboOfEvent, isCombo } = await load('/src/lib/commands.ts')
+const { COMMANDS, comboOfEvent, isCombo } = await load('/src/lib/commands.ts')
 
 function press(code, key, modifiers = {}) {
   return {
@@ -44,4 +44,10 @@ test('a combination is exactly its modifiers', () => {
   assert.equal(comboOfEvent(press('KeyS', 's', { ctrlKey: true, shiftKey: true }), false), 'mod+shift+S')
   assert.equal(comboOfEvent(press('Enter', 'Enter', { ctrlKey: true }), false), 'mod+enter')
   assert.equal(comboOfEvent(press('KeyS', 's'), false), '')
+})
+
+test('reopening a closed tab is the same key on a Russian layout', () => {
+  const { combo } = COMMANDS.find((command) => command.id === 'reopenTab')
+  assert.equal(isCombo(combo, press('KeyT', 'Е', { ctrlKey: true, shiftKey: true }), false), true)
+  assert.equal(isCombo(combo, press('KeyT', 'Е', { metaKey: true, shiftKey: true }), true), true)
 })

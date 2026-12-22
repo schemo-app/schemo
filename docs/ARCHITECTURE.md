@@ -28,6 +28,7 @@ internal/
   desktop/              windows, menu, tray, deep links, dialogs, updates, platform code
   domain/               entities and rules, standard library only
   db/                   SQLite store, schema, sync registry (dbtest for tests)
+  keypair/              certificates and keys read from PEM and PKCS#12 files
   platform/             paths, OS identity, build info, file reading
   workspace/            workspaces, collections, environments, search, settings
   request/              drafts, collection runs, HTTP engine, authorization, cookies, history
@@ -108,8 +109,27 @@ frontend/src/
 
 A request is resolved and sent only in Go: path parameters, variables, inherited authorization
 (Bearer, Basic, API key, JWT, AWS SigV4, Digest, OAuth 2.0), cookies and scripts. Scripts run
-collection, then folders, then request, in a sandbox with no network, files or timers. Obtained
-tokens stay in Go. Sending, previewing, exporting and collection runs use the same resolved form.
+collection, then folders, then request, in a sandbox with no files or timers. Obtained tokens,
+refresh tokens included, stay in Go's memory. Sending, previewing, exporting and collection runs use
+the same resolved form.
+
+Pre-request scripts see the resolved request, and then it is resolved again: variables they set and
+edits they made to `pm.request` reach the address, headers, body, authorization and signature of the
+same send. The environment is the one selected when the send began. Credentials are produced once;
+history keeps a masked copy, never a signature or a fetched token.
+
+An address with a variable nothing answers is not sent (`unknownVariable`); in headers and bodies
+the braces go out as written. `{{$guid}}`, `{{$randomUUID}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`
+and `{{$randomInt}}` are drawn once per place.
+
+`pm.sendRequest` is a script's only network. It uses the same engine, cookies and proxy, runs no
+scripts, leaves no history record, sends no files and ends with the request. What scripts write to
+`pm.collectionVariables` stays in memory until the app quits, because collections are shared.
+Secret values are masked in script reports.
+
+A client certificate is chosen for every connection by host, redirects included, so it is shown only
+to the hosts it was added for. Its files are read each time, and one that cannot be used stops the
+request (`clientCertificate*`) instead of sending it without.
 
 ## Tests
 

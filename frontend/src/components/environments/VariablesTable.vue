@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { refAutoReset, useDebounceFn } from '@vueuse/core'
+import { refAutoReset } from '@vueuse/core'
 import { SECRET_MASK } from '../../lib/layout'
 import NoMatches from '../ui/NoMatches.vue'
 import SearchField from '../ui/SearchField.vue'
@@ -11,6 +11,7 @@ import { useEnvironmentsStore } from '../../stores/environments'
 import { VariableKind, type Row, type Variable } from '../../../bindings/schemo/internal/domain'
 import { useSheetNotice } from '../../composables/useSheetNotice'
 import { useVariableCells } from '../../composables/useVariableCells'
+import { useVariablesText } from '../../composables/useVariablesText'
 import { isVariableName } from '../../lib/vars'
 import { t } from '../../i18n'
 
@@ -98,67 +99,29 @@ function removeVar(variable: Variable) {
   if (!locked) void withNotice(() => environments.removeVar(envId, variable.id))
 }
 
-// Text mode: one line per variable. A secret is shown masked and keeps its value while the mask
-// stays; secrecy follows the name.
+// Text mode: one line per variable.
 const textRows = computed<Row[]>(() =>
   vars.value.map((v) => ({ id: v.id, name: v.name, value: displayValue(v), enabled: v.enabled }))
 )
 
-function fromRows(rows: Row[]): Variable[] | null {
-  const byName = new Map(vars.value.map((v) => [v.name, v]))
-  const seen = new Set<string>()
-  const out: Variable[] = []
-  for (const row of rows) {
-    const name = row.name.trim()
-    if (!isVariableName(name)) {
-      setNotice(t('environments.nameInvalidLine', { name }))
-      return null
-    }
-    if (seen.has(name)) {
-      setNotice(t('environments.nameRepeated', { name }))
-      return null
-    }
-    seen.add(name)
-    const held = byName.get(name)
-    const secret = held !== undefined && isSecret(held)
-    const kept = secret && row.value === SECRET_MASK
-    out.push({
-      id: held?.id ?? row.id,
-      name,
-      kind: secret ? VariableKind.VariableSecret : VariableKind.VariableText,
-      value: kept ? '' : row.value,
-      hasValue: kept ? held.hasValue : false,
-      enabled: row.enabled,
-      position: out.length,
-    })
-  }
-  clearNotice()
-  return out
-}
-
-let pending: { envId: string | null; vars: Variable[] } | null = null
-const flush = () => {
-  const next = pending
-  pending = null
-  if (next) void withNotice(() => environments.saveScope(next.envId, next.vars))
-}
-const saveSoon = useDebounceFn(flush, 400)
-
-function applyText(rows: Row[]) {
-  if (locked) return
-  const next = fromRows(rows)
-  if (!next) return
-  pending = { envId, vars: next }
-  void saveSoon()
-}
+const asText = useVariablesText({
+  scope: () => envId,
+  vars: environments.varsOf,
+  shown: displayValue,
+  save: environments.saveScope,
+  readSecret: environments.valueForEdit,
+  refuse: setNotice,
+  accept: clearNotice,
+  attempt: withNotice,
+})
 
 watch(() => [textMode, envId], () => {
-  flush()
+  asText.leave()
   editor.cancel()
 }, { flush: 'sync' })
 onBeforeUnmount(() => {
   closed = true
-  flush()
+  asText.leave()
 })
 
 defineExpose({ cancelTop: editor.cancelTop })
@@ -178,7 +141,7 @@ defineExpose({ cancelTop: editor.cancelTop })
       />
     </div>
 
-    <BulkRowsEditor v-if="textMode" :key="envId ?? ''" :rows="textRows" :readonly="locked" @apply="applyText" />
+    <BulkRowsEditor v-if="textMode" :key="envId ?? ''" :rows="textRows" :readonly="locked" @apply="!locked && asText.apply($event)" />
 
     <div v-else>
       <div class="grid head">

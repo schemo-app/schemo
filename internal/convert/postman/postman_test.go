@@ -1007,3 +1007,31 @@ func TestAFolderWithoutCredentialsKeepsItsRequestsWithoutThem(t *testing.T) {
 		t.Errorf("list = %+v, want it to inherit", auth)
 	}
 }
+
+func TestImportReadsAGraphQLBody(t *testing.T) {
+	for _, variables := range []string{`"{\"id\":7}"`, `{"id":7}`} {
+		collection, err := imported(t, []byte(`{"info":{"name":"C"},"item":[{"name":"Q","request":{"method":"POST",
+			"url":"https://host/graphql","body":{"mode":"graphql","graphql":{"query":"query Me { id }",
+			"variables":`+variables+`,"operationName":"Me"}}}}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := asRequest(t, collection, 0)
+		if got.Protocol != domain.ProtocolGraphQL || got.Body != "query Me { id }" || got.Options == nil ||
+			got.Options.Variables != `{"id":7}` || got.Options.OperationName != "Me" {
+			t.Errorf("request = %+v, options %+v", got, got.Options)
+		}
+	}
+}
+
+func TestImportEscapesFormFields(t *testing.T) {
+	collection, err := imported(t, []byte(`{"info":{"name":"C"},"item":[{"name":"F","request":{"method":"POST",
+		"url":"https://host/","body":{"mode":"urlencoded","urlencoded":[
+		{"key":"a b","value":"1&2=3+4"},{"key":"token","value":"{{to-ken.x}}"}]}}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := asRequest(t, collection, 0).Body; got != "a+b=1%262%3D3%2B4&token={{to-ken.x}}" {
+		t.Errorf("body = %q", got)
+	}
+}

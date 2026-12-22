@@ -30,11 +30,16 @@ export function useToast() {
     action.value = null
   }
 
+  /** Takes down a toast that still offers something, and leaves any other to be read. */
+  function withdraw(): void {
+    if (action.value) clear()
+  }
+
   function runAction(): void {
     const act = action.value
     clear()
     act?.run()
   }
 
-  return { message, kind, action, sticky, show, clear, runAction }
+  return { message, kind, action, sticky, show, clear, withdraw, runAction }
 }

@@ -3,7 +3,6 @@ package request
 import (
 	"cmp"
 	"context"
-	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -29,6 +28,8 @@ type transportPolicy struct {
 	cfg   EngineConfig
 	plain *http.Transport
 	local *http.Transport
+	// certified are copies of the two for hosts that are shown a client certificate.
+	certified *certified
 }
 
 func newNetTransport(cfg EngineConfig) *netTransport {
@@ -36,7 +37,7 @@ func newNetTransport(cfg EngineConfig) *netTransport {
 }
 
 func newPolicy(cfg EngineConfig) transportPolicy {
-	policy := transportPolicy{cfg: cfg, plain: newTransport(cfg)}
+	policy := transportPolicy{cfg: cfg, plain: newTransport(cfg), certified: &certified{}}
 	if cfg.TrustLocalhost && !cfg.SkipTLSVerify {
 		relaxed := cfg
 		relaxed.SkipTLSVerify = true
@@ -54,7 +55,13 @@ func (t *netTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func (p transportPolicy) RoundTrip(req *http.Request) (*http.Response, error) {
-	transport := p.forHost(req.URL.Hostname())
+	transport, err := p.certified.transport(p.cfg, p.forHost(req.URL.Hostname()), req)
+	if err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
 	res, err := transport.RoundTrip(req)
 	if err != nil {
 		return nil, explained(err, transport, req)
@@ -74,6 +81,7 @@ func (p transportPolicy) closeIdle() {
 	if p.local != nil {
 		p.local.CloseIdleConnections()
 	}
+	p.certified.closeIdle()
 }
 
 func (t *netTransport) snapshot() transportPolicy {
@@ -95,6 +103,7 @@ func (t *netTransport) apply(net domain.Network) {
 	cfg.SkipTLSVerify = !net.Certificates.Verify
 	cfg.TrustLocalhost = net.Certificates.TrustLocalhost
 	cfg.Roots = net.Certificates.Roots
+	cfg.Clients = net.Certificates.Clients
 	t.policy.closeIdle()
 	t.policy = newPolicy(cfg)
 }
@@ -156,17 +165,22 @@ func (e *Engine) Apply(net domain.Network) {
 func (e *Engine) Client() *http.Client { return e.client }
 
 func (e *Engine) newRequest(ctx context.Context, spec Request, cfg EngineConfig) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, spec.Method, complete(spec.URL),
+	req, err := http.NewRequestWithContext(ctx, spec.Method, wireAddress(spec.URL),
 		strings.NewReader(spec.Body))
 	if err != nil {
 		return nil, err
 	}
-	if agent := cmp.Or(cfg.Requests.UserAgent, cfg.UserAgent); agent != "" {
+	if agent := cmp.Or(cfg.Requests.UserAgent, cfg.UserAgent); agent != "" && !hasHeader(spec.Headers, "User-Agent") {
 		req.Header.Set("User-Agent", agent)
 	}
 	for _, h := range spec.Headers {
-		if strings.TrimSpace(h.Name) != "" {
-			req.Header.Add(h.Name, h.Value)
+		switch name := strings.TrimSpace(h.Name); {
+		case name == "":
+		case strings.EqualFold(name, "Host"):
+			// net/http sends the host of the request and drops a header of that name.
+			req.Host = cmp.Or(strings.TrimSpace(h.Value), req.Host)
+		default:
+			req.Header.Add(name, h.Value)
 		}
 	}
 	return req, nil
@@ -237,18 +251,23 @@ func (e *Engine) Do(ctx context.Context, spec Request) *domain.Response {
 
 	policy := e.net.snapshot()
 	defer e.net.release(policy)
+	return describeFailure(e.exchange(reqCtx, spec, policy, start, cancel), spec.URL, start)
+}
 
+func (e *Engine) exchange(
+	ctx context.Context, spec Request, policy transportPolicy, start time.Time, cancel context.CancelCauseFunc,
+) *domain.Response {
 	switch spec.Protocol {
 	case domain.ProtocolGRPC:
-		rpcCtx, finish := requestDeadline(reqCtx, policy.cfg.Requests.Timeout)
+		rpcCtx, finish := requestDeadline(ctx, policy.cfg.Requests.Timeout)
 		defer finish()
 		return e.callRPC(rpcCtx, spec, policy.cfg, start)
 	case domain.ProtocolWebSocket:
-		return e.webSocket(reqCtx, spec, policy, start)
+		return e.webSocket(ctx, spec, policy, start)
 	case domain.ProtocolSSE:
-		return e.eventStream(reqCtx, spec, policy, start, cancel)
+		return e.eventStream(ctx, spec, policy, start, cancel)
 	default:
-		return e.doHTTP(reqCtx, spec, policy, start)
+		return e.doHTTP(ctx, spec, policy, start)
 	}
 }
 
@@ -272,8 +291,7 @@ func (e *Engine) roundTrip(
 	ctx = httptrace.WithClientTrace(ctx, line.trace())
 	req, err := e.newRequest(ctx, spec, policy.cfg)
 	if err != nil {
-		res.Error = err.Error()
-		return res, nil, line
+		return failed(res, err), nil, line
 	}
 
 	hops := e.hops(ctx, spec, policy.cfg)
@@ -281,7 +299,7 @@ func (e *Engine) roundTrip(
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return stopped(res, causeOr(ctx, err)), nil, line
+		return failed(res, causeOr(ctx, err)), nil, line
 	}
 
 	if spec.Digest != nil && resp.StatusCode == http.StatusUnauthorized {
@@ -297,6 +315,7 @@ func (e *Engine) roundTrip(
 		res.CookieWrites = hops.writes
 	}
 
+	resp.Body = decoded(resp)
 	res.Status = resp.StatusCode
 	res.StatusText = resp.Status
 	res.FinalURL = resp.Request.URL.String()
@@ -319,7 +338,7 @@ func readBody(
 ) *domain.Response {
 	data, truncated, err := readCapped(body, limit)
 	if err != nil {
-		return stopped(res, causeOr(ctx, err))
+		return failed(res, causeOr(ctx, err))
 	}
 	line.fill(res, time.Now())
 	res.Body = string(data)
@@ -340,17 +359,6 @@ func requestDeadline(ctx context.Context, seconds int) (context.Context, context
 		return context.WithCancel(ctx)
 	}
 	return context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
-}
-
-// stopped is the response of a request that ended without an answer: one the user cancelled is
-// reported as that, whenever it was stopped, and anything else as the error it was.
-func stopped(res *domain.Response, err error) *domain.Response {
-	if errors.Is(err, context.Canceled) {
-		res.Cancelled = true
-	} else {
-		res.Error = err.Error()
-	}
-	return res
 }
 
 func readCapped(body io.Reader, limit int64) ([]byte, bool, error) {

@@ -57,17 +57,20 @@ const load = await vite({
     export const recordInto = () => {};
     export const adoptRecord = record => globalThis.tabContent.calls.push(['record', record.id]);
     export const flushAll = async () => {};
+    export const reloadScripts = async () => {};
+    export const refreshRequests = async () => { globalThis.tabContent.calls.push(['refresh']) };
     export const paneSource = instance => instance;`,
   '/src/composables/useSettings.ts': 'export const useSettings = () => globalThis.settingsPort',
   '/src/composables/useLocale.ts': 'export const useLocale = () => ({ locale: { value: "en" } })',
   '/src/lib/intents.ts': 'export const focusUrlField = () => {}',
   '/src/composables/useGettingStarted.ts': 'export function markStep() {}',
-  '/src/i18n/index.ts': 'export const describeFailure = error => error.message; export const t = key => key;',
+  '/src/i18n/index.ts': 'export const describeFailure = error => error.message; export const failureText = () => null; export const t = key => key;',
   '/src/composables/useToast.ts': `export const useToast = () => ({
     show: (text, kind, action) => {
       globalThis.notices.push(text);
       globalThis.toastAction = action;
     },
+    withdraw: () => { globalThis.toastAction = null; },
   })`,
 })
 const { CancellablePromise, CancelError } = await load('@wailsio/runtime')
@@ -864,12 +867,14 @@ test('workspace reset while flushing a closing draft prevents closing', async ()
   assert.deepEqual(written, [])
 })
 
-test('a closed tab takes its draft with it once the strip is saved', async () => {
+test('a closed empty tab takes its draft with it once the strip is saved', async () => {
   setupTabs()
   await store.load()
   await settle()
   written.length = 0
-  globalThis.tabContent.instances.set('current', { draft: { flush: async () => true } })
+  globalThis.tabContent.instances.set('current', {
+    node: { value: null }, unsaved: { value: false }, draft: { url: { value: '' }, flush: async () => true },
+  })
   await store.close('current')
   await settle()
   assert.deepEqual(store.tabs, [])
@@ -1080,6 +1085,8 @@ test('a send settles a new request', async () => {
   assert.equal(draft.changed.value, true)
   globalThis.draftServices.Send = () => CancellablePromise.resolve('sent')
   await draft.send()
+  assert.equal(draft.changed.value, true)
+  await draft.finishSend({ id: draft.pendingSendId.value })
   assert.equal(draft.changed.value, false)
 })
 
@@ -1162,7 +1169,7 @@ test("a pasted command replaces the request and keeps the draft's id", async () 
     reading: { kind: 'ok' },
     draft: { id: '', method: 'POST', url: 'https://api.example.test/a?x=1', body: 'b', headers: [], params: [], pathParams: [], form: [] },
   })
-  const reading = await draft.pasteCommand('curl -X POST https://api.example.test/a?x=1')
+  const { reading } = await draft.pasteCommand('curl -X POST https://api.example.test/a?x=1')
   assert.equal(reading.kind, 'ok')
   assert.equal(draft.current.value.id, 'tab:draft')
   assert.equal(draft.method.value, 'POST')

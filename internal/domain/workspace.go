@@ -65,6 +65,14 @@ const SettingAccountContext = "sync.account"
 // SettingSyncPaused keeps whether a person stopped the sync of this device.
 const SettingSyncPaused = "sync.paused"
 
+// SettingHistoryCleared is the key prefix, by remote workspace id, of when a person cleared a whole
+// history the server still has to clear.
+const SettingHistoryCleared = "sync.historyCleared:"
+
+// SettingKeptBack is the key prefix, by local workspace id, of a workspace that has held secrets or
+// runs back from the server at least once.
+const SettingKeptBack = "sync.keptBack:"
+
 // SettingAccountUser defines the key prefix storing user account ID associations.
 const SettingAccountUser = "sync.user:"
 

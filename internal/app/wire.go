@@ -28,10 +28,12 @@ type App struct {
 	Stop  func(context.Context) error
 }
 
-// Keyring is the OS credential store: account refresh tokens and saved publication passwords.
+// Keyring is the OS credential store: account refresh tokens, saved publication passwords and the
+// passphrases of client certificates.
 type Keyring interface {
 	cloud.Credentials
 	cloud.Passwords
+	workspace.Passphrases
 }
 
 // Config is what the services are assembled from. Tests fill it with a temporary folder, an
@@ -86,7 +88,9 @@ func Assemble(cfg Config) (*Services, error) {
 	}
 
 	cookies := request.NewCookies(store, store, ids)
-	engine := request.NewEngine(request.EngineConfig{UserAgent: info.UserAgent()}, cookies)
+	engine := request.NewEngine(request.EngineConfig{
+		UserAgent: info.UserAgent(), Passphrase: keyring.CertificatePassphrase,
+	}, cookies)
 	reader := platform.NewFileReader()
 	sandbox := script.NewEngine()
 	auth := request.NewAuthorizer(engine.Client(), host)
@@ -96,7 +100,7 @@ func Assemble(cfg Config) (*Services, error) {
 	account := cloud.NewAccount(store, keyring, cloud.NewOIDC(cloud.HTTPClient(), dialer), browser, notifier)
 	client := cloud.NewClient(dialer, account)
 
-	settings := workspace.NewSettings(store, notifier, engine, reader, host.PickRootCertificate)
+	settings := workspace.NewSettings(store, notifier, engine, reader, keyring, host)
 	environments := workspace.NewEnvironments(store, store, ids)
 	scripts := script.NewScripts(sandbox, store,
 		func(workspace string) script.Variables { return environments.InWorkspace(workspace) }, store, ids)

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import ClientCertificates from './ClientCertificates.vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingsSwitch from './SettingsSwitch.vue'
@@ -167,6 +168,7 @@ onMounted(async () => {
           <Icon name="Trash2" :size="14" />
         </IconButton>
       </SettingsRow>
+      <ClientCertificates />
     </SettingsSection>
   </div>
 </template>

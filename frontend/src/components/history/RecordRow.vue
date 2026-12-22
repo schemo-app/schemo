@@ -3,7 +3,7 @@ import type { Record as RequestRecord } from '../../../bindings/schemo/internal/
 import { formatClock, t } from '../../i18n'
 import { methodInkClass } from '../../lib/format'
 import { protocolOf, requestLabel } from '../../lib/protocol'
-import { durationLabel, isSlow, recordSize, type RecordRow } from '../../lib/requestRecord'
+import { durationLabel, isSlow, recordFailure, recordSize, type RecordRow } from '../../lib/requestRecord'
 import Icon from '../ui/Icon.vue'
 import StatusBadge from '../ui/StatusBadge.vue'
 
@@ -23,7 +23,7 @@ const emit = defineEmits<{
 // A status line that already says what went wrong leaves the badge to it; a failure with no
 // status is drawn as one.
 function failedWithoutStatus(record: RequestRecord): boolean {
-  return !!record.error && !(protocolOf(record.protocol).status && record.statusText)
+  return !!(record.error || record.failure) && !(protocolOf(record.protocol).status && record.statusText)
 }
 
 function onClick(event: MouseEvent) {
@@ -64,7 +64,7 @@ function onClick(event: MouseEvent) {
     <span class="status">
       <StatusBadge
         :status="row.record.status" :protocol="row.record.protocol" :failed="failedWithoutStatus(row.record)"
-        :status-text="row.record.statusText" :title="row.record.statusText"
+        :status-text="row.record.statusText" :title="recordFailure(row.record)?.text ?? row.record.statusText"
       />
     </span>
 

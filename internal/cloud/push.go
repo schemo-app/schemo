@@ -1,9 +1,12 @@
 package cloud
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"time"
 
@@ -133,7 +136,9 @@ func (s *Sync) applyVerdicts(
 			if err := s.store.Superseded(ctx, change, *verdict.Winner); err != nil {
 				return err
 			}
-			s.recordConflict(workspace.ID, change)
+			if !sameContent(change.Entity, *verdict.Winner) {
+				s.recordConflict(workspace.ID, change)
+			}
 		default:
 			if err := s.retryOrPark(ctx, change, verdict.Reason); err != nil {
 				return err
@@ -141,6 +146,19 @@ func (s *Sync) applyVerdicts(
 		}
 	}
 	return nil
+}
+
+// sameContent reports whether the row that won says what the one sent did, as when two devices bring
+// back one collection: nobody's edit was lost then.
+func sameContent(sent, winner domain.SyncEntity) bool {
+	if sent.Deleted != winner.Deleted || sent.Name != winner.Name || sent.Parent != winner.Parent ||
+		sent.Position != winner.Position {
+		return false
+	}
+	var ours, theirs any
+	return bytes.Equal(sent.Data, winner.Data) ||
+		json.Unmarshal(sent.Data, &ours) == nil && json.Unmarshal(winner.Data, &theirs) == nil &&
+			reflect.DeepEqual(ours, theirs)
 }
 
 // retryOrPark retries what time can fix (a missing parent, a quota) and parks the rest where it

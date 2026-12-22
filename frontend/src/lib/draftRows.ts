@@ -1,4 +1,5 @@
 import type { Draft, Row } from '../../bindings/schemo/internal/domain'
+import { parseTokens } from './vars'
 
 // Keeps the query rows and the address in step while the window edits the draft.
 
@@ -44,8 +45,19 @@ export function paramsFromUrl(address: string): Row[] {
 
 const KEPT = /[A-Za-z0-9*\-._~,[\]]/
 
-/** Encodes a query part: `,` and brackets stay as typed, `{{token}}` keeps its braces, a space is `+`. */
+/** Encodes a query part as Go's EncodeQuery does: `,` and brackets stay as typed, a `{{variable}}` is
+ *  copied as written for the resolver to find, and a space is `+`. */
 export function encodeQuery(text: string): string {
+  let out = ''
+  let last = 0
+  for (const { start, end } of parseTokens(text)) {
+    out += encodeText(text.slice(last, start)) + text.slice(start, end)
+    last = end
+  }
+  return out + encodeText(text.slice(last))
+}
+
+function encodeText(text: string): string {
   let out = ''
   for (const byte of new TextEncoder().encode(text)) {
     const char = String.fromCharCode(byte)
@@ -53,7 +65,7 @@ export function encodeQuery(text: string): string {
     else if (char === ' ') out += '+'
     else out += '%' + byte.toString(16).toUpperCase().padStart(2, '0')
   }
-  return out.replaceAll('%7B%7B', '{{').replaceAll('%7D%7D', '}}')
+  return out
 }
 
 /** The address with the enabled, named rows written as its query, in their order. */

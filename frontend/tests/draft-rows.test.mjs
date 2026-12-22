@@ -34,6 +34,7 @@ test('the query is encoded the way this app writes addresses', () => {
     '1,2': '1,2', 'page[number]': 'page[number]', '{{token}}': '{{token}}', 'one two': 'one+two',
     'é': '%C3%A9', 'a&b=c': 'a%26b%3Dc', '100%': '100%25', 'a/b?c': 'a%2Fb%3Fc',
     'a-b_c.d*e': 'a-b_c.d*e', "tilde~and'quote": 'tilde~and%27quote', 'a\nb': 'a%0Ab', '': '',
+    '{{ a-b.c }} d': '{{ a-b.c }}+d', '{{$guid}}': '{{$guid}}', '{{"a": 1}}': '%7B%7B%22a%22%3A+1%7D%7D',
   }
   for (const [input, want] of Object.entries(cases)) assert.equal(rows.encodeQuery(input), want, input)
 })

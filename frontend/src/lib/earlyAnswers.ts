@@ -1,7 +1,7 @@
-import type { Record as RequestRecord } from '../../bindings/schemo/internal/domain'
+import type { Failure, Record as RequestRecord } from '../../bindings/schemo/internal/domain'
 
-/** The result of an early execution attempt: either a record or an instant failure. */
-export type EarlyAnswer = { record: RequestRecord } | { failed: true }
+/** The result of an early execution attempt: either a record, or why nothing went out. */
+export type EarlyAnswer = { record: RequestRecord } | { failed: Failure | null }
 
 // An answer that arrives before its call returns; a module singleton because the two sides of the
 // race live in different modules.

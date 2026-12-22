@@ -16,7 +16,8 @@ export function useCommandPaste(source: RequestSource, pasted: () => void) {
     if (source.protocol || !looksLikeCommand(text)) return
 
     event.preventDefault()
-    const reading = await source.pasteCommand(text)
+    const read = await source.pasteCommand(text)
+    const reading = read?.reading
     if (!reading || (reading.kind !== Kind.KindOK && reading.kind !== Kind.KindError)) {
       insertAtCaret(input, text)
       return
@@ -26,7 +27,8 @@ export function useCommandPaste(source: RequestSource, pasted: () => void) {
       return
     }
     pasted()
-    toast.show(t('request.pasteRecognised'))
+    const { undo } = read
+    toast.show(t('request.pasteRecognised'), 'info', undo ? { label: t('request.pasteUndo'), run: undo } : null)
   }
 
   return { onPaste }

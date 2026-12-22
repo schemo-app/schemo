@@ -5,13 +5,19 @@
 // button, the button, padding, and the gap to the next tab.
 const CHROME = 12 + 7 + 12 + 7 + 20 + 7 + 2
 const CAP = 240
-const FLOOR = 72
+const OWED = 96
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
 
 /** What a tab's content asks for, from the measured widths of its mark (method or icon) and title. */
 export function askedWidth(mark: number, title: number, unit = 1): number {
   return Math.round(CHROME * unit + mark + title)
+}
+
+/** The least a tab is given: enough to read by, or all it asks where that is less. A row that cannot give
+ *  every tab this much sends some to the overflow menu. */
+export function owedWidth(asked: number, unit = 1): number {
+  return Math.min(asked, Math.round(OWED * unit))
 }
 
 export interface Fit {
@@ -21,10 +27,10 @@ export interface Fit {
 }
 
 /** Fits tabs into the room at what they ask, up to the cap. Past the room every tab shrinks by the same
- *  factor, none below the floor, and what a floored tab keeps comes out of the others. */
+ *  factor, none below what it is owed, and what such a tab keeps comes out of the others. */
 export function fitWidths(asked: number[], room: number, unit = 1, held: (number | undefined)[] = []): Fit {
-  const floor = Math.round(FLOOR * unit)
   const natural = asked.map((width) => Math.min(width, Math.round(CAP * unit)))
+  const floors = natural.map((width) => owedWidth(width, unit))
   let fitted = natural
   if (sum(natural) > room) {
     const floored = new Set<number>()
@@ -33,12 +39,13 @@ export function fitWidths(asked: number[], room: number, unit = 1, held: (number
     do {
       before = floored.size
       const rest = sum(natural.filter((_, i) => !floored.has(i)))
-      scale = rest > 0 ? Math.max(0, room - before * floor) / rest : 0
+      const kept = sum(floors.filter((_, i) => floored.has(i)))
+      scale = rest > 0 ? Math.max(0, room - kept) / rest : 0
       natural.forEach((width, i) => {
-        if (width * scale < floor) floored.add(i)
+        if (width * scale < floors[i]) floored.add(i)
       })
     } while (floored.size > before)
-    fitted = natural.map((width, i) => (floored.has(i) ? floor : Math.floor(width * scale)))
+    fitted = natural.map((width, i) => (floored.has(i) ? floors[i] : Math.floor(width * scale)))
   }
   const widths = fitted.map((width, i) => held[i] ?? width)
   return { widths, cut: widths.map((width, i) => width < asked[i]) }

@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -20,14 +22,17 @@ import (
 )
 
 type EngineConfig struct {
-	Timeout         time.Duration
-	MaxBodyBytes    int64
-	Proxy           domain.ProxySettings
-	Requests        domain.Requests
-	UserAgent       string
-	SkipTLSVerify   bool
-	TrustLocalhost  bool
-	Roots           []domain.Root
+	Timeout        time.Duration
+	MaxBodyBytes   int64
+	Proxy          domain.ProxySettings
+	Requests       domain.Requests
+	UserAgent      string
+	SkipTLSVerify  bool
+	TrustLocalhost bool
+	Roots          []domain.Root
+	Clients        []domain.ClientCertificate
+	// Passphrase reads the one a client certificate names from the credential store.
+	Passphrase      func(id string) (string, error)
 	KeepConnections bool
 }
 
@@ -72,7 +77,11 @@ func socksDial(proxy domain.ProxySettings) func(context.Context, string, string)
 		if kept(addr) {
 			return direct.DialContext(ctx, network, addr)
 		}
-		return proxied(ctx, network, addr)
+		conn, err := proxied(ctx, network, addr)
+		if err != nil && ctx.Err() == nil {
+			return nil, proxyFailure(proxy.Address(), err)
+		}
+		return conn, err
 	}
 }
 
@@ -122,6 +131,12 @@ func newTransport(cfg EngineConfig) *http.Transport {
 	transport.Proxy, transport.DialContext = dialing(cfg.Proxy)
 	if held := tlsConfigFor(cfg); held != nil {
 		transport.TLSClientConfig = held
+	}
+	transport.OnProxyConnectResponse = func(_ context.Context, via *url.URL, _ *http.Request, answer *http.Response) error {
+		if answer.StatusCode == http.StatusOK {
+			return nil
+		}
+		return proxyFailure(via.Host, fmt.Errorf("proxy %s refused the connection: %s", via.Host, answer.Status))
 	}
 	transport.DisableCompression = !cfg.Requests.AcceptEncoding
 	if cfg.Requests.HTTPVersion == domain.HTTP1 {
@@ -181,14 +196,20 @@ func answeredInTLS(err error) bool {
 
 // explained names the cause where net/http's own words do not: a plain HTTP proxy that takes TLS.
 func explained(err error, transport *http.Transport, req *http.Request) error {
-	if transport.Proxy == nil || !answeredInTLS(err) {
+	if transport.Proxy == nil {
 		return err
 	}
-	via, failed := transport.Proxy(req)
-	if failed != nil || via == nil || via.Scheme != "http" {
+	via, unknown := transport.Proxy(req)
+	if unknown != nil || via == nil {
 		return err
 	}
-	return fmt.Errorf("proxy %s expects TLS, use https for it: %w", via.Host, err)
+	if at, ok := errors.AsType[*net.OpError](err); ok && at.Op == "proxyconnect" {
+		return proxyFailure(via.Host, err)
+	}
+	if via.Scheme != "http" || !answeredInTLS(err) {
+		return err
+	}
+	return proxyFailure(via.Host, fmt.Errorf("proxy %s expects TLS, use https for it: %w", via.Host, err))
 }
 
 func tlsConfigFor(cfg EngineConfig) *tls.Config {
@@ -225,7 +246,10 @@ func redirectPolicy(sent domain.Requests) func(*http.Request, []*http.Request) e
 	}
 	return func(_ *http.Request, via []*http.Request) error {
 		if len(via) >= sent.MaxRedirects {
-			return fmt.Errorf("stopped after %d redirects", sent.MaxRedirects)
+			return failure{
+				error: fmt.Errorf("stopped after %d redirects", sent.MaxRedirects),
+				code:  domain.CodeTooManyRedirects, args: domain.Args{"count": strconv.Itoa(sent.MaxRedirects)},
+			}
 		}
 		return nil
 	}

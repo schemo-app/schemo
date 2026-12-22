@@ -14,6 +14,8 @@ The OS credential store (macOS Keychain, Windows Credential Manager, Linux Secre
   credential store the session lasts until restart.
 - publication passwords saved on this device, scoped to installation, server, account and
   publication, never synced.
+- passphrases of client certificates, scoped to the installation. The settings keep only the host, the
+  paths of the files and the name of this entry; the files are read for each request and never copied.
 
 Secret variable values never appear in ordinary DTOs, logs, search or collection exports. An explicit
 request export may include credentials, because it exports the complete request. MCP rules are in
@@ -26,8 +28,8 @@ collection runs). The client owns local storage and the engine; the server owns 
 versions and conflicts.
 
 What syncs: collections and requests, environments and variables, cookies, workspace metadata,
-history and runs. What stays: settings, drafts, window session, local retention, and where a
-collection's OpenAPI description is read from (a path or an address).
+history and runs. What stays: settings (client certificates among them), drafts, window session,
+local retention, and where a collection's OpenAPI description is read from (a path or an address).
 
 What that description said at the last update travels in the collection's row, gzipped, so every
 device and member updates the collection from the same history. It holds the description's own
@@ -49,8 +51,13 @@ have an unknown sender.
 - **Versions.** Each entity carries the last server version the device knows. A push succeeds while
   that base still matches; otherwise the server keeps its version and returns it to the losing
   device. Conflicts never become client state.
-- **Deletions** are tombstones. Retention pruning is local and never propagates; a person deleting
-  synced data does.
+- **Deletions** are tombstones. Retention pruning is local and never propagates, and a record whose
+  upload or deletion is still queued is not pruned; a person deleting synced data does propagate.
+  Clearing the whole history is one stored moment instead of a queue entry per
+  record: the next round deletes everything up to it on the server, also what this device never read.
+- **A collection still in use comes back.** When a workspace is read to its end and a live request or
+  folder stands in a collection another device deleted, the collection is restored and pushed; it is
+  the only place the row can be drawn, and the server refuses a row without its parent.
 - **Live updates.** A linked workspace keeps a stream open that only says newer content or history
   exists. Data still arrives through the normal pull, so there is one apply path; a missed signal is
   caught by the next round.
@@ -65,8 +72,17 @@ value it never saw. The server decides who reads secrets (`secrets:read`) and re
 answering; that is access control, not encryption. A device can stop sending secret values and run
 results; that affects future uploads only.
 
-Read-only workspaces accept remote updates and push nothing shared. The server enforces roles and
-plan limits on every call.
+Read-only workspaces accept remote updates and push nothing shared. Edits made before the role changed
+are parked: they stay on the device, shown as not sent, and go out when the right to write returns. The
+server enforces roles and plan limits on every call.
+
+Only a refusal of the refresh token itself ends the session. A server that is down, overloaded or
+answers with something else is retried.
+
+Signing in to another account removes the first one's workspaces only when the server holds them whole.
+One with drafts, withheld secrets, held-back runs, unsent changes or history stays hidden until its
+account returns, and the other account neither sees nor syncs it, even if it is a member of the same
+remote workspace: a device keeps one copy of it. Signing out with the wipe removes everything.
 
 History keeps the server's retention; a device keeps a smaller window and loads older records on
 demand without adding them to its synced window.

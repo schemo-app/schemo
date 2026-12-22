@@ -1,11 +1,65 @@
 package request
 
 import (
+	"encoding/hex"
+	"fmt"
 	"net/url"
 	"strings"
 
 	"schemo/internal/domain"
 )
+
+// sameOrigin compares scheme, host and port, with the port a scheme implies filled in.
+func sameOrigin(one, other string) bool {
+	origin := func(address string) string {
+		parsed, err := url.Parse(complete(address))
+		if err != nil || parsed.Host == "" {
+			return ""
+		}
+		scheme := strings.ToLower(parsed.Scheme)
+		port := parsed.Port()
+		if port == "" {
+			port = map[string]string{"http": "80", "https": "443"}[scheme]
+		}
+		return scheme + "://" + strings.ToLower(parsed.Hostname()) + ":" + port
+	}
+	home := origin(one)
+	return home != "" && home == origin(other)
+}
+
+// wireAddress is a completed address with what no request line may carry escaped: a variable can bring a
+// space or a line break. What is escaped already stays as it is.
+func wireAddress(raw string) string {
+	address := complete(raw)
+	at := strings.IndexAny(address, "?#")
+	if start := strings.Index(address, "://"); start >= 0 {
+		if slash := strings.IndexAny(address[start+3:], "/?#"); slash >= 0 {
+			at = start + 3 + slash
+		}
+	}
+	if at < 0 {
+		return address
+	}
+	var out strings.Builder
+	out.WriteString(address[:at])
+	for i := at; i < len(address); i++ {
+		switch c := address[i]; {
+		case c <= ' ', c >= 0x7f, c == '"', c == '<', c == '>', c == '%' && !startsEscape(address[i:]):
+			fmt.Fprintf(&out, "%%%02X", c)
+		default:
+			out.WriteByte(c)
+		}
+	}
+	return out.String()
+}
+
+func startsEscape(text string) bool {
+	if len(text) < 3 {
+		return false
+	}
+	_, err := hex.DecodeString(text[1:3])
+	return err == nil
+}
 
 func complete(raw string) string {
 	address := strings.TrimSpace(raw)

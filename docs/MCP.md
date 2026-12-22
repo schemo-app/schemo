@@ -27,7 +27,7 @@ Edits keep the rest of the file, comments included. A config that cannot be read
 - Reading is always available for the workspaces selected in settings.
 - Sending is optional and independent of editing. When enabled, `send_request` uses the normal request pipeline, inherited authorization and history. It sends in the active environment, or in the one named by `environment`: variables are read from and captured into that environment, and the one selected in the app does not change. Sends are attributed to the agent.
 - **Edit saved data** is off by default. Enabling it allows creation, modification, movement and deletion in the selected workspaces.
-- **Ask before sending** requires confirmation in the application, which names the environment; the send goes to that environment even if another is selected before the answer. Unanswered sends expire after two minutes. This setting does not confirm edits.
+- **Ask before sending** requires confirmation in the application, which names the environment; the send goes to that environment even if another is selected before the answer. Unanswered sends expire after two minutes. This setting does not confirm edits. The confirmation shows the request as saved; its pre-request scripts run after the answer and can change the method, address and content, or send requests of their own with `pm.sendRequest`.
 
 Permissions are checked on each call. Disabling an operation withdraws its tools. Workspace roles are still checked by the normal storage transactions, and the cloud enforces its own permissions and plan limits.
 

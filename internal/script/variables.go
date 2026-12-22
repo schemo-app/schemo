@@ -16,16 +16,24 @@ type scriptVariables struct {
 	owner  *Scripts
 	stored Variables
 	run    string
+	levels domain.VarLevels
 }
 
-func (s *Scripts) variables(ctx context.Context, workspace, run string) scriptVariables {
-	return scriptVariables{ctx: ctx, owner: s, stored: s.vars(workspace), run: run}
+func (s *Scripts) variables(ctx context.Context, workspace string, pass domain.ScriptPass) scriptVariables {
+	return scriptVariables{
+		ctx: ctx, owner: s, stored: s.vars(workspace), run: pass.Run, levels: pass.Levels,
+	}
 }
 
-// Lookup searches the run scope, the environment, then the globals, as a request resolves; a named
-// scope reads only that one.
+// Lookup searches the run scope, the environment, the collection, then the globals, as a request resolves; a
+// named scope reads only that one.
 func (v scriptVariables) Lookup(scope domain.VarScope, name string) (string, bool, error) {
-	if scope != domain.ScopeRun {
+	switch scope {
+	case domain.ScopeRun:
+	case domain.ScopeCollection:
+		value, ok := v.owner.collectionVariable(v.levels, name)
+		return value, ok, nil
+	default:
 		return v.stored.Variable(v.ctx, scope, name)
 	}
 	if value, ok := v.owner.runVariable(v.run, name); ok {
@@ -35,17 +43,44 @@ func (v scriptVariables) Lookup(scope domain.VarScope, name string) (string, boo
 	if err != nil || ok {
 		return value, ok, err
 	}
+	if value, ok := v.owner.collectionVariable(v.levels, name); ok {
+		return value, true, nil
+	}
 	return v.stored.Variable(v.ctx, domain.ScopeGlobals, name)
 }
 
 // Set writes to the scope given. Run-scope values last for the run only; the other scopes are stored.
 func (v scriptVariables) Set(scope domain.VarScope, name string, value string) error {
-	if scope != domain.ScopeRun {
-		err := v.stored.SetVariable(v.ctx, scope, name, value)
-		return v.owner.keptForTheRun(v.run, name, value, err)
+	switch {
+	// A request outside a collection has only its own run to keep a value in.
+	case scope == domain.ScopeRun, scope == domain.ScopeCollection && v.levels.Collection == "":
+		v.owner.setRunVariable(v.run, name, value)
+		return nil
+	case scope == domain.ScopeCollection:
+		v.owner.setCollectionVariable(v.levels, name, value, true)
+		return nil
 	}
-	v.owner.setRunVariable(v.run, name, value)
-	return nil
+	err := v.stored.SetVariable(v.ctx, scope, name, value)
+	return v.owner.keptForTheRun(v.run, name, value, err)
+}
+
+// Unset removes a variable from the scope given.
+func (v scriptVariables) Unset(scope domain.VarScope, name string) error {
+	switch {
+	case scope == domain.ScopeRun, scope == domain.ScopeCollection && v.levels.Collection == "":
+		v.owner.unsetRunVariable(v.run, name)
+		return nil
+	case scope == domain.ScopeCollection:
+		v.owner.setCollectionVariable(v.levels, name, "", false)
+		return nil
+	}
+	err := v.stored.UnsetVariable(v.ctx, scope, name)
+	if domain.CodeOf(err) == domain.CodeWorkspaceReadOnly {
+		// What a script set there was kept for the run.
+		v.owner.unsetRunVariable(v.run, name)
+		return nil
+	}
+	return err
 }
 
 // keptForTheRun turns a read-only workspace's refusal into a run-scope write, so a script saving a
@@ -75,12 +110,27 @@ func (s *Scripts) RunVariables(run string) []domain.Variable {
 	return kept
 }
 
+// Forget lets the variables of a run go once nothing will be sent with them.
+//
+//wails:ignore
+func (s *Scripts) Forget(run string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.runs, run)
+}
+
 func (s *Scripts) runVariable(run string, name string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	value, ok := s.runs[run][name]
 	return value, ok
+}
+
+func (s *Scripts) unsetRunVariable(run, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.runs[run], name)
 }
 
 func (s *Scripts) setRunVariable(run string, name string, value string) {

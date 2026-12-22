@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent } from 'vue'
 import { t } from '../../i18n'
 import { focusUrlField, saveRequest } from '../../lib/intents'
-import { answerUnsaved, leavePending } from '../../stores/content'
+import { answerNewer, answerUnsaved, leavePending, newerPending } from '../../stores/content'
 import { useCookiesStore } from '../../stores/cookies'
 import { useEnvironmentsStore } from '../../stores/environments'
 import { useSearchStore } from '../../stores/search'
@@ -79,5 +79,16 @@ async function answerLeave(action: 'save' | 'discard' | 'cancel') {
     @cancel="answerLeave('cancel')"
     @discard="answerLeave('discard')"
     @save="answerLeave('save')"
+  />
+  <UnsavedDialog
+    :open="newerPending !== null"
+    :title="t('collections.newerTitle', { name: newerPending?.name })"
+    :hint="t('collections.newerHint')"
+    :save-label="t('collections.newerReplace')"
+    :discard-label="t('collections.newerReload')"
+    can-save
+    @cancel="answerNewer('cancel')"
+    @discard="answerNewer('reload')"
+    @save="answerNewer('replace')"
   />
 </template>

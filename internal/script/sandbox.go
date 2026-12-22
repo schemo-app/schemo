@@ -1,8 +1,10 @@
 package script
 
 import (
+	"context"
 	_ "embed"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,7 +38,7 @@ func NewEngine() *Engine {
 }
 
 // Run executes one script. A throw or a timeout is also a report, so the tab draws the same shape.
-func (e *Engine) Run(in domain.ScriptInput) (run domain.ScriptRun) {
+func (e *Engine) Run(ctx context.Context, in domain.ScriptInput) (run domain.ScriptRun) {
 	started := time.Now()
 	run = domain.ScriptRun{
 		Scope: in.Scope,
@@ -47,27 +49,47 @@ func (e *Engine) Run(in domain.ScriptInput) (run domain.ScriptRun) {
 	defer func() { run.DurationUs = time.Since(started).Microseconds() }()
 
 	vm := goja.New()
-	state := &runState{vm: vm, in: in, run: &run}
+	state := &runState{ctx: ctx, vm: vm, in: in, run: &run, callsLeft: maxCallsDuration, waiting: map[int]time.Time{}}
+	vm.SetPromiseRejectionTracker(state.rejected)
 	if err := state.bridge(); err != nil {
 		run.OK, run.Error = false, err.Error()
 		return run
 	}
 
-	stop := limitScript(vm, e.within)
-	defer stop()
+	state.clock = startClock(vm, e.within)
+	defer state.clock.stop()
+	defer stopWith(ctx, vm)()
 
-	program, err := goja.Compile(scriptName(in.Scope), in.Source, false)
+	program, err := compile(scriptName(in.Scope), in.Source)
 	if err != nil {
 		run.OK, run.Error = false, err.Error()
 		return run
 	}
-	if _, err := vm.RunProgram(program); err != nil {
+	_, err = vm.RunProgram(program)
+	if err == nil {
+		err = state.settle()
+	}
+	if err != nil {
 		run.OK, run.Error = false, state.failure(err)
+	} else if len(state.rejections) > 0 {
+		run.OK, run.Error = false, state.rejections[0].Result().String()
 	}
 
 	state.readBack(in.Request)
 	state.closeReport()
 	return run
+}
+
+// compile reads a script. One that awaits outside a function is read as the body of an async one, on the same
+// lines, so that a failure still names the line it is on.
+func compile(name, source string) (*goja.Program, error) {
+	program, err := goja.Compile(name, source, false)
+	if err != nil && strings.Contains(source, "await") {
+		if waiting, wrappedErr := goja.Compile(name, "(async () => {"+source+"\n})()", false); wrappedErr == nil {
+			return waiting, nil
+		}
+	}
+	return program, err
 }
 
 // scriptName is what a stack trace calls the script.

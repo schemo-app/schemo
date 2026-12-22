@@ -105,6 +105,13 @@ func (h *Host) SaveFile(
 	return path, withoutCancellation(err)
 }
 
+// PickClientCertificate opens a certificate, a key or a bundle of both; "" when the dialog was closed.
+func (h *Host) PickClientCertificate(title string) (string, error) {
+	return h.OpenFile(title, application.FileFilter{
+		DisplayName: title, Pattern: "*.pem;*.crt;*.cer;*.key;*.pfx;*.p12",
+	})
+}
+
 // PickRootCertificate opens a certificate file; "" when the dialog was closed.
 func (h *Host) PickRootCertificate(title string) (string, error) {
 	return h.OpenFile(title, application.FileFilter{

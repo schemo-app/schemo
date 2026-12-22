@@ -629,31 +629,42 @@ func TestAWriterAndAWorkspaceNobodyDescribedStillWrite(t *testing.T) {
 	}
 }
 
-// A role taken away empties the queue of the workspace at once: nothing is pushed to it any more, and
-// the status would go on saying that something waits.
-func TestTakingTheRoleThatWritesAwayEmptiesTheQueue(t *testing.T) {
+// A role taken away parks what is owed: nothing is pushed any more, and the only copy of an edit is
+// here. The right to write sends it again. What was merely re-offered is on the server already.
+func TestTakingTheRoleThatWritesAwayParksTheEdits(t *testing.T) {
 	store, ctx := newMigratedStore(t), context.Background()
-	if err := store.SaveCollection(ctx, ws, aCollection("Users")); err != nil {
-		t.Fatalf("SaveCollection: %v", err)
+	for _, id := range []string{"never-sent", "agreed", "edited"} {
+		if err := store.SaveCollection(ctx, ws, domain.Collection{ID: id, Name: id}); err != nil {
+			t.Fatalf("SaveCollection: %v", err)
+		}
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE entities SET version = 3 WHERE id <> 'never-sent'`); err != nil {
+		t.Fatal(err)
 	}
 	workspace := linked(t, store)
-	if len(queuedFor(t, store, "col-1")) == 0 {
-		t.Fatal("nothing was queued before the role changed")
+	if err := store.SaveCollection(ctx, ws, domain.Collection{ID: "edited", Name: "by hand"}); err != nil {
+		t.Fatalf("SaveCollection: %v", err)
+	}
+	give := func(access domain.WorkspaceAccess) {
+		t.Helper()
+		if err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
+			ID: workspace.RemoteID, Kind: domain.WorkspaceTeam, Access: access,
+		}); err != nil {
+			t.Fatalf("Adopt: %v", err)
+		}
+	}
+	want := func(status string) {
+		t.Helper()
+		for id, held := range map[string]bool{"never-sent": true, "agreed": false, "edited": true} {
+			entries := queuedFor(t, store, id)
+			if (len(entries) == 1) != held || held && entries[0].status != status {
+				t.Errorf("%s is queued as %+v, want kept %v and %s", id, entries, held, status)
+			}
+		}
 	}
 
-	if err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
-		ID: workspace.RemoteID, Kind: domain.WorkspaceTeam,
-		Access: domain.WorkspaceAccess{RoleName: "viewer"},
-	}); err != nil {
-		t.Fatalf("Adopt: %v", err)
-	}
-
-	var left int
-	if err := store.db.QueryRowContext(ctx,
-		`SELECT count(*) FROM sync_queue WHERE workspace_id = ?`, ws).Scan(&left); err != nil {
-		t.Fatalf("counting: %v", err)
-	}
-	if left != 0 {
-		t.Errorf("%d entries are queued for a workspace nothing is pushed to", left)
-	}
+	give(domain.WorkspaceAccess{RoleName: "viewer"})
+	want("parked")
+	give(domain.WorkspaceAccess{RoleName: "editor", Write: true})
+	want("pending")
 }

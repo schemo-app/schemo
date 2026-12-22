@@ -759,3 +759,14 @@ func TestImportReadsWhatAReferenceNames(t *testing.T) {
 		t.Errorf("skips = %+v, want nothing skipped", doc.Skipped)
 	}
 }
+
+func TestImportEscapesRequiredQueryParameters(t *testing.T) {
+	doc, err := Import([]byte(`{"openapi":"3.0.0","info":{"title":"x"},"paths":{"/a":{"get":{"summary":"A","parameters":[
+		{"name":"q","in":"query","required":true,"example":"a&b c"}]}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := node(t, doc.Collections[0], "A").URL; !strings.HasSuffix(got, "/a?q=a%26b+c") {
+		t.Errorf("url = %q", got)
+	}
+}

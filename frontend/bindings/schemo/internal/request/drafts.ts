@@ -82,11 +82,11 @@ export function Discard(workspace: string, id: domain$0.DraftID): $CancellablePr
 }
 
 /**
- * Follow asks for an address found in a response, with the headers that response was asked with, and
- * leaves every draft as it is.
+ * Follow asks for an address found in the response to a draft, and leaves the draft as it is. The draft's
+ * headers and authorization go along to its own origin only.
  */
-export function Follow(url: string, headers: domain$0.HeaderPair[] | null): $CancellablePromise<string> {
-    return $Call.ByID(142239871, url, headers);
+export function Follow($from: domain$0.Draft, address: string): $CancellablePromise<string> {
+    return $Call.ByID(142239871, $from, address);
 }
 
 /**
@@ -137,7 +137,7 @@ export function ObtainAuth(d: domain$0.Draft): $CancellablePromise<void> {
 
 /**
  * Open reads the draft of a tab. With nothing written down, a saved request's starts as the request
- * and any other as an empty GET.
+ * and any other as an empty GET, which has nothing in it to lose.
  */
 export function Open(id: domain$0.DraftID): $CancellablePromise<$models.Editor> {
     return $Call.ByID(3899176122, id);
@@ -193,7 +193,8 @@ export function SaveAsNode(collectionID: string, name: string, d: domain$0.Draft
 /**
  * SaveNode writes an edited draft back into the request it was opened from, and the draft has nothing
  * left to keep. The node keeps what the editor does not own: its name, its position and when it was
- * made.
+ * made. A request changed since the edits started is not written over: the draft has to name the
+ * version it replaces.
  */
 export function SaveNode(d: domain$0.Draft): $CancellablePromise<$models.Editor> {
     return $Call.ByID(149722367, d);

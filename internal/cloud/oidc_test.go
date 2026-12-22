@@ -107,6 +107,32 @@ func TestDeviceFlowRefusalAndExpiry(t *testing.T) {
 	}
 }
 
+func TestDiscoveryInTroubleIsNotARefusalOfTheSession(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+		code   domain.Code
+	}{
+		{"proxy", http.StatusBadGateway, domain.CodeServerUnreachable},
+		{"maintenance", http.StatusServiceUnavailable, domain.CodeServerUnreachable},
+		{"too many calls", http.StatusTooManyRequests, domain.CodeServerUnreachable},
+		{"not this app's server", http.StatusNotFound, domain.CodeServerRefused},
+		{"captive portal", http.StatusOK, domain.CodeServerRefused},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(test.status)
+				_, _ = w.Write([]byte("<html>"))
+			}))
+			t.Cleanup(server.Close)
+			_, err := NewOIDC(server.Client(), NewDialer()).Refresh(t.Context(), server.URL, "refresh")
+			if domain.CodeOf(err) != test.code {
+				t.Errorf("Refresh = %v, want %s", err, test.code)
+			}
+		})
+	}
+}
+
 func TestRefreshRefusalDoesNotConfuseNetworkFailureWithRevocation(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -116,6 +142,7 @@ func TestRefreshRefusalDoesNotConfuseNetworkFailureWithRevocation(t *testing.T) 
 	}{
 		{"revoked", 400, `{"error":"invalid_grant"}`, domain.CodeNotSignedIn},
 		{"unavailable", 503, `{"error":"temporarily_unavailable"}`, domain.CodeServerUnreachable},
+		{"too many calls", 429, `slow down`, domain.CodeServerUnreachable},
 		{"pending availability", 400, `{"error":"temporarily_unavailable"}`, domain.CodeServerUnreachable},
 		{"client configuration", 400, `{"error":"invalid_client"}`, domain.CodeServerRefused},
 		{"malformed", 200, `not JSON`, domain.CodeServerRefused},

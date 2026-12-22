@@ -23,26 +23,23 @@ func (e *Engine) webSocket(ctx context.Context, spec Request, policy transportPo
 
 	raw := strings.TrimSpace(spec.URL)
 	if !strings.HasPrefix(raw, "ws://") && !strings.HasPrefix(raw, "wss://") {
-		response.Error = "WebSocket address must start with ws:// or wss://"
-		return response
+		return failed(response, failure{
+			error: errors.New("WebSocket address must start with ws:// or wss://"), code: domain.CodeInvalidAddress,
+		})
 	}
 	if spec.Digest != nil {
-		response.Error = "WebSocket does not support Digest authorization"
-		return response
+		return failed(response, errors.New("WebSocket does not support Digest authorization"))
 	}
 	req, err := e.newRequest(ctx, spec, policy.cfg)
 	if err != nil {
-		response.Error = err.Error()
-		return response
+		return failed(response, err)
 	}
 	subprotocols := takeSubprotocols(req.Header)
-	host := req.Header.Get("Host")
-	req.Header.Del("Host")
 
 	client := policy.client(nil)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	conn, handshake, err := websocket.Dial(ctx, raw, &websocket.DialOptions{
-		HTTPClient: client, HTTPHeader: req.Header, Host: host, Subprotocols: subprotocols,
+	conn, handshake, err := websocket.Dial(ctx, wireAddress(raw), &websocket.DialOptions{
+		HTTPClient: client, HTTPHeader: req.Header, Host: req.Host, Subprotocols: subprotocols,
 	})
 	if handshake != nil {
 		response.Status, response.StatusText = handshake.StatusCode, handshake.Status
@@ -59,7 +56,7 @@ func (e *Engine) webSocket(ctx context.Context, spec Request, policy transportPo
 				response.Body = string(data)
 			}
 		}
-		return stopped(response, err)
+		return failed(response, err)
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(policy.cfg.MaxBodyBytes)
@@ -67,7 +64,7 @@ func (e *Engine) webSocket(ctx context.Context, spec Request, policy transportPo
 	stream := e.liveStream(spec, policy.cfg.MaxBodyBytes)
 	stream.connect(response, socketWriter(conn, stream, policy.cfg.MaxBodyBytes))
 	if err := readSocket(ctx, conn, stream); err != nil {
-		response.Error = err.Error()
+		failed(response, err)
 	}
 	_ = conn.CloseNow()
 	stream.finish(response)

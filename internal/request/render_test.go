@@ -555,15 +555,15 @@ func TestTheAuthFieldsReachTheSchemeResolved(t *testing.T) {
 	if got := auth.asked[0].Answer("token"); got != "abc123" {
 		t.Errorf("the scheme was asked with %q, want the resolved variable", got)
 	}
-	// The record outlives the send, so the secret it carries is the mask the environment gave.
-	if got := auth.asked[1].Answer("token"); got != domain.SecretMask {
-		t.Errorf("the second pass asked with %q, want the mask rather than the value", got)
+	// A second answer could be another token, or a refusal of the mask it would be asked with.
+	if len(auth.asked) != 1 {
+		t.Errorf("the scheme was asked %d times, want once", len(auth.asked))
 	}
 	if value, ok := renderedHeader(prepared.Headers, "Authorization"); !ok || value != "given" {
 		t.Errorf("headers = %+v, want what the scheme answered in them", prepared.Headers)
 	}
-	if value, _ := renderedHeader(prepared.Stored.Headers, "Authorization"); value != "given" {
-		t.Errorf("masked headers = %+v, want the masked answer in them", prepared.Stored.Headers)
+	if value, _ := renderedHeader(prepared.Stored.Headers, "Authorization"); value != "Bearer "+domain.SecretMask {
+		t.Errorf("masked headers = %+v, want the mask in them", prepared.Stored.Headers)
 	}
 }
 
@@ -738,20 +738,21 @@ func TestInheritedAuthIsWhatTheCallerResolved(t *testing.T) {
 	}
 }
 
-// A name nothing answers does not stop the send; it goes out as written.
+// Braces in a header or a body may be somebody's text, so a name nothing answers goes out as written there.
 func TestPrepareSendsAnUnknownNameAsWritten(t *testing.T) {
 	ctx := context.Background()
 	drafts := newLine(t)
 
 	prepared, err := drafts.prepareSeed(ctx, command.Request{
 		Method: "GET",
-		URL:    "https://{{host}}/{{var3}}/{{other}}",
+		URL:    "https://{{host}}/",
+		Body:   "{{var3}} on {{host}}",
 	}, domain.VarLevels{})
 	if err != nil {
 		t.Fatalf("Prepare = %v, want the request to go out", err)
 	}
-	if prepared.URL != "https://api.example.com/{{var3}}/{{other}}" {
-		t.Errorf("url = %q, want unknown names as written and the known one filled in", prepared.URL)
+	if prepared.Body != "{{var3}} on api.example.com" {
+		t.Errorf("body = %q, want the unknown name as written and the known one filled in", prepared.Body)
 	}
 }
 

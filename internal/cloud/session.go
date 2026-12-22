@@ -130,8 +130,9 @@ func (s *Account) renew(ctx context.Context, held *session) (string, error) {
 	if s.current.Load() != held {
 		return "", notSignedIn()
 	}
-	switch domain.CodeOf(err) {
-	case domain.CodeServerRefused, domain.CodeNotSignedIn:
+	// Only a refusal of the refresh token itself ends the session: a server that answers with anything
+	// else may take the same token a minute later.
+	if domain.CodeOf(err) == domain.CodeNotSignedIn {
 		if err := s.forget(ctx, held.account.Server); err != nil {
 			return "", err
 		}

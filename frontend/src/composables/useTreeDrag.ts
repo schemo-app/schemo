@@ -119,7 +119,9 @@ export function useTreeDrag<R extends DraggableRow = DraggableRow>(options: Tree
   }
 
   function onKeyDown(e: KeyboardEvent): void {
-    if (e.key === 'Escape' && (drag.value || pending)) endDrag(false)
+    if (e.key !== 'Escape' || !(drag.value || pending)) return
+    e.preventDefault()
+    endDrag(false)
   }
 
   function press(e: PointerEvent, row: R): void {

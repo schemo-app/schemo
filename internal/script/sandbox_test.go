@@ -29,7 +29,7 @@ func (f *fakeVars) with(scope domain.VarScope, name string, value string) *fakeV
 func (f *fakeVars) Lookup(scope domain.VarScope, name string) (string, bool, error) {
 	if scope == domain.ScopeRun {
 		for _, one := range []domain.VarScope{domain.ScopeRun, domain.ScopeEnvironment,
-			domain.ScopeGlobals} {
+			domain.ScopeCollection, domain.ScopeGlobals} {
 			if value, ok := f.values[one][name]; ok {
 				return value, true, nil
 			}
@@ -48,6 +48,11 @@ func (f *fakeVars) Set(scope domain.VarScope, name string, value string) error {
 		f.values[scope] = map[string]string{}
 	}
 	f.values[scope][name] = value
+	return nil
+}
+
+func (f *fakeVars) Unset(scope domain.VarScope, name string) error {
+	delete(f.values[scope], name)
 	return nil
 }
 
@@ -84,11 +89,13 @@ func run(
 	if scope == domain.ScriptPost {
 		in.Response = answer()
 	}
-	return NewEngine().Run(in), asked, vars
+	return NewEngine().Run(t.Context(), in), asked, vars
 }
 
 func TestAScriptThatRunsSaysWhatItDid(t *testing.T) {
+	// It waits for the clock to move: on Windows a quick script starts and ends on one tick.
 	report, _, _ := run(t, domain.ScriptPost, `
+		for (const began = Date.now(); Date.now() - began < 2;) {}
 		console.log('inspecting', {code: pm.response.code});
 		pm.test('status 200', function () {
 			pm.expect(pm.response.code).to.equal(200);
@@ -317,18 +324,18 @@ func TestAScriptThatDoesNotParseIsAReport(t *testing.T) {
 // the prelude was built on is gone by the time the script runs.
 func TestThereIsNoWayOutOfTheSandbox(t *testing.T) {
 	report, _, _ := run(t, domain.ScriptPre, `
-		const names = ['require', 'process', 'fetch', 'XMLHttpRequest', 'setTimeout', 'setInterval',
+		const names = ['process', 'fetch', 'XMLHttpRequest', 'setTimeout', 'setInterval',
 		               'WebSocket', 'importScripts', '__bridge'];
 		const found = names.filter(function (name) { return typeof globalThis[name] !== 'undefined'; });
 		pm.test('no way out', function () { pm.expect(found).to.eql([]); });
+		pm.test('no modules', function () { try { require('fs'); } catch (error) { return; } throw new Error('fs'); });
 	`)
 
 	if !report.OK {
 		t.Fatalf("report = %+v, want the script to run", report)
 	}
-	if len(report.Tests) != 1 || !report.Tests[0].Passed {
-		t.Errorf("tests = %+v, want the sandbox to have nothing in it: %s", report.Tests,
-			report.Tests[0].Error)
+	if len(report.Tests) != 2 || !report.Tests[0].Passed || !report.Tests[1].Passed {
+		t.Errorf("tests = %+v, want the sandbox to have nothing in it", report.Tests)
 	}
 }
 
@@ -337,7 +344,7 @@ func TestAScriptThatNeverFinishesIsStopped(t *testing.T) {
 	// The limit is a field so that watching it work does not cost five seconds.
 	engine.within = 50 * time.Millisecond
 
-	report := engine.Run(domain.ScriptInput{
+	report := engine.Run(t.Context(), domain.ScriptInput{
 		Scope:     domain.ScriptPre,
 		Source:    `while (true) { }`,
 		Request:   request(),
@@ -357,7 +364,7 @@ func TestAScriptCannotCatchItsOwnDeadline(t *testing.T) {
 	engine := NewEngine()
 	engine.within = 50 * time.Millisecond
 
-	report := engine.Run(domain.ScriptInput{
+	report := engine.Run(t.Context(), domain.ScriptInput{
 		Scope:     domain.ScriptPre,
 		Source:    `try { while (true) { } } catch (error) { console.log('caught'); }`,
 		Request:   request(),
@@ -484,7 +491,7 @@ func TestVariablesAreScopedAndWrittenBack(t *testing.T) {
 		with(domain.ScopeEnvironment, "base", "https://api.example.com").
 		with(domain.ScopeGlobals, "token", "from-globals")
 
-	report := NewEngine().Run(domain.ScriptInput{
+	report := NewEngine().Run(t.Context(), domain.ScriptInput{
 		Scope: domain.ScriptPost,
 		Source: `
 			// Read before writing so the assertion verifies scope precedence.
@@ -533,7 +540,7 @@ func TestAVariableThatCannotBeWrittenIsThrown(t *testing.T) {
 	vars := newFakeVars()
 	vars.refuse[domain.ScopeEnvironment] = "read-only environment"
 
-	report := NewEngine().Run(domain.ScriptInput{
+	report := NewEngine().Run(t.Context(), domain.ScriptInput{
 		Scope: domain.ScriptPre,
 		Source: `try { pm.environment.set('token',
 			'1'); } catch (error) { console.log(error.message); }`,
@@ -600,7 +607,7 @@ func TestAByteBodyIsNotShownToAScript(t *testing.T) {
 		asked := request()
 		asked.BodyKind = want.kind
 
-		report := NewEngine().Run(domain.ScriptInput{
+		report := NewEngine().Run(t.Context(), domain.ScriptInput{
 			Scope:     domain.ScriptPre,
 			Source:    `__seen = pm.request.body;`,
 			Request:   asked,

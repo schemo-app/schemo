@@ -54,7 +54,9 @@ func parseRPCAddress(raw string) (rpcTarget, error) {
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" ||
 		parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") {
-		return rpcTarget{}, errors.New("gRPC address must be a host and port")
+		return rpcTarget{}, failure{
+			error: errors.New("gRPC address must be a host and port"), code: domain.CodeInvalidAddress,
+		}
 	}
 	target := rpcTarget{host: parsed.Hostname(), port: parsed.Port()}
 	switch parsed.Scheme {
@@ -64,7 +66,9 @@ func parseRPCAddress(raw string) (rpcTarget, error) {
 		target.port = cmp.Or(target.port, "443")
 		target.secure = true
 	default:
-		return rpcTarget{}, fmt.Errorf("unsupported gRPC scheme %q", parsed.Scheme)
+		return rpcTarget{}, failure{
+			error: fmt.Errorf("unsupported gRPC scheme %q", parsed.Scheme), code: domain.CodeInvalidAddress,
+		}
 	}
 	return target, nil
 }
@@ -84,6 +88,9 @@ func rpcClient(raw string, cfg EngineConfig) (*grpc.ClientConn, error) {
 		tlsConfig := tlsConfigFor(cfg)
 		if tlsConfig == nil {
 			tlsConfig = &tls.Config{}
+		}
+		if err := rpcCertificate(cfg, target, tlsConfig); err != nil {
+			return nil, err
 		}
 		creds = credentials.NewTLS(tlsConfig)
 	}
@@ -173,22 +180,21 @@ func (e *Engine) callRPC(ctx context.Context, spec Request, cfg EngineConfig, st
 
 	service, method, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(spec.rpc.method), "/"), "/")
 	if !ok || !protoreflect.FullName(service).IsValid() || !protoreflect.Name(method).IsValid() {
-		response.Error = "choose a gRPC method in service/Method form"
-		return response
+		return failed(response, errors.New("choose a gRPC method in service/Method form"))
 	}
 	ctx, err := rpcContext(ctx, spec.Headers)
 	if err != nil {
-		return stopped(response, err)
+		return failed(response, err)
 	}
 	client, err := rpcClient(spec.URL, cfg)
 	if err != nil {
-		return stopped(response, err)
+		return failed(response, err)
 	}
 	defer client.Close()
 
 	descriptor, resolver, err := resolveRPCMethod(ctx, client, spec, service, method)
 	if err != nil {
-		return stopped(response, err)
+		return failed(response, err)
 	}
 
 	input := dynamicpb.NewMessage(descriptor.Input())
@@ -197,7 +203,7 @@ func (e *Engine) callRPC(ctx context.Context, spec Request, cfg EngineConfig, st
 		body = "{}"
 	}
 	if err := (protojson.UnmarshalOptions{Resolver: resolver}).Unmarshal([]byte(body), input); err != nil {
-		return stopped(response, fmt.Errorf("gRPC request JSON: %w", err))
+		return failed(response, fmt.Errorf("gRPC request JSON: %w", err))
 	}
 	output := dynamicpb.NewMessage(descriptor.Output())
 	path := "/" + service + "/" + method
@@ -213,18 +219,27 @@ func (e *Engine) callRPC(ctx context.Context, spec Request, cfg EngineConfig, st
 			var encodeErr error
 			response.Body, response.BodyTruncated, encodeErr = rpcAnswer(jsonWriter, output, limit)
 			if encodeErr != nil {
-				return stopped(response, encodeErr)
+				return failed(response, encodeErr)
 			}
 		}
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
-		return stopped(response, ctx.Err())
+		return failed(response, ctx.Err())
 	}
 	code := status.Code(err)
 	response.Status, response.StatusText = int(code), code.String()
 	response.Headers = rpcHeaders(headers, trailers)
-	if err != nil {
-		response.Error = rpcHint(status.Convert(err).Message(), spec.URL)
+	if err == nil {
+		return response
+	}
+	response.Error = rpcHint(status.Convert(err).Message(), spec.URL)
+	switch unreached, isOurs := rpcFailure(err); {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		response.Failure = &domain.Failure{Code: domain.CodeTimedOut}
+	case isOurs:
+		// gRPC words its own dial failure as a status; no server said it.
+		response.Failure = &domain.Failure{Code: unreached}
+		response.Status, response.StatusText = 0, ""
 	}
 	return response
 }

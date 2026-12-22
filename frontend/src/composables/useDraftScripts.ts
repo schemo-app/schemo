@@ -73,6 +73,17 @@ export function useDraftScripts(level: () => string | null) {
     if (saved !== undefined) await readChain(id, saved)
   }
 
+  /** Gives another request the scripts held here: the one they belong to is gone. */
+  async function copyScripts(id: string) {
+    const own = scripts.value
+    if (!own) return
+    const saved = await callOrToast(ScriptsService.SaveScripts(id, own), 'request.editFailed')
+    if (saved !== undefined && own.captures?.length) {
+      await callOrToast(ScriptsService.SaveCaptures(id, own.captures), 'request.editFailed')
+    }
+    if (saved !== undefined && level() === id) await loadScripts()
+  }
+
   function inheritedScript(scope: 'pre' | 'post'): { text: string; name: string } | null {
     const own = level()
     for (let i = chain.value.length - 1; i >= 0; i -= 1) {
@@ -85,5 +96,5 @@ export function useDraftScripts(level: () => string | null) {
     return null
   }
 
-  return { scriptsFor, scripts, chain, captures, loadScripts, saveScripts, appendPostScript, saveCaptures, inheritedScript }
+  return { scriptsFor, scripts, chain, captures, loadScripts, saveScripts, appendPostScript, saveCaptures, inheritedScript, copyScripts }
 }

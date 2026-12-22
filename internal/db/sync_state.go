@@ -133,9 +133,13 @@ func agreed(
 	version int32,
 ) error {
 	if domain.ThroughHistory(kind) {
-		// A record and a run carry no version: history is a log, and what it says about one of them
-		// is whether it was filed and not which version of it won.
-		return nil
+		// A record and a run carry no version: history is a log. A record is marked as filed until the
+		// log gives its number, since one the server lacks is the only copy.
+		_, err := tx.ExecContext(ctx, `
+		UPDATE records
+		SET remote_seq = max(remote_seq, 1)
+		WHERE id = ?`, entityID)
+		return err
 	}
 	if kind == domain.EntityWorkspace {
 		_, err := tx.ExecContext(ctx, `UPDATE workspaces SET version = ? WHERE id = ?`, version, workspaceID)

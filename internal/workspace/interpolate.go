@@ -42,7 +42,7 @@ func tokens(text string) []token {
 		}
 		close += i + 2
 		name := strings.TrimSpace(text[i+2 : close])
-		if !domain.IsVariableName(name) {
+		if !domain.IsVariableReference(name) {
 			i += 2
 			continue
 		}
@@ -109,7 +109,7 @@ func missing(resolve lookup, texts ...string) []string {
 	seen := map[string]bool{}
 	for _, text := range texts {
 		for _, t := range tokens(text) {
-			if _, ok := resolve(t.name); ok || seen[t.name] {
+			if _, ok := resolve(t.name); ok || seen[t.name] || domain.IsDynamicVariable(t.name) {
 				continue
 			}
 			seen[t.name] = true

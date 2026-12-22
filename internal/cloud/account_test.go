@@ -752,7 +752,7 @@ func TestARefusedRefreshEndsTheAccountHere(t *testing.T) {
 	signedIn(t, account)
 
 	// The server says this refresh token is no good: the account was ended somewhere else.
-	server.refreshErr = domain.Refuse(domain.CodeServerRefused, nil, nil)
+	server.refreshErr = domain.Refuse(domain.CodeNotSignedIn, domain.ErrNotAllowed, nil)
 	expired(account)
 
 	_, err := account.Sessions(context.Background())
@@ -767,6 +767,30 @@ func TestARefusedRefreshEndsTheAccountHere(t *testing.T) {
 	state := notifier.until(t, func(state AccountStatus) bool { return !state.SignedIn && state.Failure != nil })
 	if state.Failure.Code != domain.CodeSessionEnded {
 		t.Errorf("the refusal is %+v, want the window told why the session ended", state.Failure)
+	}
+}
+
+// A server that refuses for a reason of its own, or is not there, says nothing of the refresh token.
+func TestAnAnswerThatIsNotAboutTheTokenKeepsTheAccount(t *testing.T) {
+	for _, code := range []domain.Code{domain.CodeServerRefused, domain.CodeServerUnreachable} {
+		t.Run(string(code), func(t *testing.T) {
+			account, store, server, _, _ := newAccount(t)
+			signedIn(t, account)
+			server.refreshErr = domain.Refuse(code, nil, nil)
+			expired(account)
+
+			if _, err := account.Sessions(t.Context()); domain.CodeOf(err) != code {
+				t.Errorf("Sessions = %v, want %s", err, code)
+			}
+			if saved, token := store.saved(); saved.UserID == "" || token == "" {
+				t.Errorf("kept %+v with token %q, want the session kept", saved, token)
+			}
+
+			server.refreshErr = nil
+			if _, err := tokenOf(t.Context(), account); err != nil {
+				t.Errorf("the next call = %v, want the token renewed", err)
+			}
+		})
 	}
 }
 

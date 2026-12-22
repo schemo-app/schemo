@@ -32,6 +32,7 @@ export const COMMANDS: readonly Command[] = [
 
   { id: 'newTab', group: 'shortcuts.groups.tabs', label: 'shortcuts.cmd.newTab', combo: 'mod+T' },
   { id: 'closeTab', group: 'shortcuts.groups.tabs', label: 'shortcuts.cmd.closeTab', combo: 'mod+W' },
+  { id: 'reopenTab', group: 'shortcuts.groups.tabs', label: 'shortcuts.cmd.reopenTab', combo: 'mod+shift+T' },
   { id: 'closeOthers', group: 'shortcuts.groups.tabs', label: 'shortcuts.cmd.closeOthers', combo: 'mod+alt+W' },
 
   { id: 'find', group: 'shortcuts.groups.response', label: 'shortcuts.cmd.find', combo: 'mod+F' },

@@ -109,11 +109,16 @@ export function useAppMenu() {
           [
             row('save', 'appMenu.item.save', () => void saveRequest.trigger(), {
               combo: combo('save'),
-              disabled: !tabs.pane || tabs.pane.bound,
+              // A saved request is written in place, once there is something to write.
+              disabled: !tabs.pane || (tabs.pane.bound && !tabs.pane.dirty),
             }),
             row('closeTab', 'appMenu.item.closeTab', () => void tabs.close(tabs.activeId), {
               combo: combo('closeTab'),
               disabled: !tabs.activeId,
+            }),
+            row('reopenTab', 'appMenu.item.reopenTab', () => tabs.reopenClosed(), {
+              combo: combo('reopenTab'),
+              disabled: !tabs.canReopen,
             }),
           ],
           [

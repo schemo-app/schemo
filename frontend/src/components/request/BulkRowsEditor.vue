@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId, useTemplateRef, watch } from 'vue'
-import { mergeRows, parseRows, rowsToText, toggleRows } from '../../lib/bulkRows'
+import { followRows, parseRows, rowsToText, toggleRows } from '../../lib/bulkRows'
 import type { Row } from '../../../bindings/schemo/internal/domain'
 import { usePlatform } from '../../composables/usePlatform'
 import { tokenSegments } from '../../lib/vars'
@@ -16,6 +16,8 @@ const hintId = useId()
 const editor = useTemplateRef<HTMLTextAreaElement>('editor')
 const text = ref(rowsToText(rows))
 let appliedText = text.value
+// The rows the text stood for last: a line is told apart by the row it was, not by its name alone.
+let appliedRows: Row[] = rows
 const scrollLeft = ref(0)
 const parsed = computed(() => parseRows(text.value))
 const invalid = computed(() => parsed.value.errorLine !== null)
@@ -37,7 +39,8 @@ function apply(focus = true): boolean {
         return false
     }
     if (text.value !== appliedText) {
-        emit('apply', mergeRows(parsed.value.rows, rows))
+        appliedRows = followRows(parsed.value.rows, appliedRows)
+        emit('apply', appliedRows)
         appliedText = text.value
     }
     return true

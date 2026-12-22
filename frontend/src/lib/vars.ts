@@ -43,7 +43,10 @@ export interface UrlPiece {
   start: number
 }
 
-const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
+const NAME_RE = /^[A-Za-z_][A-Za-z0-9_.-]*$/
+
+/** Names the app answers itself, with a new value for each place they stand in. */
+export const DYNAMIC_VARIABLES = ['$guid', '$randomUUID', '$timestamp', '$isoTimestamp', '$randomInt']
 
 /** Validates whether a given string is a valid variable name. */
 export function isVariableName(name: string): boolean {
@@ -69,7 +72,7 @@ export function parseTokens(text: string): Token[] {
       break
     }
     const name = text.slice(i + 2, close).trim()
-    if (!NAME_RE.test(name)) {
+    if (!NAME_RE.test(name.replace(/^\$/, ''))) {
       i += 2
       continue
     }

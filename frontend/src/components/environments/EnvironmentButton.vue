@@ -25,7 +25,7 @@ const envDotStyle = computed(() => {
       <DropdownMenuTrigger as-child>
         <button type="button" class="env-btn" :title="t('titlebar.environment', { name: activeEnvName })">
           <span class="env-dot" :style="envDotStyle"></span>
-          <span class="cap-line">{{ activeEnvName }}</span>
+          <span class="env-name cap-line">{{ activeEnvName }}</span>
           <Icon name="ChevronDown" :size="9" :stroke-width="2.8" class="env-caret" />
         </button>
       </DropdownMenuTrigger>
@@ -55,6 +55,12 @@ const envDotStyle = computed(() => {
   font-size: var(--text-13);
 }
 
+@media (max-width: 1100px) {
+  .env-btn {
+    max-width: 8rem;
+  }
+}
+
 .env-btn:hover,
 .env-btn[data-state='open'] {
   background: var(--bg-hover);
@@ -64,6 +70,10 @@ const envDotStyle = computed(() => {
   @apply flex-none rounded-full;
   width: 0.4375rem;
   height: 0.4375rem;
+}
+
+.env-name {
+  @apply min-w-0 truncate;
 }
 
 .env-caret {

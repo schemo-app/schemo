@@ -14,6 +14,10 @@ func renderCurl(in commandInput, lined bool) (string, []Omission) {
 	if in.method != "GET" {
 		head += " -X " + in.method
 	}
+	// curl reads these as a set or a range of addresses to go through.
+	if strings.ContainsAny(in.url, "[]{}") {
+		head += " -g"
+	}
 	lines := []string{head}
 	for _, h := range in.headers {
 		lines = append(lines, "-H "+shellQuote(h.Name+": "+h.Value))

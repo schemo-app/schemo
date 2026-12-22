@@ -385,3 +385,28 @@ func TestChangesAreAnnouncedOnlyWhenSomethingChanged(t *testing.T) {
 		t.Errorf("heard = %v, want %v", heard, want)
 	}
 }
+
+// The window draws a withheld secret as dots. Dots that come back as a value are a mistake of the
+// window's, and taking them would lose the secret.
+func TestTheMaskIsNeverTakenAsAValue(t *testing.T) {
+	s, _ := newEnvironments(t)
+	id := mustCreate(t, s, "Local")
+	scope := domain.EnvScope{Environment: id}
+	fill(t, s, id, secret("tok", "token", "s3cret"))
+
+	masked := domain.SecretMask
+	refused := map[string]error{
+		"a list":     s.SaveVariables(t.Context(), scope, []domain.Variable{text("new", "token2", masked)}),
+		"a new row":  s.AddVariable(t.Context(), scope, text("new", "token2", masked), -1),
+		"one edited": s.UpdateVariable(t.Context(), scope, "tok", VariablePatch{Value: &masked}),
+	}
+	for name, err := range refused {
+		var failure *domain.Failure
+		if !errors.As(err, &failure) || failure.Code != domain.CodeValueMasked {
+			t.Errorf("%s: %v, want %s", name, err, domain.CodeValueMasked)
+		}
+	}
+	if value, err := s.Reveal(t.Context(), "tok"); err != nil || value != "s3cret" {
+		t.Errorf("the secret is %q, %v after the refusals", value, err)
+	}
+}

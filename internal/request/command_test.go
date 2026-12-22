@@ -108,6 +108,9 @@ func TestEncodeQueryKeepsWhatTheUrlIsMadeOf(t *testing.T) {
 		"filter[id][in]":  "filter[id][in]",
 		"{{token}}":       "{{token}}",
 		"one two":         "one+two",
+		"{{ a-b.c }} d":   "{{ a-b.c }}+d",
+		"{{$guid}}":       "{{$guid}}",
+		`{{"a": 1}}`:      "%7B%7B%22a%22%3A+1%7D%7D",
 		"é":               "%C3%A9",
 		"a&b=c":           "a%26b%3Dc",
 		"100%":            "100%25",
@@ -133,11 +136,11 @@ func TestTheJarWinsTheCookieHeader(t *testing.T) {
 		Headers: []domain.Row{{ID: "h1", Name: "Cookie", Value: "typed=1", Enabled: true}},
 	}
 
-	if got := collectParts(draft, "jar=2").headers; len(got) != 0 {
+	if got := collectParts(draft).withJar("jar=2").headers; len(got) != 0 {
 		t.Errorf("headers = %+v, want the typed Cookie row dropped", got)
 	}
 	// With nothing in the jar there is nothing to win over, and the row is what the request sends.
-	got := collectParts(draft, "").headers
+	got := collectParts(draft).headers
 	if len(got) != 1 || got[0].Name != "Cookie" || got[0].Value != "typed=1" {
 		t.Errorf("headers = %+v, want the typed Cookie kept", got)
 	}

@@ -312,7 +312,7 @@ func (r *reader) parameter(node *domain.CollectionNode, param parameter, address
 			Name: name, Value: value, Enabled: param.Required, Description: description, Schema: new(described),
 		})
 		if param.Required {
-			*query = append(*query, name+"="+value)
+			*query = append(*query, domain.EncodeQuery(name)+"="+domain.EncodeQuery(value))
 		}
 	case "header":
 		node.Headers = append(node.Headers, domain.Row{

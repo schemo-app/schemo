@@ -42,9 +42,11 @@ var (
 	promptRe = regexp.MustCompile("^(?:\\$" + spaceClass + "+|PS" + spaceClass + "[^>\n]*>" +
 		spaceClass + "*|>" + spaceClass + "+|" + cursorChar + spaceClass + "+)+")
 
-	crlfRe       = regexp.MustCompile(`\r\n?`)
-	sudoRe       = regexp.MustCompile("^sudo" + spaceClass + "+")
-	trailingFDRe = regexp.MustCompile(spaceClass + "+[0-9]+" + spaceClass + "*$")
+	crlfRe = regexp.MustCompile(`\r\n?`)
+	sudoRe = regexp.MustCompile("^sudo" + spaceClass + "+")
+	// caretQuotedRe is a command whose first quote is escaped the way cmd escapes it.
+	caretQuotedRe = regexp.MustCompile("^[^\"']*[" + spaceInner + "]\\^\"")
+	trailingFDRe  = regexp.MustCompile(spaceClass + "+[0-9]+" + spaceClass + "*$")
 )
 
 // cursorChar is the `❯` of a fancy shell prompt.
@@ -91,7 +93,28 @@ func normalizeInput(text string) string {
 	text = crlfRe.ReplaceAllString(text, "\n")
 	text = promptRe.ReplaceAllString(text, "")
 	text = sudoRe.ReplaceAllString(text, "")
+	if caretQuotedRe.MatchString(text) {
+		text = dropCarets(text)
+	}
 	return stripRedirection(text)
+}
+
+// dropCarets undoes how a command is written for cmd, where a caret stands before every character cmd would
+// act on, the quotes included. A caret at the end of a line joins it to the next.
+func dropCarets(text string) string {
+	var out strings.Builder
+	for i := 0; i < len(text); i++ {
+		if text[i] == '^' {
+			i++
+			if byteAt(text, i) == '\n' {
+				i++
+			}
+		}
+		if i < len(text) {
+			out.WriteByte(text[i])
+		}
+	}
+	return out.String()
 }
 
 // The cut lands after the file descriptor number that `2>&1` and `2> out` leave behind, and a
@@ -100,8 +123,19 @@ func stripRedirection(text string) string {
 	i := 0
 	for i < len(text) {
 		c := text[i]
-		if c == '\'' || c == '"' {
-			if r, ok := readQuoted(text, i); ok {
+		read := readQuoted
+		switch {
+		case c == '\'' || c == '"':
+		case c == '$' && byteAt(text, i+1) == '\'':
+			read = readAnsiC
+		case c == '\\' && i+1 < len(text):
+			i += 1 + runeSize(text, i+1)
+			continue
+		default:
+			read = nil
+		}
+		if read != nil {
+			if r, ok := read(text, i); ok {
 				i = r.next
 			} else {
 				i++

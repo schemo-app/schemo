@@ -6,6 +6,7 @@ import { useCollectionsStore } from '../../stores/collections'
 import { useVarContext } from '../../composables/useVarContext'
 import { findCollection } from '../../lib/collectionTree'
 import { hoveredVar } from '../../lib/varPeek'
+import { DYNAMIC_VARIABLES } from '../../lib/vars'
 import { usePlatform } from '../../composables/usePlatform'
 import { t } from '../../i18n'
 
@@ -22,8 +23,12 @@ const root = useTemplateRef<HTMLElement>('root')
 const resolved = computed(() => environments.resolveVariable(name, context.value))
 const label = computed(() => text ?? `{{${name}}}`)
 
+// Answered by the app itself, so there is nothing to open in the editor.
+const dynamic = computed(() => DYNAMIC_VARIABLES.includes(name))
+
 // A secret's value is never drawn.
 const value = computed(() => {
+  if (dynamic.value) return t('varToken.dynamic')
   if (!resolved.value) return t('varToken.unknown')
   if (resolved.value.kind === 'secret') return t('varToken.secretHidden')
   return resolved.value.value || t('varToken.empty')
@@ -59,7 +64,7 @@ const open = computed(() => root.value !== null && hoveredVar.value === root.val
       <span
         ref="root"
         class="var-token"
-        :class="{ unknown: !resolved }"
+        :class="{ unknown: !resolved && !dynamic }"
         :data-var="name"
         :data-source="resolved?.source ?? ''"
         :data-collection="context.collection"
@@ -69,7 +74,7 @@ const open = computed(() => root.value !== null && hoveredVar.value === root.val
     <span class="var-tip">
       <span class="var-tip-value">{{ value }}</span>
       <span v-if="where" class="var-tip-meta">{{ where }}</span>
-      <span class="var-tip-meta">{{ t('varToken.hint', { modifier }) }}</span>
+      <span v-if="!dynamic" class="var-tip-meta">{{ t('varToken.hint', { modifier }) }}</span>
     </span>
   </Tooltip>
 </template>

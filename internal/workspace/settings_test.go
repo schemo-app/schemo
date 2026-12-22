@@ -43,9 +43,12 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	db := dbtest.New(t)
 	f := &fixture{db: db, heard: &heard{}}
-	f.Settings = NewSettings(db, f.heard, nil, platform.NewFileReader(), func(string) (string, error) { return f.picked, nil })
+	f.Settings = NewSettings(db, f.heard, nil, platform.NewFileReader(), nil, f)
 	return f
 }
+
+func (f *fixture) PickRootCertificate(string) (string, error)   { return f.picked, nil }
+func (f *fixture) PickClientCertificate(string) (string, error) { return f.picked, nil }
 
 func (f *fixture) save(t *testing.T, patch string) (domain.Settings, error) {
 	t.Helper()

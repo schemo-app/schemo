@@ -156,7 +156,7 @@ func applyPostData(node *domain.CollectionNode, from *postData, doc *domain.Docu
 	case mime == domain.MediaForm && from.Text == "":
 		parts := make([]string, 0, len(from.Params))
 		for _, param := range from.Params {
-			parts = append(parts, param.Name+"="+param.Value)
+			parts = append(parts, domain.EncodeQuery(param.Name)+"="+domain.EncodeQuery(param.Value))
 		}
 		node.SetBody(from.MimeType, strings.Join(parts, "&"))
 	default:

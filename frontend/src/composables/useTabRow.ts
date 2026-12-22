@@ -1,14 +1,13 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import { tryOnScopeDispose, useEventListener, useMutationObserver, useResizeObserver, useTimeoutFn } from '@vueuse/core'
-import { askedWidth, carryTo, fitWidths, freezeWidths, settleOffset } from '../lib/tabWidths'
+import { askedWidth, carryTo, fitWidths, freezeWidths, owedWidth, settleOffset } from '../lib/tabWidths'
 
 const COMPACT_W = 32
 const GAP = 2
 const TOOLS_ROOM = 50
 const OVERFLOW_ROOM = 56
-// At a 16px root. Tabs go to the overflow menu before one would get less than this, or than it asks
-// where that is less; short of that they only shrink.
-const OWED = 120
+// The close button and the gap before it.
+const CLOSE_ROOM = 27
 
 /** A tab as the row sizes it. */
 export interface RowTab {
@@ -25,8 +24,12 @@ export interface TabSlot {
   width: number
   /** Narrower than it asks: its title fades out. */
   cut: boolean
+  /** The whole title fits as long as nothing stands after it. */
+  whole: boolean
   tiny: boolean
   compact: boolean
+  /** Too narrow for the title and a close button side by side. */
+  narrow: boolean
 }
 
 interface Carry {
@@ -111,7 +114,7 @@ export function useTabRow(opts: {
     const movable = all.filter((tab) => !tab.compact)
     const { unit, widths: wants } = asked.value
     const askedOf = (id: string) => wants.get(id) ?? 0
-    const owed = (id: string) => Math.min(askedOf(id), OWED * unit)
+    const owed = (id: string) => owedWidth(askedOf(id), unit)
     const room = Math.max(0, (stripW.value || 900) - TOOLS_ROOM - pins.length * (COMPACT_W + GAP) - (pins.length ? 19 : 0))
     const overflowing = movable.reduce((total, tab) => total + owed(tab.id), 0) > room
     const available = Math.max(0, room - (overflowing ? OVERFLOW_ROOM : 0))
@@ -133,7 +136,7 @@ export function useTabRow(opts: {
     const fit = fitWidths(order.map(askedOf), available, unit, order.map((id) => held?.[id]))
     const slots = new Map<string, TabSlot>(order.map((id, i) => {
       const width = fit.widths[i]
-      return [id, { width: width - GAP, cut: fit.cut[i], tiny: width < 60 * unit, compact: width < 96 * unit }]
+      return [id, { width: width - GAP, cut: fit.cut[i], whole: width + CLOSE_ROOM * unit >= askedOf(id), tiny: width < 60 * unit, compact: width < 96 * unit, narrow: width < 132 * unit }]
     }))
     return {
       ids: new Set([...pins.map((tab) => tab.id), ...order]),
@@ -229,7 +232,9 @@ export function useTabRow(opts: {
   })
   useEventListener(window, 'pointercancel', cancel)
   useEventListener(window, 'keydown', (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && held) cancel()
+    if (e.key !== 'Escape' || !held) return
+    e.preventDefault()
+    cancel()
   })
   tryOnScopeDispose(cancel)
 

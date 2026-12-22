@@ -22,6 +22,7 @@ export function useGlobalShortcuts(): void {
     ['history', () => void tabs.openHistory()],
     ['newTab', () => void tabs.newTab()],
     ['closeTab', () => tabs.activeId && void tabs.close(tabs.activeId)],
+    ['reopenTab', () => tabs.reopenClosed()],
     ['closeOthers', () => tabs.activeId && void tabs.closeOthers(tabs.activeId)],
     ['settings', () => System.ShowSettings('')],
     ['sidebar', toggleSidebar],

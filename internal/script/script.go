@@ -1,5 +1,5 @@
-// Package script runs collection and request scripts in a goja sandbox with the `pm` API and no
-// network, files or timers.
+// Package script runs collection and request scripts in a goja sandbox with the `pm` API and no files or
+// timers. The only network is pm.sendRequest, which the sender of the request answers.
 package script
 
 import (
@@ -30,6 +30,8 @@ type Scripts struct {
 	// that wrote something have one.
 	mu   sync.Mutex
 	runs map[string]map[string]string
+	// collections are what scripts set for a collection, by the id of the outermost one.
+	collections map[string]map[string]collectionValue
 }
 
 // NewScripts takes the variables by workspace: a request runs its scripts in its own, which the
@@ -43,7 +45,7 @@ func NewScripts(
 ) *Scripts {
 	return &Scripts{
 		engine: engine, store: store, vars: vars, scope: scope, ids: ids,
-		runs: map[string]map[string]string{},
+		runs: map[string]map[string]string{}, collections: map[string]map[string]collectionValue{},
 	}
 }
 
@@ -106,7 +108,7 @@ func (s *Scripts) Before(
 		return false, err
 	}
 
-	vars := s.variables(ctx, workspace, pass.Run)
+	vars := s.variables(ctx, workspace, *pass)
 	skip := false
 	for _, level := range chain {
 		source := scriptSource(level, domain.ScriptPre)
@@ -137,7 +139,7 @@ func (s *Scripts) After(ctx context.Context, workspace string, pass domain.Scrip
 	if err != nil {
 		return
 	}
-	vars := s.variables(ctx, workspace, pass.Run)
+	vars := s.variables(ctx, workspace, pass)
 	for _, level := range chain {
 		// Captures are in place before the level's own code, which may read them.
 		if report, ok := s.applyCaptures(vars, pass, level); ok {
@@ -177,13 +179,26 @@ func (s *Scripts) script(
 	scope domain.ScriptScope,
 	source string,
 ) domain.ScriptRun {
-	report := s.engine.Run(domain.ScriptInput{
+	// A script can print a secret and then replace it, so both the old and the new one are hidden.
+	before, err := vars.stored.SecretHider(vars.ctx)
+	if err != nil {
+		return failed(s.ids(), at, level, scope, err)
+	}
+	report := s.engine.Run(vars.ctx, domain.ScriptInput{
 		Scope:     scope,
 		Source:    source,
 		Request:   at.Request,
 		Response:  at.Response,
 		Variables: vars,
+		NodeID:    at.NodeID,
+		Name:      at.Name,
+		Tools:     at.Tools,
 	})
+	after, err := vars.stored.SecretHider(vars.ctx)
+	if err != nil {
+		after = func(string) string { return "" }
+	}
+	hideSecrets(&report, func(text string) string { return after(before(text)) })
 	report.ID = s.ids()
 	report.RecordID = at.RecordID
 	report.NodeID = level.NodeID
@@ -192,18 +207,38 @@ func (s *Scripts) script(
 	return report
 }
 
+func failed(id string, at domain.ScriptPass, level Level, scope domain.ScriptScope, err error) domain.ScriptRun {
+	return domain.ScriptRun{
+		ID: id, RecordID: at.RecordID, NodeID: level.NodeID, Scope: scope, CreatedAt: time.Now().UnixMilli(),
+		Error: err.Error(), Logs: []domain.ScriptLog{}, Tests: []domain.TestResult{},
+	}
+}
+
+func hideSecrets(report *domain.ScriptRun, hide func(string) string) {
+	report.Error = hide(report.Error)
+	for i := range report.Logs {
+		report.Logs[i].Message = hide(report.Logs[i].Message)
+	}
+	for i := range report.Tests {
+		report.Tests[i].Name, report.Tests[i].Error = hide(report.Tests[i].Name), hide(report.Tests[i].Error)
+	}
+}
+
 var _ domain.VarStore = scriptVariables{}
 
 // Runner runs one script and returns its report. What leaves the sandbox (the request a pre-request
 // script changed, the variables it wrote) is what the engine put back where it found it.
 type Runner interface {
-	Run(in domain.ScriptInput) domain.ScriptRun
+	Run(ctx context.Context, in domain.ScriptInput) domain.ScriptRun
 }
 
 // Variables is the stored scopes a script reads and writes: the active environment and the globals.
 type Variables interface {
 	Variable(ctx context.Context, scope domain.VarScope, name string) (string, bool, error)
 	SetVariable(ctx context.Context, scope domain.VarScope, name string, value string) error
+	UnsetVariable(ctx context.Context, scope domain.VarScope, name string) error
+	// SecretHider hides the secret values of the scopes in a text.
+	SecretHider(ctx context.Context) (func(text string) string, error)
 	// Capture is SetVariable that can also hide the value.
 	Capture(
 		ctx context.Context, scope domain.VarScope, name string, value string, secret bool,

@@ -136,6 +136,34 @@ type Executor interface {
 type Screener interface {
 	Before(ctx context.Context, workspace string, pass *domain.ScriptPass) (bool, error)
 	After(ctx context.Context, workspace string, pass domain.ScriptPass)
+	// RunVariables are what the scripts of a run have set for its requests, and Forget lets them go.
+	RunVariables(run string) []domain.Variable
+	Forget(run string)
+	// CollectionVariables puts what scripts set for a collection into the variables of its levels.
+	CollectionVariables(levels domain.VarLevels) domain.VarLevels
+}
+
+// Outgoing is a request to send. Its texts are resolved while it is being sent, once the scripts before it
+// have run, so what those set reaches it.
+type Outgoing struct {
+	Protocol domain.Protocol
+	Node     string
+	Run      string
+	Agent    string
+	request  composed
+}
+
+// composed is a request resolved with the variables its scripts set for the run. seen is what the scripts
+// before it are shown; resolved is what goes out, given what they left of it or nil when none ran.
+type composed interface {
+	seen(ctx context.Context, run []domain.Variable) (SendInput, error)
+	resolved(ctx context.Context, run []domain.Variable, left *domain.ScriptRequest) (SendInput, error)
+	// called is a request the scripts make themselves, resolved with the variables this one has.
+	called(ctx context.Context, run []domain.Variable, call domain.ScriptCall) (SendInput, error)
+	fill(ctx context.Context, run []domain.Variable, text string) (string, error)
+	// levels are the variables above it, and name is what it is called.
+	levels() domain.VarLevels
+	name() string
 }
 
 // rendered is a request's texts: as they go out, or as history keeps them.
@@ -158,10 +186,8 @@ type SendInput struct {
 	BodyKind      domain.BodyKind
 	RecordOptions *domain.ReplayOptions
 
-	// values and levels are what the texts were filled from: a message of an open WebSocket is
-	// filled the same way, and a request a script rewrote is masked by them again.
+	// values are what the texts were filled from: a message of an open WebSocket is filled the same way.
 	values workspace.Values
-	levels domain.VarLevels
 
 	// Digest is a credential only the engine can answer with, once the server has asked.
 	Digest *domain.DigestCredentials

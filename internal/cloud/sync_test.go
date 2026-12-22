@@ -56,7 +56,9 @@ type fakeSyncServer struct {
 	records [][]string
 	runs    [][]string
 	retract []string
-	page    domain.Page
+	// keepsRecords is a server that answers a deletion without making it.
+	keepsRecords bool
+	page         domain.Page
 
 	namedPush   []string
 	namedRecord []string
@@ -71,6 +73,8 @@ type fakeSyncServer struct {
 	makeErr error
 
 	verdicts []domain.Verdict
+	// judge, when a test sets it, answers each pushed row instead of verdicts.
+	judge    func(domain.SyncEntity) domain.Verdict
 	outcomes []domain.RecordVerdict
 	// runOutcomes is what the server says of the runs of one Append, beside the records' own.
 	runOutcomes []domain.RecordVerdict
@@ -191,6 +195,13 @@ func (f *fakeSyncServer) Push(
 	if f.pushErr != nil {
 		return nil, f.pushErr
 	}
+	if f.judge != nil {
+		verdicts := make([]domain.Verdict, 0, len(entities))
+		for _, pushed := range entities {
+			verdicts = append(verdicts, f.judge(pushed.Entity))
+		}
+		return verdicts, nil
+	}
 	return f.verdicts, nil
 }
 
@@ -300,6 +311,9 @@ func (f *fakeSyncServer) Retract(
 ) (int, error) {
 	f.namedTake = append(f.namedTake, workspaceID)
 	f.retract = append(f.retract, ids...)
+	if f.keepsRecords {
+		return 0, nil
+	}
 	return len(ids), nil
 }
 
@@ -974,18 +988,65 @@ func TestAWorkspaceIsLeftAloneWhileNobodyIsSignedIn(t *testing.T) {
 // failure it is, so the loop backs off for it and the row counts the seconds. A round that ended
 // quietly would leave both of them waiting on the ten-minute interval.
 func TestARoundThatCouldNotReachTheServerIsNotAQuietOne(t *testing.T) {
-	engine, _, _, _ := newEngine(t)
-	engine.session = syncSession{refusal: domain.Refuse(domain.CodeServerUnreachable, nil, nil)}
+	for _, code := range []domain.Code{domain.CodeServerUnreachable, domain.CodeServerRefused} {
+		engine, _, _, _ := newEngine(t)
+		engine.session = syncSession{refusal: domain.Refuse(code, nil, nil)}
 
-	if err := engine.round(context.Background(), nil); err == nil {
-		t.Error("the round came back as if it had gone through")
+		if err := engine.round(context.Background(), nil); err == nil {
+			t.Errorf("%s: the round came back as if it had gone through", code)
+		}
+		state, err := engine.Status(context.Background())
+		if err != nil {
+			t.Fatalf("Status: %v", err)
+		}
+		if state.Failure == nil || state.Failure.Code != code {
+			t.Errorf("failure = %+v, want %s", state.Failure, code)
+		}
 	}
-	state, err := engine.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status: %v", err)
+}
+
+// Two devices may bring back one collection: the second push loses to a row that says the same, and
+// telling the person their edit was not kept would be untrue.
+func TestLosingToTheSameContentIsNoConflict(t *testing.T) {
+	for name, want := range map[string]bool{"the same": false, "Renamed elsewhere": true} {
+		engine, store, server, _ := newEngine(t)
+		saveCollection(t, store, workspaceA, "col-1")
+		server.judge = func(sent domain.SyncEntity) domain.Verdict {
+			sent.Version = 7
+			if name != "the same" {
+				sent.Name = name
+			}
+			return domain.Verdict{EntityID: sent.ID, Status: domain.PushSuperseded, Version: 7, Winner: &sent}
+		}
+
+		round(t, engine)
+
+		status, err := engine.Status(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := status.Conflict != nil; got != want {
+			t.Errorf("%s: conflict = %+v, want told %v", name, status.Conflict, want)
+		}
 	}
-	if state.Failure == nil || state.Failure.Code != domain.CodeServerUnreachable {
-		t.Errorf("failure = %+v, want the server being away", state.Failure)
+}
+
+// A server that keeps listing what it was told to delete ends the clearing instead of holding the round.
+func TestAClearingTheServerDoesNotMakeEndsTheRound(t *testing.T) {
+	engine, store, server, _ := newEngine(t)
+	if _, err := store.DeleteAllRecords(t.Context(), workspaceA); err != nil {
+		t.Fatal(err)
+	}
+	server.list = domain.RecordList{Records: []domain.Record{
+		{RecordSummary: domain.RecordSummary{ID: "stays"}},
+	}}
+	server.keepsRecords = true
+
+	if err := engine.round(t.Context(), nil); err == nil {
+		t.Error("the round went through with the history still on the server")
+	}
+	if cleared, err := store.HistoryCleared(t.Context(), remote); err != nil || cleared == 0 {
+		t.Errorf("the clearing is %d, %v, want it tried again by the next round", cleared, err)
 	}
 }
 

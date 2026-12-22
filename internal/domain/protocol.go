@@ -108,12 +108,14 @@ type StreamMessage struct {
 	Bytes     int    `json:"bytes"`
 }
 
-// ProtocolRecord is the protocol metadata kept beside the HTTP-compatible record fields.
+// ProtocolRecord is what an exchange keeps beside the HTTP-compatible record fields: the metadata of its
+// protocol, and what kind of trouble left it without an answer.
 type ProtocolRecord struct {
 	Protocol     Protocol       `json:"protocol,omitempty"`
 	Options      *ReplayOptions `json:"options,omitempty"`
 	Operation    string         `json:"operation,omitempty"`
 	MessageCount int            `json:"messageCount,omitzero"`
+	Failure      *Failure       `json:"failure,omitempty"`
 }
 
 // ReplayOptions keeps the settings needed to repeat an exchange from history.

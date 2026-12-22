@@ -184,7 +184,8 @@
     "deleteSheetEnvironmentsNote": "With variables and secrets",
     "deleteSheetRunsNote": "With their reports",
     "deleteSheetSettings": "Application settings",
-    "deleteSheetSettingsNote": "Theme, language and layout"
+    "deleteSheetSettingsNote": "Theme, language and layout",
+    "switchFailed": "Could not open the workspace: {error}"
   },
   "about": {
     "title": "About",
@@ -620,14 +621,16 @@
       "leftover": "some arguments were not understood — check the command’s flags"
     },
     "missingHeader": "Not defined — {n}",
-    "missingNote": "An empty string will be sent instead of the value.",
+    "missingNote": "The request is not sent without a value in its address; elsewhere the name goes out as written.",
     "missingWhere": {
       "urlPath": "URL · path",
       "urlQuery": "URL · query parameters",
       "body": "Body",
       "headers": "Headers · {field}",
       "auth": "Authorization"
-    }
+    },
+    "saveOutdatedTitle": "The saved request was changed elsewhere",
+    "pasteUndo": "Undo"
   },
   "response": {
     "cancelled": "The request was cancelled",
@@ -676,7 +679,6 @@
     "copyFailed": "Could not copy the request: {error}",
     "openFailed": "Could not open the record: {error}",
     "queryString": "String",
-    "error": "Error: {error}",
     "search": "Search ({shortcut})",
     "searchGeneric": "A key or a value",
     "searchHeaders": "A header name or a value",
@@ -755,7 +757,8 @@
       "empty": "No rows to display",
       "count": "{shown} of {total} rows"
     },
-    "waiting": "Waiting for the answer…"
+    "waiting": "Waiting for the answer…",
+    "copyFailure": "Copy the full error"
   },
   "cookies": {
     "title": "Cookies",
@@ -813,6 +816,7 @@
     "secretHidden": "value hidden · secret",
     "empty": "(empty)",
     "unknown": "No such variable",
+    "dynamic": "A new value every time it is used",
     "fromGlobals": "Global variables",
     "fromCollection": "Collection {collection}",
     "fromEnv": "Environment {env}",
@@ -942,6 +946,8 @@
     "clearShown": "The shown requests",
     "clearOlder": "Yesterday and older",
     "clearAll": "The whole history",
+    "clearsDevices": "It is removed from the server and from every device this workspace syncs with.",
+    "clearsTeam": "It is removed for the whole team: from the server and from every member’s devices.",
     "clearedShown": "Shown requests deleted · {n}",
     "clearedOlder": "Older requests deleted · {n}",
     "clearedAll": "History cleared · {n}",
@@ -1087,7 +1093,8 @@
       "closeTab": "Close the tab",
       "closeOthers": "Close the other tabs",
       "find": "Search the response",
-      "inspector": "Response node actions"
+      "inspector": "Response node actions",
+      "reopenTab": "Reopen the closed tab"
     }
   },
   "browser": {
@@ -1381,7 +1388,12 @@
     "varEnvironment": "Environment",
     "varReplaced": "Replaced “{name}” in “{where}”",
     "varReplaceTitle": "Replace “{name}” in “{where}”?",
-    "varReplaceSub": "A variable with this name already exists, its value will be replaced."
+    "varReplaceSub": "A variable with this name already exists, its value will be replaced.",
+    "newerTitle": "“{name}” was changed elsewhere",
+    "newerHint": "It was changed since you began editing. Saving replaces that version with yours.",
+    "newerReplace": "Replace with mine",
+    "newerReload": "Load the new version",
+    "saveNoCollections": "There are no collections yet. Saving creates one with this request in it."
   },
   "callouts": {
     "note": "Note",
@@ -1532,7 +1544,7 @@
     "new": "New environment",
     "value": "Value",
     "nameRequired": "A name is required",
-    "nameInvalid": "Only Latin letters, digits and the underscore — and it cannot start with a digit.",
+    "nameInvalid": "Only Latin letters, digits, underscores, dashes and dots, starting with a letter or an underscore.",
     "nameTakenGlobals": "That name is already in the globals",
     "nameTakenHere": "That name is already in this environment",
     "showValue": "Show the value",
@@ -1570,7 +1582,7 @@
     "allowChanges": "Allow changes",
     "deleteEnv": "Delete environment",
     "manage": "Manage environments…",
-    "nameInvalidLine": "“{name}”: Latin letters, digits and underscores only, not starting with a digit",
+    "nameInvalidLine": "“{name}”: only Latin letters, digits, underscores, dashes and dots, starting with a letter or an underscore",
     "nameRepeated": "“{name}” appears more than once",
     "search": "Name or value",
     "variables": "Variables",
@@ -1586,7 +1598,9 @@
     "mergeSheetFromNote": "After the move",
     "mergeSheetIntoNote": "Values stay the same",
     "deleteSheetTitle": "Delete “{from}”?",
-    "deleteSheetBlocks": "Values in {n} collection | Values in {n} collections"
+    "deleteSheetBlocks": "Values in {n} collection | Values in {n} collections",
+    "valueMaskedLine": "“{name}”: the dots stand for a hidden value. Type the whole new value or leave them as they were.",
+    "undoFailed": "Could not put it back: {error}"
   },
   "errors": {
     "codes": {
@@ -1617,6 +1631,11 @@
       "noReflection": "The server does not support gRPC reflection. Import its .proto files instead.",
       "noServices": "The server lists no services.",
       "badCertificate": "That file holds no certificate.",
+      "badCertificateHost": "“{host}” is not a host. Write a name such as api.example.com or *.example.com, with a port if needed.",
+      "clientCertificateFile": "Client certificate file cannot be read: {host}",
+      "clientCertificateFormat": "Unsupported client certificate: {host}",
+      "clientCertificatePassphrase": "Wrong certificate passphrase: {host}",
+      "clientCertificateKey": "Certificate and key do not match: {host}",
       "notJson": "The file does not parse as JSON.",
       "notPostmanCollection": "This is not a Postman collection.",
       "notSchemoCollection": "This is not a Schemo collection file.",
@@ -1675,7 +1694,24 @@
       "signInFailed": "The sign-in did not finish.",
       "skippedTemplateTag": "Insomnia template tags were left as text.",
       "skippedVariableClash": "A variable whose name was already taken kept the first value.",
-      "skippedCommand": "Commands that could not be read were left out."
+      "skippedCommand": "Commands that could not be read were left out.",
+      "skippedRequestKind": "Requests of a kind this app does not send were left out.",
+      "valueMasked": "“{name}” would be saved as dots instead of its value. Type the value again.",
+      "connectionRefused": "Connection refused: {host}",
+      "connectionClosed": "Connection closed: {host}",
+      "hostNotFound": "Server not found: {host}",
+      "timedOut": "No answer in {seconds} s: {host}",
+      "tlsFailed": "Secure connection failed: {host}",
+      "certificateUntrusted": "Untrusted certificate: {host}",
+      "certificateExpired": "Certificate expired or not valid yet: {host}",
+      "certificateWrongHost": "Certificate is for another host: {host}",
+      "invalidAddress": "Invalid address",
+      "tooManyRedirects": "Too many redirects ({count}): {host}",
+      "proxyFailed": "Proxy failed: {proxy}",
+      "notEventStream": "Not an event stream: {contentType}",
+      "tokenFailed": "No access token: {host}",
+      "unknownVariable": "No value: {variable}",
+      "requestFailed": "Request failed"
     },
     "features": {
       "shared_spaces": "Shared workspaces",
@@ -1720,7 +1756,9 @@
     "requestFailed": "The request did not go through: {error}",
     "updateCheckFailed": "Could not check for updates",
     "tabsFailed": "Could not change the tabs: {error}",
-    "updateFailed": "Could not update: {error}"
+    "updateFailed": "Could not update: {error}",
+    "server": "the server",
+    "noContentType": "no content type"
   },
   "files": {
     "exportCollection": "Export a collection",
@@ -1939,7 +1977,8 @@
       "overview": "Feature overview",
       "shortcuts": "Keyboard shortcuts",
       "checkUpdates": "Check for updates…",
-      "about": "About Schemo"
+      "about": "About Schemo",
+      "reopenTab": "Reopen Closed Tab"
     }
   },
   "tabs": {
@@ -1962,7 +2001,10 @@
     "empty": {
       "newTab": "New request",
       "history": "History"
-    }
+    },
+    "outdatedName": "{name} · changed elsewhere",
+    "reopen": "Reopen the closed tab",
+    "keptAfterDelete": "“{name}” was deleted elsewhere. Your unsaved edits are kept in this tab as a new request."
   },
   "roles": {
     "shipped": {
@@ -2230,7 +2272,26 @@
       "rootsNote": "For corporate networks that intercept TLS · none added yet",
       "rootsAdded": "For corporate networks that intercept TLS · {n} added",
       "addRoot": "Add .pem",
-      "removeRoot": "Stop trusting {name}"
+      "removeRoot": "Stop trusting {name}",
+      "clients": "Client certificates",
+      "clientsNote": "Shown to servers that ask who is calling · kept on this device only",
+      "addClient": "Add…",
+      "editClient": "Change the certificate for {host}",
+      "removeClient": "Remove the certificate for {host}",
+      "useClient": "Use the certificate for {host}",
+      "clientTitle": "Client certificate",
+      "clientSub": "Schemo keeps the paths, not the files. None of this is synced or exported.",
+      "clientHost": "Host",
+      "clientHostNote": "api.example.com or *.example.com, with a port if only one is meant",
+      "clientFile": "Certificate",
+      "clientFileNote": "PEM, PFX or P12",
+      "clientKey": "Private key",
+      "clientKeyNote": "Leave empty if the certificate file holds the key",
+      "clientPassphrase": "Passphrase",
+      "clientPassphraseNote": "Kept in the system credential store",
+      "clientPassphraseSet": "Saved · type to replace it",
+      "clientForget": "Forget it",
+      "clientChoose": "Choose file"
     },
     "find": {
       "sync": "sync cloud облако синхронизация коллекции окружения конфликт",
@@ -2261,6 +2322,7 @@
       "verify": "tls ssl https verify сертификат проверка",
       "trustLocal": "self-signed localhost самоподписанный доверие",
       "roots": "root certificate ca pem корневой сертификат доверие",
+      "clientCertificates": "client certificate mtls pfx p12 pem key passphrase",
       "theme": "theme light dark тема светлая тёмная",
       "accent": "accent colour color акцент цвет оформление",
       "uiSize": "interface size scale zoom размер интерфейса масштаб",

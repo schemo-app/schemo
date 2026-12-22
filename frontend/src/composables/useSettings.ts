@@ -1,7 +1,7 @@
 import { computed, ref, type Ref } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import { Settings as SettingsService } from '../../bindings/schemo/internal/workspace'
-import type { Settings } from '../../bindings/schemo/internal/domain'
+import type { ClientCertificate, Settings } from '../../bindings/schemo/internal/domain'
 import { callOrToast } from '../lib/calls'
 import { DEFAULTS } from '../lib/layout'
 import { useSheetNotice } from './useSheetNotice'
@@ -98,6 +98,15 @@ async function addRootCertificate(title: string): Promise<Settings> {
   return adopt(await SettingsService.AddRootCertificate(title))
 }
 
+/** Adds or changes a client certificate. A null passphrase keeps the saved one. */
+async function saveClientCertificate(entry: ClientCertificate, passphrase: string | null = null): Promise<Settings> {
+  return adopt(await SettingsService.SaveClientCertificate(entry, passphrase))
+}
+
+async function removeClientCertificate(id: string): Promise<Settings> {
+  return adopt(await SettingsService.RemoveClientCertificate(id))
+}
+
 export function useSettings() {
   return {
     settings,
@@ -107,6 +116,9 @@ export function useSettings() {
     write,
     setLayout,
     addRootCertificate,
+    saveClientCertificate,
+    removeClientCertificate,
+    pickClientCertificate: (title: string) => SettingsService.PickClientCertificate(title),
     /** The proxy password itself, for the eye beside the field. */
     revealProxyPassword: () => SettingsService.RevealProxyPassword(),
   }

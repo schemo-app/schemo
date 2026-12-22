@@ -3,6 +3,7 @@ module schemo
 go 1.26.7
 
 require (
+	github.com/andybalholm/brotli v1.2.4
 	github.com/aws/smithy-go/aws-http-auth v1.2.2
 	github.com/bufbuild/protocompile v0.14.2-0.20260910151042-7436f7c76201
 	github.com/dop251/goja v0.0.0-20261121162556-79d6ad37b976
@@ -13,10 +14,12 @@ require (
 	github.com/icholy/digest v1.2.0
 	github.com/jhump/protoreflect/v2 v2.0.1
 	github.com/jinzhu/inflection v1.0.0
+	github.com/klauspost/compress v1.20.3
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
 	github.com/vektah/gqlparser/v2 v2.5.64
 	github.com/wailsapp/wails/v3 v3.1.0
+	github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78
 	github.com/yuin/goldmark v1.8.7
 	github.com/zalando/go-keyring v0.2.8
 	go.yaml.in/yaml/v3 v3.0.6
@@ -24,11 +27,13 @@ require (
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	modernc.org/sqlite v1.62.0
+	software.sslmate.com/src/go-pkcs12 v0.8.0
 )
 
 require (
 	github.com/agnivade/levenshtein v1.2.2 // indirect
 	github.com/petermattis/goid v0.0.0-20261120131106-3f141f74aebc // indirect
+	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 )
 

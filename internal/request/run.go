@@ -279,7 +279,7 @@ func (s *Runs) runOne(
 	rec, err := s.send(ctx, workspace, item, runID, "")
 	if err != nil {
 		result.Error = err.Error()
-		result.Failure = domain.AsFailure(err)
+		result.Failure = refusalOf(err)
 		return result
 	}
 	if rec.Skipped {
@@ -291,7 +291,7 @@ func (s *Runs) runOne(
 	if passed, total, err := s.store.AssertionCounts(ctx, rec.ID); err == nil {
 		result.AssertionsPassed, result.AssertionsTotal = passed, total
 	}
-	result.Error = rec.Error
+	result.Error, result.Failure = rec.Error, rec.Failure
 	if !rec.Protocol.HasStatus(rec.Status, rec.StatusText) {
 		return result
 	}
@@ -310,11 +310,8 @@ func (s *Runs) send(
 		return domain.Record{}, domain.Refuse(domain.CodeLiveRequest, domain.ErrNotAllowed, nil)
 	}
 	above := workspace.Above{Auth: item.Auth, Levels: item.Levels}
-	above.Levels.Run = s.scripts.RunVariables(run)
-	prepared, err := s.drafts.prepare(ctx, workspaceID, FromNode(item.Node), above)
-	if err != nil {
-		return domain.Record{}, err
-	}
-	prepared.Run, prepared.Agent = run, agent
-	return s.history.SendAndWait(ctx, workspaceID, prepared)
+	draft := FromNode(item.Node)
+	out := s.drafts.outgoing(workspaceID, item.Node.Name, draft, above)
+	out.Run, out.Agent = run, agent
+	return s.history.SendAndWait(ctx, workspaceID, out)
 }

@@ -1,9 +1,12 @@
 package request
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -24,17 +27,13 @@ type Authorizer struct {
 	browser Browser
 
 	mu     sync.Mutex
-	tokens map[string]issued
+	tokens map[string]*oauth2.Token
+	// asking holds back a second request for a token somebody is asking for already: a refresh token often
+	// works once, and nobody wants to sign in twice.
+	asking map[string]chan struct{}
 	// pages is what a sign-in puts in the browser, handed over by the window as it mounts. It is
 	// read when a sign-in starts, not captured, so a language change reaches the page that ends it.
 	pages domain.SignInPages
-}
-
-// issued is a token with its expiry. A provider that named none has said all it will, and the token
-// is kept until the window closes.
-type issued struct {
-	token   string
-	expires time.Time
 }
 
 // expiryDelta is how long before a token dies it is treated as dead. A token good for another
@@ -44,7 +43,7 @@ const expiryDelta = 10 * time.Second
 // NewAuthorizer builds the materializer. A nil browser leaves the two grants that need one unable to run —
 // the honest answer where there is nothing to open.
 func NewAuthorizer(client *http.Client, browser Browser) *Authorizer {
-	return &Authorizer{client: client, browser: browser, tokens: map[string]issued{}}
+	return &Authorizer{client: client, browser: browser, tokens: map[string]*oauth2.Token{}, asking: map[string]chan struct{}{}}
 }
 
 // SetPages is the window handing over the words a sign-in puts in the browser: the catalogue is the
@@ -128,8 +127,8 @@ func (m *Authorizer) Held(auth domain.Auth) domain.AuthToken {
 	token := domain.AuthToken{Held: true}
 	// Zero is what the window reads as "no expiry was named"; taking it out of a zero time instead
 	// would hand it a date in the year 1.
-	if !found.expires.IsZero() {
-		token.ExpiresAt = found.expires.UnixMilli()
+	if !found.Expiry.IsZero() {
+		token.ExpiresAt = found.Expiry.UnixMilli()
 	}
 	return token
 }
@@ -138,19 +137,71 @@ func (m *Authorizer) obtain(ctx context.Context, auth domain.Auth) (string, erro
 	if token, held := m.held(auth); held {
 		return token, nil
 	}
-	// The library reads its HTTP client out of the context, so no call site has to thread one through
-	// everything that touches a token.
-	value, expires, err := m.oauthToken(context.WithValue(ctx, oauth2.HTTPClient, m.client), auth)
+	key := tokenKey(auth)
+	done, err := m.claim(ctx, key)
 	if err != nil {
 		return "", err
 	}
-	if value == "" {
+	defer done()
+	if token, held := m.held(auth); held {
+		return token, nil
+	}
+	// The library reads its HTTP client out of the context, so no call site has to thread one through
+	// everything that touches a token.
+	token, err := m.renewed(context.WithValue(ctx, oauth2.HTTPClient, m.client), auth, key)
+	if err != nil {
+		return "", tokenFailure(auth, err)
+	}
+	if token.AccessToken == "" {
 		return "", nil
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.tokens[tokenKey(auth)] = issued{token: value, expires: expires}
-	return value, nil
+	m.tokens[key] = token
+	return token.AccessToken, nil
+}
+
+// claim waits until nobody else is asking for the same token.
+func (m *Authorizer) claim(ctx context.Context, key string) (func(), error) {
+	m.mu.Lock()
+	turn, ok := m.asking[key]
+	if !ok {
+		turn = make(chan struct{}, 1)
+		m.asking[key] = turn
+	}
+	m.mu.Unlock()
+	select {
+	case turn <- struct{}{}:
+		return func() { <-turn }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// renewed is a new token: for the refresh token the dead one came with, or by the grant.
+func (m *Authorizer) renewed(ctx context.Context, auth domain.Auth, key string) (*oauth2.Token, error) {
+	m.mu.Lock()
+	dead := m.tokens[key]
+	m.mu.Unlock()
+	if dead != nil && dead.RefreshToken != "" {
+		if token, err := refreshed(ctx, auth, dead.RefreshToken); token != nil || err != nil {
+			return token, err
+		}
+		m.Forget(auth)
+	}
+	return m.oauthToken(ctx, auth)
+}
+
+// tokenFailure tells a token that could not be had from the request it was for, naming the token server.
+func tokenFailure(auth domain.Auth, err error) error {
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
+	host := ""
+	if parsed, parseErr := url.Parse(strings.TrimSpace(cmp.Or(auth.Answer("tokenUrl"), auth.Answer("authUrl")))); parseErr == nil {
+		host = parsed.Host
+	}
+	return failure{error: err, code: domain.CodeTokenFailed, args: domain.Args{"host": host}}
 }
 
 func (m *Authorizer) held(auth domain.Auth) (string, bool) {
@@ -158,20 +209,20 @@ func (m *Authorizer) held(auth domain.Auth) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return found.token, true
+	return found.AccessToken, true
 }
 
 // live is the token a scheme is holding at this moment. One that has died, or dies within the
 // delta, is not held: asking for another is cheaper than a request the server refuses.
-func (m *Authorizer) live(auth domain.Auth) (issued, bool) {
+func (m *Authorizer) live(auth domain.Auth) (*oauth2.Token, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	found, ok := m.tokens[tokenKey(auth)]
-	if !ok || found.token == "" {
-		return issued{}, false
+	if !ok {
+		return nil, false
 	}
-	if !found.expires.IsZero() && time.Now().Add(expiryDelta).After(found.expires) {
-		return issued{}, false
+	if !found.Expiry.IsZero() && time.Now().Add(expiryDelta).After(found.Expiry) {
+		return nil, false
 	}
 	return found, true
 }
@@ -199,6 +250,33 @@ var schemes = map[domain.AuthType]putter{
 	domain.AuthJWT:    jwtBearer,
 	domain.AuthDigest: digestAuth,
 	domain.AuthAWS:    awsSignature,
+}
+
+// storedCredentials is what history keeps of the rows a scheme put on a request. auth holds the masked
+// answers. A scheme that only writes its answers out is asked again with those; anything signed or issued
+// is a credential by itself and is masked whatever it was made from.
+func storedCredentials(auth domain.Auth, sent domain.AuthOutput) domain.AuthOutput {
+	switch auth.Type {
+	case domain.AuthBearer, domain.AuthBasic, domain.AuthAPIKey:
+		if out, err := schemes[auth.Type](auth, domain.AuthRequest{}); err == nil {
+			return out
+		}
+	}
+	out := domain.AuthOutput{}
+	for _, pair := range sent.Headers {
+		out.Headers = append(out.Headers, domain.HeaderPair{Name: pair.Name, Value: storedCredential(auth, pair)})
+	}
+	for _, pair := range sent.Query {
+		out.Query = append(out.Query, domain.HeaderPair{Name: pair.Name, Value: domain.SecretMask})
+	}
+	return out
+}
+
+func storedCredential(auth domain.Auth, pair domain.HeaderPair) string {
+	if auth.Type == domain.AuthAWS {
+		return storedSignature(auth, pair)
+	}
+	return withPrefix(auth.Answer("prefix"), domain.SecretMask)
 }
 
 // encodingBase64 is the answer to a field that says the secret is not written out as it stands.

@@ -67,5 +67,13 @@ const { hint } = useCommands()
     <ContextMenuItem icon="X" @select="tabs.closeRight(tab.id)">
       {{ t('tabs.closeRight') }}
     </ContextMenuItem>
+    <ContextMenuItem
+      icon="Undo2"
+      :shortcut="hint('reopenTab')"
+      :disabled="!tabs.canReopen"
+      @select="tabs.reopenClosed()"
+    >
+      {{ t('tabs.reopen') }}
+    </ContextMenuItem>
   </ContextMenuContent>
 </template>

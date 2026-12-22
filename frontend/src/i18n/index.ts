@@ -22,7 +22,7 @@ type Paths<T, Prefix extends string = ''> = {
 
 /** Named parameters, or a bare count: `t('counts.requests', 3)` is `{ n: 3, count: 3 }`. */
 type Params = number | Record<string, unknown>
-type Failure = {
+export type Failure = {
   code?: unknown
   args?: Record<string, string | undefined> | null
 }
@@ -180,11 +180,16 @@ const WORDS = [
   ['feature', 'errors.features.'],
 ] as const
 
-// Arguments arrive as strings: a count becomes a number again (it picks the plural form), and a
-// part or feature name becomes its word.
+// Arguments arrive as strings: a count becomes a number again (it picks the plural form), a part or
+// feature name becomes its word, and an address or a type nobody knows is called by a common noun.
 function words(args: Record<string, string | undefined> | null | undefined): Record<string, unknown> {
   const result: Record<string, unknown> = { ...args }
-  if (args?.n !== undefined && args.n !== '' && !Number.isNaN(Number(args.n))) result.n = Number(args.n)
+  for (const field of ['n', 'count']) {
+    const value = args?.[field]
+    if (value && !Number.isNaN(Number(value))) result[field] = Number(value)
+  }
+  result.host ||= translate('errors.server')
+  result.contentType ||= translate('errors.noContentType')
   for (const [field, prefix] of WORDS) {
     const value = result[field]
     if (typeof value === 'string' && te(prefix + value)) result[field] = translate(prefix + value)

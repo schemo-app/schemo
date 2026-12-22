@@ -43,6 +43,21 @@ func NewValues(state domain.EnvState, above domain.VarLevels) Values {
 	return Values{named: named, secrets: secretValues(state, above.Variables)}
 }
 
+// DrawDynamic writes the dynamic variables standing inside other variables' values. What is drawn is kept
+// in drawn, so that reading the variables again for the same request answers the same.
+func (v Values) DrawDynamic(drawn map[string]string) {
+	for name, held := range v.named {
+		key := name + "\x00" + held.Value
+		value, ok := drawn[key]
+		if !ok {
+			value = domain.DrawDynamic(held.Value)
+			drawn[key] = value
+		}
+		held.Value = value
+		v.named[name] = held
+	}
+}
+
 // Fill writes the real values, secret ones included: the text that goes on the wire.
 func (v Values) Fill(text string) string { return interpolate(text, v.lookup, false) }
 

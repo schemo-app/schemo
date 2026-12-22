@@ -259,7 +259,7 @@ func applyBody(node *domain.CollectionNode, from *body) {
 			if row.Disabled {
 				continue
 			}
-			parts = append(parts, row.Key+"="+row.Value)
+			parts = append(parts, domain.EncodeQuery(row.Key)+"="+domain.EncodeQuery(row.Value))
 		}
 		node.SetBody(domain.MediaForm, strings.Join(parts, "&"))
 	case "formdata":
@@ -272,6 +272,10 @@ func applyBody(node *domain.CollectionNode, from *body) {
 				File:    row.Src != "",
 				Enabled: !row.Disabled,
 			})
+		}
+	case "graphql":
+		if from.GraphQL != nil {
+			node.SetGraphQL(from.GraphQL.Query, from.GraphQL.Variables, from.GraphQL.OperationName)
 		}
 	case "file":
 		node.BodyKind = domain.BodyBinary

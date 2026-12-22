@@ -208,3 +208,51 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+// What browsers put on the clipboard on Windows: every quote and special character behind a caret.
+func TestParseReadsACommandWrittenForCmd(t *testing.T) {
+	text := "curl ^\"https://api.example.com/items?a=1^&b=100^%^25^\" ^\r\n" +
+		"  -H ^\"accept: application/json^\" ^\r\n" +
+		"  -H ^\"sec-ch-ua: ^\\^\"Browser^\\^\";v=^\\^\"1^\\^\"^\" ^\r\n" +
+		"  --data-raw ^\"^{^\\^\"a^\\^\":^\\^\"x ^| y ^> z^\\^\"^}^\""
+	got := command.Parse(text)
+	if got.Kind != command.KindOK {
+		t.Fatalf("Parse = %+v", got)
+	}
+	request := got.Request
+	if request.URL != "https://api.example.com/items?a=1&b=100%25" || request.Body != `{"a":"x | y > z"}` ||
+		domain.HeaderValue(request.Headers, "sec-ch-ua") != `"Browser";v="1"` ||
+		domain.HeaderValue(request.Headers, "accept") != "application/json" {
+		t.Errorf("request = %+v", request)
+	}
+
+	// A caret that belongs to the text stays.
+	kept := command.Parse(`curl https://api.example.com/ --data-raw 'a^"b^c'`)
+	if kept.Request.Body != `a^"b^c` {
+		t.Errorf("body = %q, want its carets kept", kept.Request.Body)
+	}
+}
+
+func TestParseKeepsAPipeInsideAnAnsiString(t *testing.T) {
+	got := command.Parse(`curl 'https://api.example.com/' --data-raw $'{"q":"it\'s <b>x</b> | y"}' > out.json`)
+	if got.Kind != command.KindOK || got.Request.Body != `{"q":"it's <b>x</b> | y"}` {
+		t.Errorf("Parse = %+v", got)
+	}
+}
+
+// curl takes brackets and braces of an address for a range of addresses unless told not to.
+func TestCurlIsToldToReadTheAddressAsWritten(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://a.example.com/x":              "curl 'https://a.example.com/x'",
+		"https://a.example.com/x?filter[id]=1": "curl -g 'https://a.example.com/x?filter[id]=1'",
+		"https://a.example.com/{a,b}":          "curl -g 'https://a.example.com/{a,b}'",
+	} {
+		text, _ := command.Render(command.FormatCurl, command.Request{Method: "GET", URL: address})
+		if text != want {
+			t.Errorf("Render = %q, want %q", text, want)
+		}
+		if back := command.Parse(text); back.Kind != command.KindOK || back.Request.URL != address {
+			t.Errorf("%q is read back as %+v", text, back)
+		}
+	}
+}

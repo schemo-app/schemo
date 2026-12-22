@@ -69,26 +69,25 @@ func (u unsettled) holds(workspaceID string, entity domain.SyncEntity) bool {
 	return held
 }
 
-// unsettledRows reads the rows a pull must leave alone: those with an edit queued. Parked, re-offered
-// and read-only workspace entries do not count.
+// unsettledRows reads the rows a pull must leave alone: those with an edit queued. Parked and
+// re-offered entries do not count, except that a workspace that lost the right to write parks edits
+// only until the right returns.
 func unsettledRows(ctx context.Context, tx *writeTx, workspaceID string) (unsettled, error) {
 	var access string
 	err := tx.QueryRowContext(ctx, `SELECT access_json FROM workspaces WHERE id = ?`, workspaceID).Scan(&access)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	held := unsettled{}
-	if err == nil && !accessOf(access).Write {
-		return held, nil
-	}
+	parked := err == nil && !accessOf(access).Write
 	rows, err := queryAll(ctx, tx, func(row rowScanner) ([2]string, error) {
 		var key [2]string
 		return key, row.Scan(&key[0], &key[1])
 	}, `
 	SELECT entity_type, entity_id
 	FROM sync_queue
-	WHERE workspace_id = ? AND status <> 'parked' AND offered = 0 AND entity_type NOT IN (?, ?)`,
-		workspaceID, entityRecord, entityRun)
+	WHERE workspace_id = ? AND (status <> 'parked' OR ?) AND offered = 0 AND entity_type NOT IN (?, ?)`,
+		workspaceID, parked, entityRecord, entityRun)
+	held := unsettled{}
 	for _, key := range rows {
 		held[key] = struct{}{}
 	}
@@ -138,6 +137,50 @@ func applyEntity(ctx context.Context, tx *writeTx, workspaceID string, in domain
 	// Editing a parent moves it later in the server log, possibly onto a later page.
 	// Keep its children now so advancing the cursor cannot lose them.
 	return putRemote(ctx, tx, row)
+}
+
+// ReviveParents brings back the collections another device deleted while something made here, or not
+// known there, still stood in them. Such a row is live yet drawn nowhere, and the server refuses it for
+// its parent. It is for a workspace read to the end: a deletion inside the collection may come later.
+func (s *Store) ReviveParents(ctx context.Context, workspaceID string) error {
+	return s.inTx(ctx, "bringing back the collections still in use in "+workspaceID, func(tx *writeTx) error {
+		ids, err := queryAll(ctx, tx, scanString, `
+		SELECT DISTINCT parent.id
+		FROM entities child
+		JOIN entities parent ON parent.id = child.parent_id
+		WHERE child.workspace_id = ? AND child.kind IN (?, ?) AND child.deleted_at IS NULL
+		  AND parent.workspace_id = child.workspace_id AND parent.kind = ? AND parent.deleted_at IS NOT NULL`,
+			workspaceID, entityCollection, entityRequest, entityCollection)
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		for _, id := range ids {
+			// A folder whose own parent is gone comes back at the top.
+			_, err := tx.ExecContext(ctx, `
+			UPDATE entities
+			SET deleted_at = NULL, updated_at = :now,
+			    parent_id = CASE
+			        WHEN EXISTS (SELECT 1 FROM entities p WHERE p.id = entities.parent_id AND p.deleted_at IS NULL)
+			        THEN parent_id
+			        ELSE ''
+			    END
+			WHERE id = :id`, sql.Named("now", now()), sql.Named("id", id))
+			if err != nil {
+				return err
+			}
+			if err := enqueue(ctx, tx, workspaceID, entityCollection, id, actionUpdate); err != nil {
+				return err
+			}
+		}
+		tx.touched(entityCollection, workspaceID)
+
+		// What the server refused for want of these collections goes out behind them.
+		_, err = tx.ExecContext(ctx, `
+		UPDATE sync_queue
+		SET status = 'pending', reason = '', next_retry_at = NULL
+		WHERE workspace_id = ? AND status = 'failed' AND reason = ?`, workspaceID, domain.ReasonParentMissing)
+		return err
+	})
 }
 
 func applyWorkspace(

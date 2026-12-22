@@ -103,6 +103,19 @@ func (n *CollectionNode) SetBody(contentType, text string) {
 	n.Headers = append(n.Headers, Row{Name: "Content-Type", Value: contentType, Enabled: true})
 }
 
+// SetGraphQL makes a request the GraphQL operation a file wrote: its document, its variables as JSON (an
+// object, or the text of one) and the name of the operation to run.
+func (n *CollectionNode) SetGraphQL(query string, variables json.RawMessage, operation string) {
+	written := strings.TrimSpace(string(variables))
+	var text string
+	if json.Unmarshal(variables, &text) == nil {
+		written = text
+	}
+	n.Protocol, n.Method = ProtocolGraphQL, ProtocolGraphQL.HTTPMethod(n.Method)
+	n.Body, n.BodyKind = query, BodyJSON
+	n.Options = &ProtocolOptions{Variables: written, OperationName: operation}
+}
+
 // ResponseExample is one saved answer: what it is called, the status it carried, its headers and
 // its body as they were written down. Description and Fields are what an API description says of
 // the status and of its body; several examples of one status share them.

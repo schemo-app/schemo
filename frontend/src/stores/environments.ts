@@ -7,7 +7,7 @@ import { Transfer } from '../../bindings/schemo/internal/convert'
 import { VarScope, VariableKind } from '../../bindings/schemo/internal/domain'
 import type { EnvScope, EnvState, Environment, Variable } from '../../bindings/schemo/internal/domain'
 import { markStep } from '../composables/useGettingStarted'
-import { callOrToast } from '../lib/calls'
+import { callOrToast, runOrToast } from '../lib/calls'
 import { useWorkspaceSnapshot } from '../composables/useWorkspaceSnapshot'
 import { useChangedEvent } from '../composables/useWailsEvent'
 import { useToast } from '../composables/useToast'
@@ -219,7 +219,7 @@ export const useEnvironmentsStore = defineStore('environments', () => {
     if (!undoable) return
     toast.show(t('environments.removed', { name: gone.name || t('environments.unnamed') }), 'info', {
       label: t('environments.undo'),
-      run: () => void insertVar(envId, gone, '', at).catch(() => {}),
+      run: () => void runOrToast(insertVar(envId, gone, '', at), 'environments.undoFailed'),
     })
   }
 

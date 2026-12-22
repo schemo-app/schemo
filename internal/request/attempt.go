@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"schemo/internal/domain"
@@ -17,22 +18,28 @@ type attempt struct {
 	cancel    context.CancelFunc
 	done      chan struct{}
 	stream    *Stream
-	values    workspace.Values
-	senderID  string
+	// values are what the request was filled from, for the messages written into its stream.
+	values   atomic.Pointer[workspace.Values]
+	senderID string
 }
 
-func (s *History) startAttempt(ctx context.Context, workspace string, in SendInput) (context.Context, *attempt, error) {
+func (s *History) startAttempt(ctx context.Context, workspaceID string, out Outgoing) (context.Context, *attempt, error) {
 	s.attemptMu.Lock()
 	defer s.attemptMu.Unlock()
 	if s.stopping {
 		return nil, nil, domain.Refuse(domain.CodeNotAllowed, domain.ErrNotAllowed, nil)
 	}
+	// Selecting another environment while the request is on its way does not change what it goes out with.
+	ctx, err := workspace.KeepEnvironment(ctx, s.store, workspaceID)
+	if err != nil {
+		return nil, nil, err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	active := &attempt{
-		id: s.ids(), workspace: workspace, started: time.Now().UnixMilli(),
-		cancel: cancel, done: make(chan struct{}), values: in.values,
+		id: s.ids(), workspace: workspaceID, started: time.Now().UnixMilli(),
+		cancel: cancel, done: make(chan struct{}),
 	}
-	if in.Protocol.Live() {
+	if out.Protocol.Live() {
 		active.stream = &Stream{limit: domain.MaxBodyBytes}
 	}
 	s.attempts[active.id] = active

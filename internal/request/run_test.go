@@ -471,6 +471,12 @@ func (f *runSender) After(ctx context.Context, workspace string, pass domain.Scr
 	}
 }
 
+func (f *runSender) RunVariables(string) []domain.Variable { return nil }
+func (f *runSender) Forget(string)                         {}
+func (f *runSender) CollectionVariables(levels domain.VarLevels) domain.VarLevels {
+	return levels
+}
+
 func (f *runSender) Do(ctx context.Context, req Request) *domain.Response {
 	f.mu.Lock()
 	f.sent = append(f.sent, req)

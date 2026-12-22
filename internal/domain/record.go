@@ -276,6 +276,7 @@ type Response struct {
 	FinalURL      string        `json:"finalUrl,omitempty"`
 	ContentType   string        `json:"contentType"`
 	Error         string        `json:"error,omitempty"`
+	Failure       *Failure      `json:"failure,omitempty"`
 	Headers       []HeaderPair  `json:"headers"`
 	SentHeaders   []HeaderPair  `json:"sentHeaders,omitempty"`
 	CookieWrites  []CookieWrite `json:"cookieWrites,omitempty"`

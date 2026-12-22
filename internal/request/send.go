@@ -2,28 +2,31 @@
 package request
 
 import (
+	"cmp"
 	"context"
+	"regexp"
 	"slices"
 	"time"
 
 	"schemo/internal/domain"
+	"schemo/internal/workspace"
 )
 
 // send starts a request and returns its id; the answer arrives as an event, so it can be cancelled
 // and a slow endpoint does not hold the call open.
-func (s *History) send(ctx context.Context, workspace string, in SendInput) (string, error) {
+func (s *History) send(ctx context.Context, workspace string, out Outgoing) (string, error) {
 	// Wails ends the start call as soon as it receives the attempt's id.
-	attemptCtx, active, err := s.startAttempt(context.WithoutCancel(ctx), workspace, in)
+	attemptCtx, active, err := s.startAttempt(context.WithoutCancel(ctx), workspace, out)
 	if err != nil {
 		return "", err
 	}
 	go func() {
 		defer s.finishAttempt(active)
-		if _, err := s.runAndAnnounce(attemptCtx, active, in); err != nil {
+		if _, err := s.runAndAnnounce(attemptCtx, active, out); err != nil {
 			s.notifier.Publish(TopicRequestFailed, RequestFailed{
 				ID:      active.id,
 				Error:   err.Error(),
-				Failure: domain.AsFailure(err),
+				Failure: refusalOf(err),
 			})
 		}
 	}()
@@ -38,23 +41,23 @@ func (s *History) send(ctx context.Context, workspace string, in SendInput) (str
 func (s *History) SendAndWait(
 	ctx context.Context,
 	workspace string,
-	in SendInput,
+	out Outgoing,
 ) (domain.Record, error) {
-	attemptCtx, active, err := s.startAttempt(ctx, workspace, in)
+	attemptCtx, active, err := s.startAttempt(ctx, workspace, out)
 	if err != nil {
 		return domain.Record{}, err
 	}
 	defer s.finishAttempt(active)
-	return s.runAndAnnounce(attemptCtx, active, in)
+	return s.runAndAnnounce(attemptCtx, active, out)
 }
 
 // runAndAnnounce reports how an attempt ended, including cancellation before a record was written.
 func (s *History) runAndAnnounce(
 	ctx context.Context,
 	active *attempt,
-	in SendInput,
+	out Outgoing,
 ) (domain.Record, error) {
-	rec, err := s.executeAttempt(ctx, active, in)
+	rec, err := s.executeAttempt(ctx, active, out)
 	if err != nil {
 		return domain.Record{}, err
 	}
@@ -67,19 +70,36 @@ func (s *History) runAndAnnounce(
 func (s *History) executeAttempt(
 	ctx context.Context,
 	active *attempt,
-	in SendInput,
+	out Outgoing,
 ) (domain.Record, error) {
 	workspace := active.workspace
 	var err error
 	if active.senderID, err = s.senderID(ctx); err != nil {
 		return domain.Record{}, err
 	}
-	cancelled := cancelledRecord(active.id, in.Protocol)
+	cancelled := cancelledRecord(active.id, out.Protocol)
 	if ctx.Err() != nil {
 		return cancelled, nil
 	}
-	pass := scriptPassOf(in, active.id)
+	// The scripts of a run share one scope, and a request sent on its own is a run of one: what the record
+	// keeps is the run it names, which for a send on its own is none.
+	pass := domain.ScriptPass{
+		Run: cmp.Or(out.Run, active.id), RecordID: active.id, NodeID: out.Node,
+		Name: out.request.name(), Levels: out.request.levels(),
+	}
+	var kept []domain.Variable
+	// left stays nil when no script ran, and the request is then resolved as it was written.
+	var left *domain.ScriptRequest
 	if s.screen != nil {
+		if out.Run == "" {
+			defer s.screen.Forget(pass.Run)
+		}
+		seen, err := out.request.seen(ctx, s.screen.RunVariables(pass.Run))
+		if err != nil {
+			return domain.Record{}, err
+		}
+		pass.Request = scriptRequest(seen)
+		pass.Tools = s.scriptTools(workspace, pass.Run, out, seen.URL)
 		skip, err := s.screen.Before(ctx, workspace, &pass)
 		switch {
 		case ctx.Err() != nil:
@@ -87,21 +107,34 @@ func (s *History) executeAttempt(
 		case err != nil:
 			return domain.Record{}, err
 		case skip:
-			return skippedRecord(active, in, pass), nil
+			return skippedRecord(active, seen, pass), nil
+		}
+		kept = s.screen.RunVariables(pass.Run)
+		if len(pass.Ran) > 0 {
+			left = pass.Request
 		}
 	}
 
-	if in.Stored, err = s.stored(ctx, workspace, in, pass.Request); err != nil {
+	in, err := out.request.resolved(ctx, kept, left)
+	switch {
+	case ctx.Err() != nil:
+		return cancelled, nil
+	case err != nil:
 		return domain.Record{}, err
 	}
+	in.Node, in.Run, in.Agent = out.Node, out.Run, out.Agent
+	pass.Request = scriptRequest(in)
+	pass.Tools = s.scriptTools(workspace, pass.Run, out, in.URL)
+	active.values.Store(&in.values)
 	if active.stream != nil {
-		active.stream.opened = func(response *domain.Response) { s.openStream(active, in, pass, response) }
+		active.stream.opened = func(response *domain.Response) { s.openStream(active, in, response) }
 	}
 
-	resp := s.executor.Do(ctx, sentRequest(active, in, pass))
+	resp := s.executor.Do(ctx, sentRequest(active, in))
 	if resp.Cancelled {
 		return cancelled, nil
 	}
+	hideFailure(resp, in.values)
 	if active.stream != nil {
 		// A disconnect still owes history its completed transcript.
 		var finish context.CancelFunc
@@ -109,7 +142,7 @@ func (s *History) executeAttempt(
 		defer finish()
 	}
 
-	rec := recordFrom(active, in, pass, resp)
+	rec := recordFrom(active, in, resp)
 	if err := s.save(ctx, workspace, rec); err != nil {
 		return domain.Record{}, err
 	}
@@ -124,6 +157,38 @@ func (s *History) executeAttempt(
 	return rec, nil
 }
 
+// scriptTools is what the scripts around a request borrow from its send. What they set for the run is read at
+// each use, since a script may set a variable and then ask with it.
+func (s *History) scriptTools(workspace, run string, out Outgoing, address string) domain.ScriptTools {
+	if s.screen == nil {
+		return domain.ScriptTools{}
+	}
+	return domain.ScriptTools{
+		Send: func(ctx context.Context, call domain.ScriptCall) (*domain.Response, error) {
+			in, err := out.request.called(ctx, s.screen.RunVariables(run), call)
+			if err != nil {
+				return nil, err
+			}
+			response := s.executor.Do(ctx, Request{
+				Method: in.Method, URL: in.URL, Headers: in.Headers, Body: in.Body, Workspace: workspace,
+			})
+			hideFailure(response, in.values)
+			return response, nil
+		},
+		Cookies: func(ctx context.Context) ([]domain.HeaderPair, error) {
+			held, err := s.jar.matchingCookies(ctx, workspace, cookieURL(out.Protocol, address))
+			pairs := make([]domain.HeaderPair, len(held))
+			for i, cookie := range held {
+				pairs[i] = domain.HeaderPair{Name: cookie.Name, Value: cookie.Value}
+			}
+			return pairs, err
+		},
+		Fill: func(ctx context.Context, text string) (string, error) {
+			return out.request.fill(ctx, s.screen.RunVariables(run), text)
+		},
+	}
+}
+
 func cancelledRecord(id string, protocol domain.Protocol) domain.Record {
 	return domain.Record{
 		RecordSummary: domain.RecordSummary{ID: id, ProtocolRecord: domain.ProtocolRecord{Protocol: protocol}},
@@ -131,21 +196,20 @@ func cancelledRecord(id string, protocol domain.Protocol) domain.Record {
 	}
 }
 
-// scriptPassOf is the request as the scripts see it before it is sent. The scripts of a run share
-// one scope, and a request sent on its own is a run of one: what the record keeps is the run it
-// names, which for a send on its own is none.
-func scriptPassOf(in SendInput, id string) domain.ScriptPass {
-	return domain.ScriptPass{
-		Run:      runScope(in.Run, id),
-		RecordID: id,
-		NodeID:   in.Node,
-		Request: &domain.ScriptRequest{
-			Method:   in.Method,
-			URL:      in.URL,
-			Headers:  in.Headers,
-			Body:     in.Body,
-			BodyKind: in.BodyKind,
-		},
+// scriptRequest is a resolved request as the scripts around it see it.
+func scriptRequest(in SendInput) *domain.ScriptRequest {
+	return &domain.ScriptRequest{
+		Method: in.Method, URL: in.URL, Headers: slices.Clone(in.Headers), Body: in.Body, BodyKind: in.BodyKind,
+	}
+}
+
+// hideFailure takes secret values out of the reason of a failure, which may quote the address.
+func hideFailure(response *domain.Response, values workspace.Values) {
+	response.Error = values.Hide(response.Error)
+	if response.Failure != nil {
+		for name, value := range response.Failure.Args {
+			response.Failure.Args[name] = values.Hide(value)
+		}
 	}
 }
 
@@ -169,80 +233,26 @@ func skippedRecord(active *attempt, in SendInput, pass domain.ScriptPass) domain
 func (s *History) openStream(
 	active *attempt,
 	in SendInput,
-	pass domain.ScriptPass,
 	response *domain.Response,
 ) {
-	record := recordFrom(active, in, pass, response)
+	record := recordFrom(active, in, response)
 	record.Active = true
 	active.stream.setRecord(record)
 	s.notifier.Publish(TopicStreamOpened, RequestFinished{ID: active.id, Record: record})
 }
 
-// sentRequest is what the engine sends: the request as the scripts left it.
-func sentRequest(active *attempt, in SendInput, pass domain.ScriptPass) Request {
+func sentRequest(active *attempt, in SendInput) Request {
 	return Request{
 		Protocol: in.Protocol, rpc: in.rpc, Stream: active.stream,
-		Method:  pass.Request.Method,
-		URL:     pass.Request.URL,
-		Headers: pass.Request.Headers,
-		Body:    pass.Request.Body,
+		Method:  in.Method,
+		URL:     in.URL,
+		Headers: in.Headers,
+		Body:    in.Body,
 		Digest:  in.Digest,
 		// The jar the engine reads and writes on the way is this workspace's: a redirect is a second
 		// request, and the workspace is what the two hops have in common.
 		Workspace: active.workspace,
 	}
-}
-
-// stored is the copy of the request history keeps. What a script left alone keeps the copy prepared
-// for it, which also masks what is computed from a secret, such as Basic credentials. What it wrote is
-// masked by the values the request was filled from and by those the script left; when those cannot be
-// read nothing is sent, as there would be nothing safe to write down.
-func (s *History) stored(
-	ctx context.Context, workspace string, in SendInput, sent *domain.ScriptRequest,
-) (rendered, error) {
-	if s.secrets == nil || !changed(in, sent) {
-		return in.Stored, nil
-	}
-	now, err := s.secrets.Values(ctx, workspace, in.levels)
-	if err != nil {
-		return rendered{}, err
-	}
-	hide := func(text string) string { return now.Hide(in.values.Hide(text)) }
-	out := in.Stored
-	if sent.URL != in.URL {
-		out.URL = hide(sent.URL)
-	}
-	if sent.Body != in.Body {
-		out.Body = hide(sent.Body)
-	}
-	prepared := map[domain.HeaderPair]domain.HeaderPair{}
-	for i, header := range in.Headers {
-		if i < len(in.Stored.Headers) {
-			prepared[header] = in.Stored.Headers[i]
-		}
-	}
-	out.Headers = make([]domain.HeaderPair, 0, len(sent.Headers))
-	for _, header := range sent.Headers {
-		masked, ok := prepared[header]
-		if !ok {
-			masked = domain.HeaderPair{Name: hide(header.Name), Value: hide(header.Value)}
-		}
-		out.Headers = append(out.Headers, masked)
-	}
-	return out, nil
-}
-
-// runScope is the scope of `pm.variables`: the run, or the send itself when it has none.
-func runScope(run string, id string) string {
-	if run != "" {
-		return run
-	}
-	return id
-}
-
-// changed is whether a script rewrote the request after it was prepared.
-func changed(in SendInput, sent *domain.ScriptRequest) bool {
-	return in.URL != sent.URL || in.Body != sent.Body || !slices.Equal(in.Headers, sent.Headers)
 }
 
 // Cancel stops an attempt by id, reporting whether anything was still running under it.
@@ -262,24 +272,32 @@ func requestNode(node string) string {
 	return node
 }
 
-// sentHeaders is the masked rows plus the engine's own, such as a Digest answer computed after preparing.
-func sentHeaders(masked []domain.HeaderPair, resp *domain.Response) []domain.HeaderPair {
-	return append(domain.OrEmpty(masked), resp.SentHeaders...)
+var digestAnswer = regexp.MustCompile(`(\bresponse=")[^"]*`)
+
+// sentHeaders is the masked rows plus the engine's own: a Digest answer, computed after preparing. It is made
+// from the password, so it is not written down.
+func sentHeaders(in SendInput, resp *domain.Response) []domain.HeaderPair {
+	out := domain.OrEmpty(slices.Clone(in.Stored.Headers))
+	for _, pair := range resp.SentHeaders {
+		value := digestAnswer.ReplaceAllString(in.values.Hide(pair.Value), "${1}"+domain.SecretMask)
+		out = append(out, domain.HeaderPair{Name: pair.Name, Value: value})
+	}
+	return out
 }
 
-func recordFrom(active *attempt, in SendInput, pass domain.ScriptPass, resp *domain.Response) domain.Record {
+func recordFrom(active *attempt, in SendInput, resp *domain.Response) domain.Record {
 	body, options, operation := recordRequest(in.Stored.Body, in)
 	return domain.Record{
 		RecordSummary: domain.RecordSummary{
 			ProtocolRecord: domain.ProtocolRecord{
 				Protocol: in.Protocol, Options: options, MessageCount: resp.MessageCount,
-				Operation: operation,
+				Operation: operation, Failure: resp.Failure,
 			},
 			ID:          active.id,
 			WorkspaceID: active.workspace,
 			SenderID:    active.senderID,
 			Source:      domain.SourceManual,
-			Method:      pass.Request.Method,
+			Method:      in.Method,
 			URL:         in.Stored.URL,
 			NodeID:      requestNode(in.Node),
 			RunID:       in.Run,
@@ -297,9 +315,9 @@ func recordFrom(active *attempt, in SendInput, pass domain.ScriptPass, resp *dom
 		TLSUs:           resp.TLSUs,
 		WaitUs:          resp.WaitUs,
 		DownloadUs:      resp.DownloadUs,
-		RequestBytes:    int64(len(pass.Request.Body)),
+		RequestBytes:    int64(len(in.Body)),
 		ResponseBytes:   int64(len(resp.Body)),
-		RequestHeaders:  sentHeaders(in.Stored.Headers, resp),
+		RequestHeaders:  sentHeaders(in, resp),
 		ResponseHeaders: domain.OrEmpty(resp.Headers),
 		// Jar writes from every hop; the engine applied them as it went.
 		CookieWrites: domain.OrEmpty(resp.CookieWrites),

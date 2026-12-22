@@ -29,8 +29,8 @@ type Settings struct {
 	notifier domain.Notifier
 	engine   Network
 	files    *platform.FileReader
-	// pickRoot opens the file dialog for a root certificate; an empty path means it was closed.
-	pickRoot func(title string) (string, error)
+	secrets  Passphrases
+	dialogs  CertificateDialogs
 
 	mu       sync.Mutex
 	watchers []SettingsWatcher
@@ -41,9 +41,17 @@ func NewSettings(
 	notifier domain.Notifier,
 	engine Network,
 	reader *platform.FileReader,
-	pickRoot func(title string) (string, error),
+	secrets Passphrases,
+	dialogs CertificateDialogs,
 ) *Settings {
-	return &Settings{db: db, notifier: notifier, engine: engine, files: reader, pickRoot: pickRoot}
+	return &Settings{db: db, notifier: notifier, engine: engine, files: reader, secrets: secrets, dialogs: dialogs}
+}
+
+// CertificateDialogs are the file dialogs of the certificate settings; an empty path means that one
+// was closed.
+type CertificateDialogs interface {
+	PickRootCertificate(title string) (string, error)
+	PickClientCertificate(title string) (string, error)
 }
 
 // Watch registers a reaction to saved changes. Watchers run in the order they were added.
@@ -65,7 +73,7 @@ func (s *Settings) Get(ctx context.Context) (domain.Settings, error) {
 }
 
 // Save applies a JSON merge patch (RFC 7386), so two windows sending changes do not undo each other.
-// The has* fields are ignored.
+// The has* fields are ignored, and so are client certificates, which have calls of their own.
 func (s *Settings) Save(ctx context.Context, patch map[string]any) (domain.Settings, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -77,6 +85,7 @@ func (s *Settings) Save(ctx context.Context, patch map[string]any) (domain.Setti
 	if err != nil {
 		return domain.Settings{}, err
 	}
+	after.Certificates.Clients = before.Certificates.Clients
 	if after.ListSide != domain.ListSideHidden {
 		after.ListSideLast = after.ListSide
 	}
@@ -96,7 +105,7 @@ func (s *Settings) RevealProxyPassword(ctx context.Context) (string, error) {
 // AddRootCertificate asks for a PEM file and trusts the authority in it, named by its subject or,
 // failing that, by the file. A closed dialog changes nothing.
 func (s *Settings) AddRootCertificate(ctx context.Context, title string) (domain.Settings, error) {
-	path, err := s.pickRoot(title)
+	path, err := s.dialogs.PickRootCertificate(title)
 	if err != nil {
 		return domain.Settings{}, err
 	}
@@ -176,6 +185,7 @@ func (s *Settings) ParseProxyAddress(raw string) (ProxyAddress, error) {
 type Network interface {
 	Probe(ctx context.Context, destination string) domain.ProxyProbe
 	ProxyEnvironment() []domain.EnvEntry
+	CheckClientCertificate(entry domain.ClientCertificate, passphrase string) error
 }
 
 // TestProxy checks whether the configured proxy can open a tunnel to the destination.

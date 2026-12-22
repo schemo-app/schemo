@@ -50,6 +50,26 @@ func (s *Keyring) DeletePublicationPassword(account domain.Account, id string) e
 	return deleteSecret(s.publicationKey(account, id))
 }
 
+// CertificatePassphrase reads what opens a client certificate of this installation, whoever is
+// signed in.
+func (s *Keyring) CertificatePassphrase(id string) (string, error) {
+	return readSecret(s.passphraseKey(id))
+}
+
+// SetCertificatePassphrase saves a passphrase without a plaintext fallback.
+func (s *Keyring) SetCertificatePassphrase(id, passphrase string) error {
+	return keyring.Set(platform.KeyringService, s.passphraseKey(id), passphrase)
+}
+
+// DeleteCertificatePassphrase removes a saved passphrase, tolerating an absent entry.
+func (s *Keyring) DeleteCertificatePassphrase(id string) error {
+	return deleteSecret(s.passphraseKey(id))
+}
+
+func (s *Keyring) passphraseKey(id string) string {
+	return fmt.Sprintf("certificate-%x", sha256.Sum256([]byte(s.installation+"\x00"+id)))
+}
+
 func (s *Keyring) key(account domain.Account) string {
 	return s.entry("", account, account.SessionID)
 }

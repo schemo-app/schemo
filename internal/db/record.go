@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"schemo/internal/domain"
 )
@@ -321,10 +322,23 @@ func (s *Store) DeleteRecords(ctx context.Context, workspaceID string, ids []str
 	})
 }
 
-// DeleteAllRecords hard-deletes all records for a workspace without queueing outbox entries.
+// DeleteAllRecords hard-deletes all records of a workspace. The server holds more of them than this
+// device does, so nothing is queued row by row: the moment is kept, and a round clears the server up
+// to it.
 func (s *Store) DeleteAllRecords(ctx context.Context, workspaceID string) (int, error) {
 	var count int64
 	err := s.inTx(ctx, "clearing the history of "+workspaceID, func(tx *writeTx) error {
+		workspace, err := rightsIn(ctx, tx, workspaceID)
+		if err != nil {
+			return err
+		}
+		if workspace.remote != "" && workspace.access.Write {
+			err := saveSettingIn(ctx, tx, clearedKey(workspace.remote), strconv.FormatInt(now(), 10))
+			if err != nil {
+				return err
+			}
+			tx.workspaces[workspaceID] = struct{}{}
+		}
 		res, err := tx.ExecContext(ctx, `DELETE FROM records WHERE workspace_id = ?`, workspaceID)
 		if err != nil {
 			return err
@@ -344,6 +358,31 @@ func (s *Store) DeleteAllRecords(ctx context.Context, workspaceID string) (int, 
 	return int(count), nil
 }
 
+// clearedKey names the workspace by its remote id: a local id may be linked anew to another workspace,
+// whose history nobody cleared.
+func clearedKey(remoteID string) string { return domain.SettingHistoryCleared + remoteID }
+
+// HistoryCleared is when a person cleared the whole history of a remote workspace, zero once the server
+// has been told.
+func (s *Store) HistoryCleared(ctx context.Context, remoteID string) (int64, error) {
+	value, _, err := s.Setting(ctx, clearedKey(remoteID))
+	if err != nil || value == "" {
+		return 0, err
+	}
+	return strconv.ParseInt(value, 10, 64)
+}
+
+// HistoryClearedRemotely forgets a clearing the server has made too, unless a later one waits.
+func (s *Store) HistoryClearedRemotely(ctx context.Context, remoteID string, at int64) error {
+	_, err := s.conn(ctx).ExecContext(ctx, `
+	DELETE FROM settings
+	WHERE key = ? AND value = ?`, clearedKey(remoteID), strconv.FormatInt(at, 10))
+	if err != nil {
+		return fmt.Errorf("settling the cleared history of %s: %w", remoteID, err)
+	}
+	return nil
+}
+
 // HistoryStats returns total active records count and aggregate body size in bytes for a workspace.
 func (s *Store) HistoryStats(ctx context.Context, workspaceID string) (domain.HistoryStats, error) {
 	var stats domain.HistoryStats
@@ -360,7 +399,9 @@ func (s *Store) HistoryStats(ctx context.Context, workspaceID string) (domain.Hi
 	return stats, nil
 }
 
-// Prune purges records and cached entries exceeding age or count retention limits.
+// Prune purges records and cached entries exceeding age or count retention limits. A row whose upload
+// or deletion is still queued stays, whatever its age: the queue only names it, so without the row
+// the server would never hear of either.
 func (s *Store) Prune(
 	ctx context.Context,
 	workspaceID string,
@@ -368,34 +409,25 @@ func (s *Store) Prune(
 ) (int, error) {
 	rules := []struct {
 		apply bool
-		query string
+		where string
 		limit any
 	}{
-		{opts.MaxAge > 0, `
-		DELETE FROM records
-		WHERE workspace_id = ? AND cached_at IS NULL AND started_at < ?`,
-			now() - opts.MaxAge.Milliseconds()},
-		{opts.MaxCount > 0, `
-		DELETE FROM records
-		WHERE seq IN (
+		{opts.MaxAge > 0, `cached_at IS NULL AND started_at < :limit`, now() - opts.MaxAge.Milliseconds()},
+		// Deleted rows come last, so they do not take the places of the ones still shown.
+		{opts.MaxCount > 0, `seq IN (
 			SELECT seq
 			FROM records
-			WHERE workspace_id = ? AND cached_at IS NULL
-			ORDER BY started_at DESC, seq DESC
-			LIMIT -1 OFFSET ?)`,
+			WHERE workspace_id = :workspace AND cached_at IS NULL
+			ORDER BY deleted_at IS NOT NULL, started_at DESC, seq DESC
+			LIMIT -1 OFFSET :limit)`,
 			opts.MaxCount},
-		{opts.CacheAge > 0, `
-		DELETE FROM records
-		WHERE workspace_id = ? AND cached_at < ?`,
-			now() - opts.CacheAge.Milliseconds()},
-		{opts.CacheCount > 0, `
-		DELETE FROM records
-		WHERE seq IN (
+		{opts.CacheAge > 0, `cached_at < :limit`, now() - opts.CacheAge.Milliseconds()},
+		{opts.CacheCount > 0, `seq IN (
 			SELECT seq
 			FROM records
-			WHERE workspace_id = ? AND cached_at IS NOT NULL
+			WHERE workspace_id = :workspace AND cached_at IS NOT NULL
 			ORDER BY cached_at DESC, seq DESC
-			LIMIT -1 OFFSET ?)`,
+			LIMIT -1 OFFSET :limit)`,
 			opts.CacheCount},
 	}
 	total := 0
@@ -403,7 +435,17 @@ func (s *Store) Prune(
 		if !rule.apply {
 			continue
 		}
-		res, err := s.conn(ctx).ExecContext(ctx, rule.query, workspaceID, rule.limit)
+		res, err := s.conn(ctx).ExecContext(ctx, `
+		DELETE FROM records
+		WHERE workspace_id = :workspace
+		  AND id NOT IN (
+			SELECT entity_id
+			FROM sync_queue
+			WHERE workspace_id = :workspace AND entity_type = :kind)
+		  AND `+rule.where,
+			sql.Named("workspace", workspaceID),
+			sql.Named("kind", string(entityRecord)),
+			sql.Named("limit", rule.limit))
 		if err != nil {
 			return total, fmt.Errorf("pruning the history of %s: %w", workspaceID, err)
 		}

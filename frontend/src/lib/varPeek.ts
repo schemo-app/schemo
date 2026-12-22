@@ -3,7 +3,7 @@ import { effectScope, onScopeDispose, shallowRef } from 'vue'
 import { useEventListener, useTimeoutFn } from '@vueuse/core'
 import { useEnvironmentsStore } from '../stores/environments'
 import { useCollectionsStore } from '../stores/collections'
-import { parseTokens } from './vars'
+import { DYNAMIC_VARIABLES, parseTokens } from './vars'
 
 export const hoveredVar = shallowRef<HTMLElement | null>(null)
 
@@ -22,6 +22,7 @@ function open(token: HTMLElement) {
   const environments = useEnvironmentsStore()
   const varName = token.dataset.var ?? ''
   const collection = token.dataset.collection ?? ''
+  if (DYNAMIC_VARIABLES.includes(varName)) return
   switch (token.dataset.source) {
     case 'global':
       environments.openSheet({ envId: null, varName })

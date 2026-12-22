@@ -175,7 +175,15 @@ type body struct {
 	URLEncoded []field      `json:"urlencoded,omitempty"`
 	FormData   []field      `json:"formdata,omitempty"`
 	File       *fileField   `json:"file,omitempty"`
+	GraphQL    *graphQL     `json:"graphql,omitempty"`
 	Options    *bodyOptions `json:"options,omitempty"`
+}
+
+// graphQL is an operation. Its variables are usually the text of an object and not the object.
+type graphQL struct {
+	Query         string          `json:"query"`
+	Variables     json.RawMessage `json:"variables,omitempty"`
+	OperationName string          `json:"operationName,omitempty"`
 }
 
 // bodyOptions say what language a raw body is written in, which is how Postman tells JSON from text.

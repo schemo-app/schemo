@@ -50,7 +50,9 @@ func TestTokens(t *testing.T) {
 		{"only an escape", `\{{host}}`, nil},
 		{"a JSON payload is not a token", `{{"a": 1}}`, nil},
 		{"empty name", "{{}}", nil},
-		{"dash in the name", "{{a-b}}", nil},
+		{"dash and dot in the name", "{{a-b.c}}", []token{{start: 0, end: 9, name: "a-b.c", raw: "{{a-b.c}}"}}},
+		{"a dynamic name", "{{$guid}}", []token{{start: 0, end: 9, name: "$guid", raw: "{{$guid}}"}}},
+		{"a space in the name", "{{a b}}", nil},
 		{"leading digit", "{{9a}}", nil},
 		{"unclosed", "{{host", nil},
 		{

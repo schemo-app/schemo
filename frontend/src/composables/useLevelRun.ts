@@ -2,7 +2,7 @@ import { computed, type Ref } from 'vue'
 import type { Protocol, CollectionRun, CollectionRunResult, LevelRow } from '../../bindings/schemo/internal/domain'
 import { useCollectionsStore } from '../stores/collections'
 import { t } from '../i18n'
-import { protocolOf } from '../lib/protocol'
+import { hasGrpcStatus } from '../lib/requestRecord'
 
 // The page's reading of the last run of a level: how each request of it ended, and what a row of the
 // table says about the answer. A row is broken when the request failed or asserted false.
@@ -26,10 +26,10 @@ export function useLevelRun(levelId: Ref<string>, requests: Ref<LevelRow[]>) {
 
   function statusOf(result: CollectionRunResult | undefined, protocol?: Protocol): { code: number; text: string } {
     if (result?.skipped) return { code: 0, text: t('collections.skippedShort') }
-    if (protocolOf(protocol).status === 'grpc' && result?.status != null) {
-      return { code: result.status, text: result.status === 0 ? 'OK' : String(result.status) }
+    if (result && hasGrpcStatus(result, protocol)) {
+      return { code: result.status ?? 0, text: result.status ? String(result.status) : 'OK' }
     }
-    if (result?.error) return { code: 0, text: t('collections.failed') }
+    if (result?.error || result?.failure) return { code: 0, text: t('collections.failed') }
     const code = result?.status ?? 0
     return { code, text: code ? String(code) : '—' }
   }

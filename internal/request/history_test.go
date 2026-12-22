@@ -3,7 +3,6 @@ package request
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -174,6 +173,8 @@ type fakeScreen struct {
 	skip   bool
 	fail   error
 	change func(pass *domain.ScriptPass)
+	// forgotten are the runs whose variables were let go.
+	forgotten []string
 
 	// What the store held when each pass ran. A report hangs off the record it ran around, so the
 	// moment the post-response scripts are handed the attempt is a moment the record has to exist in.
@@ -191,6 +192,7 @@ func (f *fakeScreen) Before(_ context.Context, _ string, pass *domain.ScriptPass
 	}
 	if f.change != nil {
 		f.change(pass)
+		pass.Ran = append(pass.Ran, domain.ScriptRun{Scope: domain.ScriptPre, OK: true})
 	}
 	f.passes = append(f.passes, *pass)
 	return f.skip, nil
@@ -202,6 +204,22 @@ func (f *fakeScreen) After(_ context.Context, _ string, pass domain.ScriptPass) 
 	}
 	f.passes = append(f.passes, pass)
 }
+
+func (f *fakeScreen) RunVariables(string) []domain.Variable { return nil }
+func (f *fakeScreen) Forget(run string)                     { f.forgotten = append(f.forgotten, run) }
+
+func (f *fakeScreen) CollectionVariables(levels domain.VarLevels) domain.VarLevels { return levels }
+
+func (r resolvedAlready) called(context.Context, []domain.Variable, domain.ScriptCall) (SendInput, error) {
+	return r.in, nil
+}
+
+func (r resolvedAlready) fill(_ context.Context, _ []domain.Variable, text string) (string, error) {
+	return text, nil
+}
+
+func (r resolvedAlready) levels() domain.VarLevels { return domain.VarLevels{} }
+func (r resolvedAlready) name() string             { return "" }
 
 // historyMask is the secrets a capture, or a request a script rewrote, is masked by.
 type historyMask struct {
@@ -228,7 +246,28 @@ func sendNow(ctx context.Context, h *History, in SendInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return h.send(ctx, workspace, in)
+	return h.send(ctx, workspace, outgoing(in))
+}
+
+// outgoing is a request that is resolved already, for tests of what happens to it from there.
+func outgoing(in SendInput) Outgoing {
+	return Outgoing{Protocol: in.Protocol, Node: in.Node, Run: in.Run, Agent: in.Agent, request: resolvedAlready{in}}
+}
+
+type resolvedAlready struct{ in SendInput }
+
+func (r resolvedAlready) seen(context.Context, []domain.Variable) (SendInput, error) {
+	return r.in, nil
+}
+
+func (r resolvedAlready) resolved(
+	_ context.Context, _ []domain.Variable, left *domain.ScriptRequest,
+) (SendInput, error) {
+	in := r.in
+	if left != nil {
+		in.Method, in.rendered = left.Method, rendered{URL: left.URL, Headers: left.Headers, Body: left.Body}
+	}
+	return in, nil
 }
 
 func newHistory(t *testing.T) (*History, *fixture, *fakeExecutor, *fakeNotifier) {
@@ -511,7 +550,7 @@ func TestTheScriptsRunAroundTheAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}
-	finished, _ := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
+	notifier.waitFor(t, TopicRequestFinished)
 
 	if len(screen.passes) != 2 {
 		t.Fatalf("the scripts were asked %d times, want once before and once after", len(screen.passes))
@@ -527,65 +566,9 @@ func TestTheScriptsRunAroundTheAttempt(t *testing.T) {
 		t.Errorf("pass after = %+v, want the answer", after)
 	}
 
-	// What was sent is what the pre-request script left, and what is written down is that request
-	// masked — the preparation could not know what a script would add.
+	// What was sent is what the pre-request script left.
 	if len(executor.got[0].Headers) != 2 || executor.got[0].Headers[1].Name != "X-Sign" {
 		t.Errorf("sent headers = %+v, want the one the script added", executor.got[0].Headers)
-	}
-	want := []domain.HeaderPair{in.Stored.Headers[0], {Name: "X-Sign", Value: domain.SecretMask}}
-	if !slices.Equal(finished.Record.RequestHeaders, want) || finished.Record.URL != in.Stored.URL {
-		t.Errorf("recorded = %q %+v, want the prepared copy and %+v",
-			finished.Record.URL, finished.Record.RequestHeaders, want)
-	}
-}
-
-// A request a script rewrote is masked by the secrets of the workspace as the script left them, and its
-// braces are its own text by then. What the script left alone keeps its prepared copy: credentials
-// computed from a secret hold no secret that could be found in them.
-func TestARewrittenRequestIsMaskedAgain(t *testing.T) {
-	mask := &historyMask{}
-	screen := &fakeScreen{change: func(pass *domain.ScriptPass) {
-		mask.secrets = secretToken("fresh-token")
-		pass.Request.URL = "https://api.example.com/{{var}}?old=s3cret&new=fresh-token"
-		pass.Request.Body = "fresh-token"
-	}}
-	history, _, executor, notifier, _ := newScriptedHistory(t, screen, mask)
-
-	in := input()
-	in.Headers[0].Value, in.Stored.Headers[0].Value = "Basic dXNlcjpzM2NyZXQ=", "Basic ••••"
-	in.values = workspace.NewValues(domain.EnvState{Globals: secretToken("s3cret")}, domain.VarLevels{})
-	if _, err := sendNow(t.Context(), history, in); err != nil {
-		t.Fatalf("Send: %v", err)
-	}
-	finished, _ := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
-
-	if executor.got[0].URL != "https://api.example.com/{{var}}?old=s3cret&new=fresh-token" {
-		t.Errorf("sent %q, want what the script left", executor.got[0].URL)
-	}
-	rec := finished.Record
-	if rec.URL != "https://api.example.com/{{var}}?old="+domain.SecretMask+"&new="+domain.SecretMask {
-		t.Errorf("recorded url = %q, want both secrets masked", rec.URL)
-	}
-	if rec.RequestBody == nil || rec.RequestBody.Inline != domain.SecretMask {
-		t.Errorf("recorded body = %+v, want the secret the script set masked", rec.RequestBody)
-	}
-	if rec.RequestHeaders[0].Value != "Basic ••••" {
-		t.Errorf("recorded headers = %+v, want the prepared copy", rec.RequestHeaders)
-	}
-}
-
-// Without the secrets there is nothing safe to write down about a rewritten request, so it is not sent.
-func TestARewrittenRequestThatCannotBeMaskedIsNotSent(t *testing.T) {
-	screen := &fakeScreen{change: func(pass *domain.ScriptPass) { pass.Request.URL += "&sign=s3cret" }}
-	history, store, executor, notifier, _ := newScriptedHistory(t, screen, &historyMask{fail: errors.New("no values")})
-
-	if _, err := sendNow(t.Context(), history, input()); err != nil {
-		t.Fatalf("Send: %v", err)
-	}
-	failed, _ := notifier.waitFor(t, TopicRequestFailed).(RequestFailed)
-	if !strings.Contains(failed.Error, "no values") || len(executor.got) != 0 || len(store.saved()) != 0 {
-		t.Errorf("failure = %+v, sent %d, saved %d; want a refusal and nothing else",
-			failed, len(executor.got), len(store.saved()))
 	}
 }
 
@@ -734,8 +717,8 @@ func TestAScriptThatCannotRunFailsTheAttempt(t *testing.T) {
 }
 
 func TestSendReportsAStoreFailure(t *testing.T) {
-	history, store, _, notifier := newHistory(t)
-	store.broken()
+	history, store, _, notifier, _ := newScriptedHistory(t, nil, nil)
+	history.screen = &fakeScreen{change: func(*domain.ScriptPass) { store.broken() }}
 
 	if _, err := sendNow(context.Background(), history, input()); err != nil {
 		t.Fatalf("Send: %v", err)
@@ -1100,26 +1083,6 @@ func TestThePreparedBodyIsWhatGoesOut(t *testing.T) {
 	}
 }
 
-// Scripts are shown no form bytes, so a form keeps its prepared copy even when they change the rest.
-func TestAFormKeepsItsPreparedCopyWhenAScriptChangesTheRest(t *testing.T) {
-	screen := &fakeScreen{change: func(pass *domain.ScriptPass) { pass.Request.URL += "&page=2" }}
-	history, _, executor, notifier, _ := newScriptedHistory(t, screen, &historyMask{})
-	in := input()
-	in.BodyKind = domain.BodyForm
-	in.Body, in.Stored.Body = "--B\r\n\r\ns3cret\r\n--B--", "--B\r\n\r\n••••\r\n--B--"
-
-	if _, err := sendNow(t.Context(), history, in); err != nil {
-		t.Fatalf("Send: %v", err)
-	}
-	finished, _ := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
-	if executor.got[0].Body != in.Body {
-		t.Errorf("sent body = %q, want the prepared one", executor.got[0].Body)
-	}
-	if body := finished.Record.RequestBody; body == nil || body.Inline != in.Stored.Body {
-		t.Errorf("recorded body = %+v, want the prepared copy", body)
-	}
-}
-
 // A workspace is what the whole app is scoped to, and this feature resolves it once at the door: a
 // record written under a re-read pointer could land in a workspace the request never happened in.
 func TestTheWorkspaceOnScreenReachesTheStore(t *testing.T) {
@@ -1135,7 +1098,7 @@ func TestTheWorkspaceOnScreenReachesTheStore(t *testing.T) {
 	}
 	// SendAndWait is told its workspace rather than reading the pointer, because its caller is a run that
 	// resolved one when it started: naming a different one here has to be enough to move the record.
-	sent, err := history.SendAndWait(ctx, "other-space", input())
+	sent, err := history.SendAndWait(ctx, "other-space", outgoing(input()))
 	if err != nil {
 		t.Fatalf("SendAndWait: %v", err)
 	}
@@ -1159,7 +1122,7 @@ func TestSendAndWaitCarriesTheWorkspaceItWasGiven(t *testing.T) {
 	history, store, _, _, _ := newScopedHistory(t, failingScope{}, nil, nil)
 	store.workspace("run-space")
 
-	if _, err := history.SendAndWait(context.Background(), "run-space", input()); err != nil {
+	if _, err := history.SendAndWait(context.Background(), "run-space", outgoing(input())); err != nil {
 		t.Fatalf("SendAndWait: %v", err)
 	}
 	if saved := store.saved(); len(saved) != 1 || saved[0].WorkspaceID != "run-space" {

@@ -56,13 +56,47 @@ func (s *Sync) pull(ctx context.Context, workspace domain.SyncWorkspace) error {
 
 		cursor = answer.Cursor
 		if !answer.HasMore {
-			break
+			if workspace.ReadOnly {
+				return nil
+			}
+			return s.store.ReviveParents(ctx, workspace.ID)
 		}
 	}
 	return nil
 }
 
 const maxCatchUp = 500
+
+// clearHistory makes a clearing of the whole history on the server, which holds records this device
+// never read. It runs before anything is sent, so what was recorded after the clearing stays.
+func (s *Sync) clearHistory(ctx context.Context, workspace domain.SyncWorkspace) error {
+	cleared, err := s.store.HistoryCleared(ctx, workspace.RemoteID)
+	if err != nil || cleared == 0 {
+		return err
+	}
+	for {
+		// The first page every time: the one before it is gone. The upper bound is exclusive.
+		list, err := s.server.ListRecords(ctx, workspace.RemoteID, 0, cleared+1, pullLimit, "")
+		if err != nil {
+			return err
+		}
+		if len(list.Records) == 0 {
+			return s.store.HistoryClearedRemotely(ctx, workspace.RemoteID, cleared)
+		}
+		ids := make([]string, 0, len(list.Records))
+		for _, record := range list.Records {
+			ids = append(ids, record.ID)
+		}
+		gone, err := s.server.Retract(ctx, workspace.RemoteID, ids)
+		if err != nil {
+			return err
+		}
+		if gone == 0 {
+			return domain.Refuse(domain.CodeServerRefused, nil, domain.Args{"reason": "historyKept"})
+		}
+		s.addProgress(gone, 0)
+	}
+}
 
 // pullHistory reads history changes until it catches up or reaches the page limit.
 func (s *Sync) pullHistory(
@@ -174,7 +208,20 @@ func (s *Sync) Older(
 		return nil, err
 	}
 
-	list, err := s.server.ListRecords(ctx, found.RemoteID, 0, before, limit, "")
+	// A clearing the server has not made yet leaves only what came after it to read.
+	cleared, err := s.store.HistoryCleared(ctx, found.RemoteID)
+	if err != nil {
+		return nil, err
+	}
+	var from int64
+	if cleared > 0 {
+		from = cleared + 1
+	}
+	if from >= before {
+		return nil, nil
+	}
+
+	list, err := s.server.ListRecords(ctx, found.RemoteID, from, before, limit, "")
 	if err != nil {
 		return nil, err
 	}

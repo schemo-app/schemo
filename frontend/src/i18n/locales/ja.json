@@ -184,7 +184,8 @@
     "deleteSheetEnvironmentsNote": "変数とシークレットを含む",
     "deleteSheetRunsNote": "レポートを含む",
     "deleteSheetSettings": "アプリケーション設定",
-    "deleteSheetSettingsNote": "テーマ、言語、レイアウト"
+    "deleteSheetSettingsNote": "テーマ、言語、レイアウト",
+    "switchFailed": "ワークスペースを開けませんでした：{error}"
   },
   "about": {
     "title": "バージョン情報",
@@ -620,14 +621,16 @@
       "leftover": "解釈できない引数があります。コマンドのフラグを確認してください"
     },
     "missingHeader": "未定義 — {n}",
-    "missingNote": "値の代わりに空文字列が送信されます。",
+    "missingNote": "アドレス内の変数に値がないとリクエストは送信されません。それ以外の場所では名前がそのまま送信されます。",
     "missingWhere": {
       "urlPath": "URL · パス",
       "urlQuery": "URL · クエリパラメーター",
       "body": "ボディ",
       "headers": "ヘッダー · {field}",
       "auth": "認証"
-    }
+    },
+    "saveOutdatedTitle": "保存済みのリクエストが別の場所で変更されました",
+    "pasteUndo": "元に戻す"
   },
   "response": {
     "cancelled": "リクエストはキャンセルされました",
@@ -676,7 +679,6 @@
     "copyFailed": "リクエストをコピーできませんでした：{error}",
     "openFailed": "レコードを開けませんでした：{error}",
     "queryString": "文字列",
-    "error": "エラー：{error}",
     "search": "検索（{shortcut}）",
     "searchGeneric": "キーまたは値",
     "searchHeaders": "ヘッダー名または値",
@@ -755,7 +757,8 @@
       "empty": "表示する行がありません",
       "count": "{total} 行中 {shown} 行"
     },
-    "waiting": "応答を待っています…"
+    "waiting": "応答を待っています…",
+    "copyFailure": "エラー全文をコピー"
   },
   "cookies": {
     "title": "Cookie",
@@ -813,6 +816,7 @@
     "secretHidden": "値は非表示 · シークレット",
     "empty": "（空）",
     "unknown": "この変数は存在しません",
+    "dynamic": "使うたびに新しい値になります",
     "fromGlobals": "グローバル変数",
     "fromCollection": "コレクション {collection}",
     "fromEnv": "環境 {env}",
@@ -942,6 +946,8 @@
     "clearShown": "表示中のリクエスト",
     "clearOlder": "昨日以前",
     "clearAll": "履歴全体",
+    "clearsDevices": "履歴はサーバーと、このワークスペースを同期しているすべてのデバイスから削除されます。",
+    "clearsTeam": "履歴はチーム全員に対して、サーバーと全メンバーのデバイスから削除されます。",
     "clearedShown": "表示中のリクエストを削除しました · {n}",
     "clearedOlder": "古いリクエストを削除しました · {n}",
     "clearedAll": "履歴をクリアしました · {n}",
@@ -1087,7 +1093,8 @@
       "closeTab": "タブを閉じる",
       "closeOthers": "他のタブを閉じる",
       "find": "レスポンス内を検索",
-      "inspector": "レスポンスのノード操作"
+      "inspector": "レスポンスのノード操作",
+      "reopenTab": "閉じたタブを開き直す"
     }
   },
   "browser": {
@@ -1381,7 +1388,12 @@
     "varEnvironment": "環境",
     "varReplaced": "「{where}」の「{name}」を置き換えました",
     "varReplaceTitle": "「{where}」の「{name}」を置き換えますか？",
-    "varReplaceSub": "この名前の変数はすでに存在します。値は置き換えられます。"
+    "varReplaceSub": "この名前の変数はすでに存在します。値は置き換えられます。",
+    "newerTitle": "「{name}」は別の場所で変更されました",
+    "newerHint": "編集を始めた後に変更されました。保存すると、その版があなたの版に置き換わります。",
+    "newerReplace": "自分の版に置き換える",
+    "newerReload": "新しい版を読み込む",
+    "saveNoCollections": "コレクションはまだありません。保存すると、このリクエストを含むコレクションが作成されます。"
   },
   "callouts": {
     "note": "注記",
@@ -1532,7 +1544,7 @@
     "new": "新しい環境",
     "value": "値",
     "nameRequired": "名前は必須です",
-    "nameInvalid": "使用できるのは半角英字、数字、アンダースコアのみで、数字で始めることはできません。",
+    "nameInvalid": "使用できるのは半角英字、数字、アンダースコア、ハイフン、ドットのみで、先頭は英字かアンダースコアにしてください。",
     "nameTakenGlobals": "この名前はすでにグローバル変数にあります",
     "nameTakenHere": "この名前はすでにこの環境にあります",
     "showValue": "値を表示",
@@ -1570,7 +1582,7 @@
     "allowChanges": "変更を許可",
     "deleteEnv": "環境を削除",
     "manage": "環境を管理…",
-    "nameInvalidLine": "「{name}」：半角英字、数字、アンダースコアのみ使用でき、数字で始めることはできません",
+    "nameInvalidLine": "「{name}」：使用できるのは半角英字、数字、アンダースコア、ハイフン、ドットのみで、先頭は英字かアンダースコアにしてください",
     "nameRepeated": "「{name}」が複数回出現しています",
     "search": "名前または値",
     "variables": "変数",
@@ -1586,7 +1598,9 @@
     "mergeSheetFromNote": "移動後",
     "mergeSheetIntoNote": "値は変わりません",
     "deleteSheetTitle": "「{from}」を削除しますか？",
-    "deleteSheetBlocks": "{n} 個のコレクション内の値 | {n} 個のコレクション内の値"
+    "deleteSheetBlocks": "{n} 個のコレクション内の値 | {n} 個のコレクション内の値",
+    "valueMaskedLine": "「{name}」：点は非表示の値を表しています。新しい値をすべて入力するか、点をそのまま残してください。",
+    "undoFailed": "元に戻せませんでした：{error}"
   },
   "errors": {
     "codes": {
@@ -1617,6 +1631,11 @@
       "noReflection": "サーバーは gRPC リフレクションに対応していません。代わりに .proto ファイルをインポートしてください。",
       "noServices": "サーバーにサービスがありません。",
       "badCertificate": "このファイルには証明書が含まれていません。",
+      "badCertificateHost": "「{host}」はホストではありません。api.example.com や *.example.com のような名前を、必要ならポート付きで入力してください。",
+      "clientCertificateFile": "クライアント証明書を読み込めません: {host}",
+      "clientCertificateFormat": "使用できないクライアント証明書: {host}",
+      "clientCertificatePassphrase": "証明書のパスフレーズが違います: {host}",
+      "clientCertificateKey": "鍵と証明書が一致しません: {host}",
       "notJson": "ファイルを JSON として解析できません。",
       "notPostmanCollection": "Postman コレクションではありません。",
       "notSchemoCollection": "Schemo のコレクションファイルではありません。",
@@ -1675,7 +1694,24 @@
       "signInFailed": "サインインが完了しませんでした。",
       "skippedTemplateTag": "Insomnia のテンプレートタグはテキストのまま残しました。",
       "skippedVariableClash": "名前が重複する変数は、最初の値を保持しました。",
-      "skippedCommand": "読み取れなかったコマンドは除外しました。"
+      "skippedCommand": "読み取れなかったコマンドは除外しました。",
+      "skippedRequestKind": "このアプリが送信できない種類のリクエストは除外されました。",
+      "valueMasked": "「{name}」の値の代わりに点が保存されるところでした。値をもう一度入力してください。",
+      "connectionRefused": "接続が拒否されました: {host}",
+      "connectionClosed": "接続が閉じられました: {host}",
+      "hostNotFound": "サーバーが見つかりません: {host}",
+      "timedOut": "{seconds} 秒以内に応答なし: {host}",
+      "tlsFailed": "安全な接続に失敗: {host}",
+      "certificateUntrusted": "信頼されていない証明書: {host}",
+      "certificateExpired": "証明書が期限切れまたは有効期間前: {host}",
+      "certificateWrongHost": "別のホストの証明書: {host}",
+      "invalidAddress": "無効なアドレス",
+      "tooManyRedirects": "リダイレクトが多すぎます ({count}): {host}",
+      "proxyFailed": "プロキシエラー: {proxy}",
+      "notEventStream": "イベントストリームではありません: {contentType}",
+      "tokenFailed": "アクセストークンを取得できません: {host}",
+      "unknownVariable": "値がありません: {variable}",
+      "requestFailed": "リクエストに失敗しました"
     },
     "features": {
       "shared_spaces": "共有ワークスペース",
@@ -1720,7 +1756,9 @@
     "requestFailed": "リクエストが完了しませんでした：{error}",
     "updateCheckFailed": "更新を確認できませんでした",
     "tabsFailed": "タブを変更できませんでした：{error}",
-    "updateFailed": "更新できませんでした：{error}"
+    "updateFailed": "更新できませんでした：{error}",
+    "server": "サーバー",
+    "noContentType": "コンテンツタイプなし"
   },
   "files": {
     "exportCollection": "コレクションをエクスポート",
@@ -1939,7 +1977,8 @@
       "overview": "機能の概要",
       "shortcuts": "キーボードショートカット",
       "checkUpdates": "更新を確認…",
-      "about": "Schemo について"
+      "about": "Schemo について",
+      "reopenTab": "閉じたタブを開き直す"
     }
   },
   "tabs": {
@@ -1962,7 +2001,10 @@
     "empty": {
       "newTab": "新しいリクエスト",
       "history": "履歴"
-    }
+    },
+    "outdatedName": "{name} · 別の場所で変更済み",
+    "reopen": "閉じたタブを開き直す",
+    "keptAfterDelete": "「{name}」は別の場所で削除されました。未保存の変更は新しいリクエストとしてこのタブに残っています。"
   },
   "roles": {
     "shipped": {
@@ -2230,7 +2272,26 @@
       "rootsNote": "TLS を傍受する企業ネットワーク用 · まだ追加されていません",
       "rootsAdded": "TLS を傍受する企業ネットワーク用 · {n} 件追加済み",
       "addRoot": ".pem を追加",
-      "removeRoot": "{name} の信頼を解除"
+      "removeRoot": "{name} の信頼を解除",
+      "clients": "クライアント証明書",
+      "clientsNote": "接続元の確認を求めるサーバーに提示します · このデバイスにのみ保存",
+      "addClient": "追加…",
+      "editClient": "{host} の証明書を変更",
+      "removeClient": "{host} の証明書を削除",
+      "useClient": "{host} の証明書を使用",
+      "clientTitle": "クライアント証明書",
+      "clientSub": "Schemo が保存するのはパスだけで、ファイルは保存しません。同期もエクスポートもされません。",
+      "clientHost": "ホスト",
+      "clientHostNote": "api.example.com または *.example.com。特定のポートだけならポートも指定",
+      "clientFile": "証明書",
+      "clientFileNote": "PEM、PFX、P12",
+      "clientKey": "秘密鍵",
+      "clientKeyNote": "証明書ファイルに鍵が含まれている場合は空のまま",
+      "clientPassphrase": "パスフレーズ",
+      "clientPassphraseNote": "システムの資格情報ストアに保存されます",
+      "clientPassphraseSet": "保存済み · 入力すると置き換わります",
+      "clientForget": "破棄",
+      "clientChoose": "ファイルを選択"
     },
     "find": {
       "sync": "sync cloud クラウド 同期 コレクション 環境 競合",
@@ -2261,6 +2322,7 @@
       "verify": "tls ssl https verify 証明書 検証",
       "trustLocal": "self-signed localhost 自己署名 信頼",
       "roots": "root certificate ca pem ルート証明書 信頼",
+      "clientCertificates": "client certificate mtls pfx p12 pem key passphrase クライアント証明書 秘密鍵 パスフレーズ",
       "theme": "theme light dark テーマ ライト ダーク",
       "accent": "accent colour color アクセント 色 外観",
       "uiSize": "interface size scale zoom インターフェース サイズ 拡大 縮小 ズーム",

@@ -60,6 +60,7 @@ export type {
     Certificates,
     Challenge,
     Changed,
+    ClientCertificate,
     Collection,
     CollectionNode,
     CollectionRun,

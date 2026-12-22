@@ -26,6 +26,7 @@ import { useCommandPaste } from '../../composables/useCommandPaste'
 import { useWholeWidth } from '../../composables/useWholeWidth'
 import { provideVarContext } from '../../composables/useVarContext'
 import { isComposing } from '../../lib/keys'
+import { isCovered, isTyping } from '../../lib/layers'
 
 const { source, expanded = false } = defineProps<{ source: RequestSource; expanded?: boolean }>()
 
@@ -40,7 +41,7 @@ const placeholder = computed(() => t(protocol.value.address))
 
 provideVarContext(() => source.nodeId)
 
-const { label: sendLabel, key: sendKey, disabled: sendDisabled, messaging, onSend } = useRequestSend(source)
+const { label: sendLabel, key: sendKey, disabled: sendDisabled, messaging, submit, press, cancel } = useRequestSend(source)
 
 const sendBtn = useTemplateRef<HTMLElement>('sendBtn')
 useWholeWidth(sendBtn, () => [sendLabel.value, sendKey.value, source.loading])
@@ -100,15 +101,24 @@ function onWindowKeydown(e: KeyboardEvent) {
   }
   if (matches('send', e)) {
     e.preventDefault()
-    if (!e.repeat) onSend()
+    if (!e.repeat) submit()
+    return
+  }
+  if (e.key === 'Escape' && source.loading && !live.value && !isComposing(e) && cancelsFrom(e.target) && !isCovered()) {
+    // Asked once every listener has run: what the key closed first has claimed it by then.
+    setTimeout(() => e.defaultPrevented || cancel())
   }
 }
+
+// A field outside this editor keeps its Escape: there it ends a rename or a search.
+const block = useTemplateRef<HTMLElement>('block')
+const cancelsFrom = (target: EventTarget | null) => !isTyping(target) || !!block.value?.contains(target as Node)
 
 useEventListener(window, 'keydown', onWindowKeydown)
 </script>
 
 <template>
-  <div class="request-block" :class="{ 'request-block-expanded': expanded, 'request-block-protocol': source.protocol }">
+  <div ref="block" class="request-block" :class="{ 'request-block-expanded': expanded, 'request-block-protocol': source.protocol }">
     <div class="bar-row">
       <div class="url-field">
         <DropdownMenu>
@@ -155,7 +165,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
             autocorrect="off"
             autocapitalize="off"
             @input="source.setUrl(($event.target as HTMLInputElement).value); syncUrlScroll()"
-            @keydown.enter.exact="!$event.repeat && !isComposing($event) && onSend()"
+            @keydown.enter.exact="!$event.repeat && !isComposing($event) && submit()"
             @blur="source.flush()"
             @paste="onUrlPaste"
             @scroll="syncUrlScroll"
@@ -200,7 +210,6 @@ useEventListener(window, 'keydown', onWindowKeydown)
           :url="source.url"
           :default-name="saveDefaultName"
           :draft-id="source.draftId"
-          @saved="source.remember()"
         />
       </span>
 
@@ -212,7 +221,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
           class="send-btn"
           :disabled="sendDisabled"
           :title="`${sendLabel} · ${sendKey}`"
-          @click="onSend"
+          @click="press"
         >
           <Spinner v-if="source.loading && (!live || !source.record?.active)" />
           <span>{{ sendLabel }}</span>
@@ -225,7 +234,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
             </button>
           </template>
           <template #actions>
-            <DropdownMenuItem :disabled="sendDisabled || source.loading" @select="onSend">
+            <DropdownMenuItem :disabled="sendDisabled || source.loading" @select="submit">
               <span class="menu-label-text">{{ t('request.send') }}</span>
               <span class="menu-key">{{ sendKey }}</span>
             </DropdownMenuItem>

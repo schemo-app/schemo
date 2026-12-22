@@ -44,7 +44,7 @@ func startServer(t *testing.T, dir platform.DataDir) (*Extension, *db.Store) {
 	history := request.NewHistory(request.HistoryDeps{
 		Store: store, Scope: store, Notifier: host, IDs: platform.NewIDGen(), Dialogs: host,
 	})
-	settings := workspace.NewSettings(store, host, nil, platform.NewFileReader(), nil)
+	settings := workspace.NewSettings(store, host, nil, platform.NewFileReader(), nil, nil)
 	s := NewExtension(NewCapture(host, history, settings), dir, platform.BuildInfo{Slug: "schemo", Version: "test"})
 	if err := s.Start(); err != nil {
 		t.Fatalf("Start: %v", err)

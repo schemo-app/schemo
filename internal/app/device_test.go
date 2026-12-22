@@ -9,6 +9,7 @@ import (
 
 	"schemo/internal/agent"
 	"schemo/internal/cloud"
+	"schemo/internal/db/dbtest"
 	"schemo/internal/desktop"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
@@ -29,7 +30,7 @@ type device struct {
 func newDevice(t testing.TB) *device {
 	t.Helper()
 	keyring, events := &memoryKeyring{values: map[string]string{}}, &published{}
-	dir := platform.DataDir(t.TempDir())
+	dir := platform.DataDir(dbtest.Dir(t))
 	s, err := Assemble(Config{
 		Dir:      dir,
 		Info:     platform.NewBuildInfo(),
@@ -168,6 +169,18 @@ func (k *memoryKeyring) SetPublicationPassword(a domain.Account, id, password st
 
 func (k *memoryKeyring) DeletePublicationPassword(a domain.Account, id string) error {
 	return k.del(accountKey(a) + ":publication:" + id)
+}
+
+func (k *memoryKeyring) CertificatePassphrase(id string) (string, error) {
+	return k.get("certificate:" + id)
+}
+
+func (k *memoryKeyring) SetCertificatePassphrase(id, passphrase string) error {
+	return k.set("certificate:"+id, passphrase)
+}
+
+func (k *memoryKeyring) DeleteCertificatePassphrase(id string) error {
+	return k.del("certificate:" + id)
 }
 
 // browser approves every sign-in: the fake cloud already knows who is signing in.

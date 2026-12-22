@@ -78,7 +78,7 @@ test('overflow that appears after mounting registers its button and toggles like
     })
     const props = reactive({
         hiddenCount: 0,
-        entries: ['one', 'two'].map(id => ({id, title: id, method: 'GET', preview: false, dirty: false, pinned: false, sub: ''})),
+        entries: ['one', 'two'].map(id => ({id, title: id, address: '', label: {text: id, address: false, host: ''}, method: 'GET', preview: false, dirty: false, pinned: false, sub: ''})),
     })
     const app = renderer.createApp({render: () => h(AppTabSwitcher, props)})
     const root = node('root')

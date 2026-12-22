@@ -168,6 +168,11 @@ export interface Certificates {
     "verify": boolean;
     "trustLocalhost": boolean;
     "roots": Root[] | null;
+
+    /**
+     * Clients are changed by calls of their own, since their passphrases are kept elsewhere.
+     */
+    "clients": ClientCertificate[] | null;
 }
 
 export interface Challenge {
@@ -179,6 +184,32 @@ export interface Challenge {
 export interface Changed {
     "kind": string;
     "workspace"?: string;
+}
+
+/**
+ * ClientCertificate is what this device shows a server that asks who is calling. It names files of this
+ * computer and holds none of their contents, so it means nothing anywhere else and stays here.
+ */
+export interface ClientCertificate {
+    "id": string;
+
+    /**
+     * Host is a name or *.name for everything under it, with a port when only that one is meant.
+     */
+    "host": string;
+
+    /**
+     * File is a PEM certificate or a PKCS#12 bundle. KeyFile is empty when File holds the key as well.
+     */
+    "file": string;
+    "keyFile": string;
+
+    /**
+     * PassphraseID names the passphrase in the OS credential store and is empty without one. A new
+     * passphrase gets a new name.
+     */
+    "passphraseId": string;
+    "enabled": boolean;
 }
 
 export enum Code {
@@ -200,6 +231,39 @@ export enum Code {
     CodeFileUnreadable = "fileUnreadable",
     CodeFileTooLarge = "fileTooLarge",
     CodeBadCertificate = "badCertificate",
+    CodeBadCertificateHost = "badCertificateHost",
+
+    /**
+     * What keeps a client certificate from being shown to the host in the args. The file is never
+     * named: a record of the request can travel to other devices, and its path is this one's.
+     */
+    CodeClientCertificateFile = "clientCertificateFile",
+    CodeClientCertificateFormat = "clientCertificateFormat",
+    CodeClientCertificatePassphrase = "clientCertificatePassphrase",
+    CodeClientCertificateKey = "clientCertificateKey",
+
+    /**
+     * What stops an exchange on the network. The record keeps the code, and the raw error beside it.
+     */
+    CodeRequestFailed = "requestFailed",
+    CodeConnectionRefused = "connectionRefused",
+    CodeConnectionClosed = "connectionClosed",
+    CodeHostNotFound = "hostNotFound",
+    CodeTimedOut = "timedOut",
+    CodeInvalidAddress = "invalidAddress",
+    CodeTooManyRedirects = "tooManyRedirects",
+    CodeProxyFailed = "proxyFailed",
+    CodeTLSFailed = "tlsFailed",
+    CodeCertificateUntrusted = "certificateUntrusted",
+    CodeCertificateExpired = "certificateExpired",
+    CodeCertificateWrongHost = "certificateWrongHost",
+    CodeNotEventStream = "notEventStream",
+    CodeTokenFailed = "tokenFailed",
+
+    /**
+     * CodeUnknownVariable is an address with a name nothing answers, stopped before it is sent.
+     */
+    CodeUnknownVariable = "unknownVariable",
     CodeNoReflection = "noReflection",
     CodeNoServices = "noServices",
     CodeNotJSON = "notJson",
@@ -222,6 +286,7 @@ export enum Code {
     CodeSkippedTemplateTag = "skippedTemplateTag",
     CodeSkippedVariableClash = "skippedVariableClash",
     CodeSkippedCommand = "skippedCommand",
+    CodeSkippedRequestKind = "skippedRequestKind",
     CodeRunInProgress = "runInProgress",
     CodeNodeHasNoRequests = "nodeHasNoRequests",
     CodeNoEnvironment = "noEnvironment",
@@ -256,6 +321,7 @@ export enum Code {
     CodeEnvironmentReadOnly = "environmentReadOnly",
     CodeWorkspaceReadOnly = "workspaceReadOnly",
     CodeVariableMissing = "variableMissing",
+    CodeValueMasked = "valueMasked",
     CodeNotSignedIn = "notSignedIn",
     CodeServerUnreachable = "serverUnreachable",
     CodeSessionEnded = "sessionEnded",
@@ -474,6 +540,18 @@ export interface Draft {
      * InactiveProtocols holds the editor's previous inputs in this draft when the protocol changes.
      */
     "inactiveProtocols"?: { [_ in Protocol]?: ProtocolDraft } | null;
+
+    /**
+     * Settled says a new request holds nothing unsaved: it was sent, pasted or laid out from the
+     * history, and not edited since. Its tab closes without a question.
+     */
+    "settled": boolean;
+
+    /**
+     * Origin identifies the content of the saved request these edits started from, so that saving
+     * them over a version nobody here has seen is refused.
+     */
+    "origin"?: string;
 }
 
 /**
@@ -1340,6 +1418,7 @@ export interface Record {
     "options"?: ReplayOptions | null;
     "operation"?: string;
     "messageCount"?: number;
+    "failure"?: Failure | null;
     "id": string;
     "workspaceId"?: string;
     "source": RecordSource;
@@ -2053,7 +2132,7 @@ export enum UpdateChannel {
 };
 
 /**
- * VarScope names one of the three places a script's variables live, by the name the script uses. It
+ * VarScope names one of the places a script's variables live, by the name the script uses. It
  * is not an EnvScope: the active environment is a place a script only knows exists.
  */
 export enum VarScope {
@@ -2068,6 +2147,12 @@ export enum VarScope {
     ScopeRun = "variables",
     ScopeEnvironment = "environment",
     ScopeGlobals = "globals",
+
+    /**
+     * ScopeCollection is the collection the request is in. What a script writes there stays on this device
+     * and ends with the app: the collection itself is shared, and these are mostly tokens.
+     */
+    ScopeCollection = "collectionVariables",
 };
 
 /**

@@ -38,7 +38,10 @@ func (s *Drafts) copyDraft(
 	if err != nil {
 		return Copy{}, err
 	}
-	cookie, err := s.cookieFor(ctx, active, current, values)
+	// A command is run later and by itself, so it carries values drawn now.
+	current = current.DrawDynamic()
+	values.DrawDynamic(map[string]string{})
+	cookie, err := s.cookieFor(ctx, active, current.Protocol, values.Fill(domain.FillPath(current.URL, current.PathParams)))
 	if err != nil {
 		return Copy{}, err
 	}
@@ -80,7 +83,7 @@ func (s *Drafts) copyDraft(
 
 	out := command.Request{
 		Method:   current.Protocol.HTTPMethod(current.Method),
-		URL:      url,
+		URL:      wireAddress(url),
 		Headers:  headers,
 		Body:     body,
 		BodyKind: kind,

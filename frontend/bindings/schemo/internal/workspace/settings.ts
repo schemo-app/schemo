@@ -36,10 +36,25 @@ export function ParseProxyAddress(raw: string): $CancellablePromise<$models.Prox
 }
 
 /**
+ * PickClientCertificate asks for a certificate or key file and answers with its path, or with nothing
+ * when the dialog was closed.
+ */
+export function PickClientCertificate(title: string): $CancellablePromise<string> {
+    return $Call.ByID(1796738630, title);
+}
+
+/**
  * ProxyEnvironment is the proxy variables the system mode follows.
  */
 export function ProxyEnvironment(): $CancellablePromise<domain$0.EnvEntry[] | null> {
     return $Call.ByID(1611014228);
+}
+
+/**
+ * RemoveClientCertificate forgets an entry and its passphrase. The files stay where they are.
+ */
+export function RemoveClientCertificate(id: string): $CancellablePromise<domain$0.Settings> {
+    return $Call.ByID(3500911297, id);
 }
 
 /**
@@ -51,10 +66,18 @@ export function RevealProxyPassword(): $CancellablePromise<string> {
 
 /**
  * Save applies a JSON merge patch (RFC 7386), so two windows sending changes do not undo each other.
- * The has* fields are ignored.
+ * The has* fields are ignored, and so are client certificates, which have calls of their own.
  */
 export function Save(patch: { [_ in string]?: any } | null): $CancellablePromise<domain$0.Settings> {
     return $Call.ByID(2391951896, patch);
+}
+
+/**
+ * SaveClientCertificate adds an entry without an id or changes the one it has. A nil passphrase keeps
+ * the saved one and an empty one removes it. An entry that is on has to open first.
+ */
+export function SaveClientCertificate(entry: domain$0.ClientCertificate, passphrase: string | null): $CancellablePromise<domain$0.Settings> {
+    return $Call.ByID(15341526, entry, passphrase);
 }
 
 /**

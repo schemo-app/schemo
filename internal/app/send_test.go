@@ -86,20 +86,42 @@ func TestARedirectCarriesTheJarBetweenHops(t *testing.T) {
 	}
 }
 
-// A link of a response is asked for with the headers that response was asked with, and filled in with
-// nothing but what they say.
-func TestFollowingALinkCarriesTheHeaders(t *testing.T) {
+// A link of a response is asked for with the headers and the authorization of the request it answers, and
+// only at the origin that request goes to.
+func TestFollowingALinkCarriesTheCredentialsHomeOnly(t *testing.T) {
 	seen := make(chan *http.Request, 1)
 	api := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { seen <- r }))
 	defer api.Close()
 	device := newDevice(t)
 
-	headers := []domain.HeaderPair{{Name: "X-Key", Value: "1"}}
-	if _, err := device.Drafts.Follow(t.Context(), api.URL+"/next?page=2", headers); err != nil {
-		t.Fatal(err)
+	secret(t, device, "token", "s3cret-token")
+	from := draftTo("{{api}}/list")
+	plain(t, device, "api", api.URL)
+	from.Headers = []domain.Row{header("X-Key", "{{token}}"), header("Content-Type", "text/plain")}
+	from.Auth = domain.NewAuth(domain.AuthBearer).With("token", "{{token}}")
+
+	follow := func(address string) *http.Request {
+		t.Helper()
+		if _, err := device.Drafts.Follow(t.Context(), from, address); err != nil {
+			t.Fatal(err)
+		}
+		return <-seen
 	}
-	device.eventually("record", func() bool { return device.events.count(request.TopicRequestFinished) == 1 })
-	if r := <-seen; r.Method != http.MethodGet || r.URL.String() != "/next?page=2" || r.Header.Get("X-Key") != "1" {
+	r := follow(api.URL + "/next?page=2&trap={{token}}")
+	if r.Method != http.MethodGet || r.URL.Path != "/next" || r.URL.Query().Get("page") != "2" ||
+		r.Header.Get("X-Key") != "s3cret-token" || r.Header.Get("Authorization") != "Bearer s3cret-token" ||
+		r.Header.Get("Content-Type") != "" {
 		t.Errorf("followed as %s %s %v", r.Method, r.URL, r.Header)
+	}
+	if got := r.URL.Query().Get("trap"); got != "{{token}}" {
+		t.Errorf("the server's braces were answered with %q", got)
+	}
+
+	// The same machine on another port is another origin.
+	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { seen <- r }))
+	defer other.Close()
+	r = follow(other.URL + "/next")
+	if r.Header.Get("X-Key") != "" || r.Header.Get("Authorization") != "" {
+		t.Errorf("another origin was given %v", r.Header)
 	}
 }

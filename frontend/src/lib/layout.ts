@@ -61,7 +61,8 @@ export const DEFAULTS = {
   "certificates": {
     "verify": true,
     "trustLocalhost": true,
-    "roots": []
+    "roots": [],
+    "clients": []
   },
   "requests": {
     "httpVersion": "auto",

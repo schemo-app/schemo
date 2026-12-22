@@ -5,6 +5,7 @@ import { useCollectionsStore } from '../stores/collections'
 import { useEventListener } from '@vueuse/core'
 import { useCommands } from './useCommands'
 import { usePlatform } from './usePlatform'
+import { isCovered, isTyping } from '../lib/layers'
 import { isRemoveEvent, isRenameEvent } from '../lib/treeKeys'
 
 // Walking the tree without the mouse: the arrows and the keys that open and close, with the row
@@ -99,7 +100,7 @@ interface ListKeys {
 function useListKeys(keys: ListKeys): void {
   function onKeydown(e: KeyboardEvent) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
-    if (isTyping(e.target) || isCovered()) return
+    if (isTaken(e)) return
 
     const key = e.key
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
@@ -142,17 +143,8 @@ function neighbour(list: string[], at: number, step: number): number {
   return next < 0 || next >= list.length ? -1 : next
 }
 
-/** Checks whether the event originated from an editable field, which keeps its own keys. */
-function isTyping(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null
-  if (!el?.tagName) return false
-  return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)
-}
-
-/** Checks whether an overlay component (dialog, menu, popover) is currently open over the list. */
-function isCovered(): boolean {
-  return !!document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]')
-}
+/** Whether a key is somebody else's: a control that already acted on it, a field, an open layer. */
+const isTaken = (e: KeyboardEvent) => e.defaultPrevented || isTyping(e.target) || isCovered()
 
 /** Shortcuts for the row selected in the collections panel. */
 export function useCollectionKeys(): void {
@@ -161,7 +153,7 @@ export function useCollectionKeys(): void {
   const { isMac } = usePlatform()
 
   function onKeydown(e: KeyboardEvent) {
-    if (!collections.inCollections || isTyping(e.target)) return
+    if (!collections.inCollections || isTaken(e)) return
     if (!collections.selectedId) return
 
     if (matches('newRequest', e)) {

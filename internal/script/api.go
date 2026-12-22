@@ -1,8 +1,10 @@
 package script
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/dop251/goja"
@@ -13,9 +15,20 @@ import (
 // runState is one script's run. The prelude builds `pm` on the bridge and deletes it, so this is the
 // only way in or out of the sandbox.
 type runState struct {
-	vm  *goja.Runtime
-	in  domain.ScriptInput
-	run *domain.ScriptRun
+	ctx   context.Context
+	vm    *goja.Runtime
+	in    domain.ScriptInput
+	run   *domain.ScriptRun
+	clock *clock
+
+	// The requests the script asked for, how many there were and the time left for them.
+	queue     []call
+	calls     int
+	callsLeft time.Duration
+
+	// waiting are the checks whose promise has not settled, by their place in the report.
+	waiting    map[int]time.Time
+	rejections []*goja.Promise
 
 	// Set when a cap was reached, so the report can say so at the end instead of showing a script that
 	// looks like it printed exactly two hundred lines.
@@ -38,7 +51,15 @@ func (s *runState) bridge() error {
 		"set":     s.set,
 		"log":     s.log,
 		"test":    s.test,
+		"unset":   s.unset,
 		"skip":    s.skip,
+		"send":    s.send,
+		"cookies": s.cookies,
+		"fill":    s.fill,
+		"digest":  s.digest,
+		"decode":  s.decode,
+		"encode":  s.encode,
+		"info":    map[string]any{"scope": string(s.in.Scope), "name": s.in.Name, "id": s.in.NodeID},
 	}
 	if s.in.Response != nil {
 		fields["response"] = s.vm.ToValue(responseValue(s.in.Response))
@@ -91,6 +112,16 @@ func (s *runState) set(call goja.FunctionCall) goja.Value {
 	return goja.Undefined()
 }
 
+func (s *runState) unset(call goja.FunctionCall) goja.Value {
+	if s.in.Variables == nil {
+		return goja.Undefined()
+	}
+	if err := s.in.Variables.Unset(domain.VarScope(text(call.Argument(0))), text(call.Argument(1))); err != nil {
+		panic(s.vm.NewGoError(err))
+	}
+	return goja.Undefined()
+}
+
 func (s *runState) log(call goja.FunctionCall) goja.Value {
 	level := text(call.Argument(0))
 	if len(s.run.Logs) >= maxLogLines {
@@ -126,15 +157,50 @@ func (s *runState) test(call goja.FunctionCall) goja.Value {
 			panic(err)
 		}
 		result.Passed, result.Error = false, messageOf(err)
-	} else if isThenable(returned) {
-		// An async test would pass unchecked: its assertions throw into a promise nothing awaits.
+	} else if then, ok := thenOf(returned); ok {
+		// It has passed when its promise says so; until then it is a check nobody finished.
 		result.Passed = false
-		result.Error = "the test waits for a promise, and there is nothing to wait for in the " +
-			"sandbox: no timers, no network"
+		result.Error = "the test waits for a promise that nothing settles"
+		at := len(s.run.Tests)
+		s.waiting[at] = started
+		defer s.await(then, returned, at)
 	}
 	result.DurationUs = time.Since(started).Microseconds()
 	s.run.Tests = append(s.run.Tests, result)
 	return goja.Undefined()
+}
+
+// await finishes a check when its promise settles.
+func (s *runState) await(then goja.Callable, promise goja.Value, at int) {
+	finish := func(passed bool) func(goja.FunctionCall) goja.Value {
+		return func(call goja.FunctionCall) goja.Value {
+			started, waits := s.waiting[at]
+			if !waits {
+				return goja.Undefined()
+			}
+			delete(s.waiting, at)
+			result := &s.run.Tests[at]
+			result.Passed, result.Error = passed, ""
+			if !passed {
+				result.Error = messageIn(call.Argument(0))
+			}
+			result.DurationUs = time.Since(started).Microseconds()
+			return goja.Undefined()
+		}
+	}
+	if _, err := then(promise, s.vm.ToValue(finish(true)), s.vm.ToValue(finish(false))); err != nil {
+		delete(s.waiting, at)
+		s.run.Tests[at].Error = messageOf(err)
+	}
+}
+
+// rejected keeps the promises that failed with nobody listening: each is an error of the script.
+func (s *runState) rejected(promise *goja.Promise, operation goja.PromiseRejectionOperation) {
+	if operation == goja.PromiseRejectionReject {
+		s.rejections = append(s.rejections, promise)
+		return
+	}
+	s.rejections = slices.DeleteFunc(s.rejections, func(one *goja.Promise) bool { return one == promise })
 }
 
 // skip is a pre-request script saying this request must not go out.
@@ -159,7 +225,7 @@ func (s *runState) readBack(request *domain.ScriptRequest) {
 		request.URL = value.String()
 	}
 	// Byte kinds were shown nothing; reading that back would empty an upload.
-	if !isByteKind(request.BodyKind) {
+	if !request.BodyKind.IsBytes() {
 		if value := object.Get("body"); isText(value) {
 			request.Body = value.String()
 		}
@@ -176,7 +242,10 @@ func messageOf(err error) string {
 	if !ok {
 		return err.Error()
 	}
-	value := exception.Value()
+	return messageIn(exception.Value())
+}
+
+func messageIn(value goja.Value) string {
 	if object, ok := value.(*goja.Object); ok {
 		if message := object.Get("message"); isText(message) {
 			return message.String()
@@ -228,21 +297,10 @@ func (s *runState) member(names ...string) *goja.Object {
 // scriptBody is the body a script sees: text kinds as text, byte kinds as nothing, since bytes in a
 // JavaScript string come back corrupted.
 func scriptBody(request *domain.ScriptRequest) string {
-	if isByteKind(request.BodyKind) {
+	if request.BodyKind.IsBytes() {
 		return ""
 	}
 	return request.Body
-}
-
-// isByteKind says whether a body is an encoding rather than a text. What a script is shown and
-// whether what it leaves can be read back are the same question, asked in one place.
-func isByteKind(kind domain.BodyKind) bool {
-	switch domain.KindOf(kind) {
-	case domain.BodyForm, domain.BodyBinary:
-		return true
-	default:
-		return false
-	}
 }
 
 // requestValue is the request as a script sees it: plain fields it may assign to. A header's name
@@ -253,27 +311,27 @@ func requestValue(request *domain.ScriptRequest) map[string]any {
 		return value
 	}
 	value["method"], value["url"], value["body"] = request.Method, request.URL, scriptBody(request)
-	headers := make([]any, 0, len(request.Headers))
-	for _, header := range request.Headers {
-		headers = append(headers, map[string]any{"key": header.Name, "value": header.Value})
-	}
-	value["headers"] = headers
+	value["headers"] = headerValues(request.Headers)
 	return value
+}
+
+func headerValues(pairs []domain.HeaderPair) []any {
+	out := make([]any, 0, len(pairs))
+	for _, pair := range pairs {
+		out = append(out, map[string]any{"key": pair.Name, "value": pair.Value})
+	}
+	return out
 }
 
 // responseValue is the answer as a script sees it. `responseTime` is in milliseconds, as Postman
 // counts it, so a script asserting on a slow response need not know this app keeps microseconds.
 func responseValue(response *domain.Response) map[string]any {
-	headers := make([]any, 0, len(response.Headers))
-	for _, header := range response.Headers {
-		headers = append(headers, map[string]any{"key": header.Name, "value": header.Value})
-	}
 	return map[string]any{
 		"code":         response.Status,
 		"status":       response.StatusText,
 		"responseTime": response.DurationUs / 1000,
 		"body":         response.Body,
-		"headers":      headers,
+		"headers":      headerValues(response.Headers),
 	}
 }
 
@@ -333,12 +391,11 @@ func exportedString(value any) string {
 	return fmt.Sprint(value)
 }
 
-// Nothing in the sandbox resolves a promise.
-func isThenable(value goja.Value) bool {
+// thenOf is how a value that is a promise is waited for.
+func thenOf(value goja.Value) (goja.Callable, bool) {
 	object, ok := value.(*goja.Object)
 	if !ok {
-		return false
+		return nil, false
 	}
-	_, thenable := goja.AssertFunction(object.Get("then"))
-	return thenable
+	return goja.AssertFunction(object.Get("then"))
 }

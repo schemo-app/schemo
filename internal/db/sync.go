@@ -64,6 +64,23 @@ func (s *Store) Link(
 			return err
 		}
 		tx.touched(entityWorkspace, "")
+
+		// Runs made before the link are not offered, and nothing on a run says so.
+		var ran bool
+		err = tx.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM collection_runs r
+			JOIN entities c ON c.id = r.collection_id
+			WHERE c.workspace_id = ?)`, workspaceID).Scan(&ran)
+		if err != nil {
+			return err
+		}
+		if ran {
+			if err := noteKeptBack(ctx, tx, workspaceID); err != nil {
+				return err
+			}
+		}
 		return offerAnew(ctx, tx, workspaceID)
 	})
 }
@@ -201,22 +218,98 @@ func (s *Store) Wipe(ctx context.Context, key string) (int, error) {
 	return removed, nil
 }
 
-// Release removes fully synchronized workspaces belonging to an account key.
+// Release removes the workspaces of an account key that the server holds whole. One with anything that
+// is only on this device stays, out of sight, until its account signs in again.
 func (s *Store) Release(ctx context.Context, key string) error {
 	ids, err := queryAll(ctx, s.conn(ctx), scanString, `
 	SELECT w.id
 	FROM workspaces w
 	WHERE w.remote_account = ? AND w.remote_workspace_id <> '' AND w.link_pending = 0
-	  AND NOT EXISTS (SELECT 1 FROM sync_queue q WHERE q.workspace_id = w.id)`, key)
+	  AND NOT EXISTS (SELECT 1 FROM sync_queue q WHERE q.workspace_id = w.id)
+	  AND NOT EXISTS (SELECT 1 FROM settings c WHERE c.key = ? || w.remote_workspace_id)`,
+		key, domain.SettingHistoryCleared)
 	if err != nil {
 		return fmt.Errorf("reading the workspaces of %s that owe nothing: %w", key, err)
 	}
 	for _, id := range ids {
+		only, err := s.holdsOnlyCopy(ctx, id)
+		if err != nil {
+			return fmt.Errorf("reading what %s holds that the server does not: %w", id, err)
+		}
+		if only {
+			continue
+		}
 		if err := s.DeleteWorkspace(ctx, id); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// holdsOnlyCopy reports whether a workspace with an empty queue still has something the server lacks:
+// drafts, a link to an API description, records it never got, or the secrets and runs held back from it.
+func (s *Store) holdsOnlyCopy(ctx context.Context, workspaceID string) (bool, error) {
+	scopes, err := s.SyncScopes(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, keptBack, err := s.Setting(ctx, domain.SettingKeptBack+workspaceID)
+	if err != nil {
+		return false, err
+	}
+	keptBack = keptBack || !scopes.Secrets || !scopes.Runs
+
+	var only bool
+	err = s.conn(ctx).QueryRowContext(ctx, `
+	SELECT EXISTS (
+	           SELECT 1
+	           FROM entities
+	           WHERE workspace_id = :id AND kind IN (:draft, :spec) AND deleted_at IS NULL)
+	    OR EXISTS (
+	           SELECT 1
+	           FROM records
+	           WHERE workspace_id = :id AND is_remote = 0 AND deleted_at IS NULL
+	             AND (remote_seq = 0 OR :kept))
+	    OR :kept AND EXISTS (
+	           SELECT 1
+	           FROM collection_runs r
+	           JOIN entities c ON c.id = r.collection_id
+	           WHERE c.workspace_id = :id)`,
+		sql.Named("id", workspaceID),
+		sql.Named("draft", kindDraft),
+		sql.Named("spec", kindSpec),
+		sql.Named("kept", keptBack)).Scan(&only)
+	if err != nil || only || !keptBack {
+		return only, err
+	}
+
+	secretive := []domain.EntityType{}
+	for kind, spec := range syncKinds {
+		if spec.secrets != nil {
+			secretive = append(secretive, kind)
+		}
+	}
+	rows, err := listEntities(ctx, s.conn(ctx), workspaceID, secretive, "")
+	if err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		_, _, withheld, err := outgoing(row, domain.SyncScopes{})
+		if err != nil || len(withheld) > 0 {
+			return true, err
+		}
+	}
+	return false, nil
+}
+
+// noteKeptBack remembers that a workspace has something the server was not given, which its rows do not
+// say and the settings no longer say once a person lets everything out again.
+func noteKeptBack(ctx context.Context, q execer, workspaceID string) error {
+	_, err := q.ExecContext(ctx, `
+	INSERT INTO settings (key, value, updated_at)
+	VALUES (?, ?, ?)
+	ON CONFLICT(key) DO NOTHING`, domain.SettingKeptBack+workspaceID, settingOn, now())
+	return err
 }
 
 // Adopt stores the account's kind and access for a paired workspace.
@@ -236,13 +329,39 @@ func (s *Store) Adopt(ctx context.Context, workspaceID string, remote domain.Rem
 		}
 		tx.touched(entityWorkspace, "")
 		if accessOf(access).Write {
-			return nil
+			return unparkEdits(ctx, tx, workspaceID)
 		}
-		// A role that no longer writes is a workspace nothing is pushed to: what was queued for it
-		// would wait for ever.
-		_, err = tx.ExecContext(ctx, `DELETE FROM sync_queue WHERE workspace_id = ?`, workspaceID)
-		return err
+		return parkEdits(ctx, tx, workspaceID)
 	})
+}
+
+// parkEdits holds what a workspace owes when its role no longer writes: the edits stay here, and go out
+// if the right returns. Rows re-offered though the server holds them are nobody's edits.
+func parkEdits(ctx context.Context, tx *writeTx, workspaceID string) error {
+	_, err := tx.ExecContext(ctx, `
+	DELETE FROM sync_queue
+	WHERE workspace_id = ? AND offered = 1
+	  AND NOT EXISTS (
+	      SELECT 1
+	      FROM entities e
+	      WHERE e.id = sync_queue.entity_id AND e.version = ? AND e.deleted_at IS NULL)`,
+		workspaceID, versionUnagreed)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
+	UPDATE sync_queue
+	SET status = 'parked', reason = ?, next_retry_at = NULL
+	WHERE workspace_id = ? AND status IN ('pending', 'failed')`, domain.ReasonForbidden, workspaceID)
+	return err
+}
+
+func unparkEdits(ctx context.Context, tx *writeTx, workspaceID string) error {
+	_, err := tx.ExecContext(ctx, `
+	UPDATE sync_queue
+	SET status = 'pending', reason = '', retry_count = 0
+	WHERE workspace_id = ? AND status = 'parked' AND reason = ?`, workspaceID, domain.ReasonForbidden)
+	return err
 }
 
 // EnsureOne guarantees that at least one default workspace exists locally.

@@ -10,7 +10,7 @@ import (
 )
 
 func TestDatabasePathTreatsURICharactersAsFilenameData(t *testing.T) {
-	dir := platform.DataDir(filepath.Join(t.TempDir(), "private %# data"))
+	dir := platform.DataDir(filepath.Join(string(tempDataDir(t)), "private %# data"))
 	if err := dir.Create(); err != nil {
 		t.Fatal(err)
 	}

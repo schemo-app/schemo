@@ -10,7 +10,7 @@ import { useCommands } from '../../composables/useCommands'
 import { useToast } from '../../composables/useToast'
 import { t } from '../../i18n'
 import { collectionPlaces } from '../../lib/collectionPlaces'
-import { isComposing } from '../../lib/keys'
+import { isCommitEnter, isComposing } from '../../lib/keys'
 
 const { url, defaultName, draftId } = defineProps<{
   url: string
@@ -19,7 +19,6 @@ const { url, defaultName, draftId } = defineProps<{
   draftId: DraftID | null
 }>()
 const open = defineModel<boolean>('open', { required: true })
-const emit = defineEmits<{ (e: 'saved'): void }>()
 
 const collections = useCollectionsStore()
 const toast = useToast()
@@ -55,17 +54,19 @@ const targets = computed<Target[]>(() => {
   const found = levels.value.filter((level) => !needle || level.name.toLowerCase().includes(needle))
   const names = needle && !levels.value.some((level) => level.name.toLowerCase() === needle)
 
-  if (!names) return found
-  return [
-    {
-      key: `new:${typed}`,
-      name: t('collections.saveCreate', { name: typed }),
-      meta: t('collections.newCollection'),
-      created: true,
-    },
-    ...found,
-  ]
+  if (names) return [newCollection(typed), ...found]
+  // With nowhere to save to yet, a collection to be made is offered at once.
+  return levels.value.length ? found : [newCollection(t('collections.newCollection'))]
 })
+
+function newCollection(name: string): Target {
+  return {
+    key: `new:${name}`,
+    name: t('collections.saveCreate', { name }),
+    meta: t('collections.newCollection'),
+    created: true,
+  }
+}
 
 const target = computed(() => targets.value.find((row) => row.key === chosen.value) ?? null)
 
@@ -85,7 +86,7 @@ watch(
     if (!isOpen) return
     query.value = ''
     name.value = defaultName
-    chosen.value = collections.collectionId || levels.value[0]?.key || ''
+    chosen.value = collections.collectionId || targets.value[0]?.key || ''
     nextTick(() => searchInput.value?.focus())
   }
 )
@@ -110,6 +111,11 @@ function onSearchKeydown(e: KeyboardEvent) {
   if (e.key === 'ArrowUp') {
     e.preventDefault()
     move(-1)
+    return
+  }
+  if (isCommitEnter(e)) {
+    e.preventDefault()
+    void save()
   }
 }
 
@@ -135,7 +141,6 @@ async function save() {
       : await collections.saveDraft(place.key, called, draftId)
     if (!done) return
     toast.show(t('collections.savedTo', { name: targetName.value }))
-    emit('saved')
     open.value = false
   } finally {
     saving.value = false
@@ -174,6 +179,7 @@ async function save() {
           @keydown="onSearchKeydown"
         />
 
+        <p v-if="!levels.length" class="no-places">{{ t('collections.saveNoCollections') }}</p>
         <div class="places">
           <button
             v-for="row in targets"
@@ -195,7 +201,7 @@ async function save() {
         </div>
 
         <div class="foot">
-          <span class="target" :title="targetName">{{ targetName }}<template v-if="hint('save')"> · {{ hint('save') }}</template></span>
+          <span class="target" :title="targetName">{{ targetName }}<template v-if="targetName && hint('save')"> · {{ hint('save') }}</template></span>
           <button type="button" class="save" :disabled="!canSave || saving" @click="save">
             {{ t('common.save') }}
           </button>
@@ -207,6 +213,12 @@ async function save() {
 
 <style scoped>
 @reference "../../style.css";
+
+.no-places {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+}
 
 .anchor {
   @apply block w-0 h-0;

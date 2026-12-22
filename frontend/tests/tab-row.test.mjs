@@ -9,7 +9,7 @@ const load = await vite()
 const { useTabRow } = await load('/src/composables/useTabRow.ts')
 
 // Outside a browser text is guessed at 7.4px a character: "Tab 1" under GET asks for 126px, gap included.
-function rowOf(count, { pins = 0, title = (i) => `Tab ${i}` } = {}) {
+function rowOf(count, { pins = 0, title = (i) => `Tab ${i}`, width: strip } = {}) {
   const tabs = ref(Array.from({ length: count }, (_, i) => ({ id: String(i), compact: i < pins, title: title(i), method: 'GET' })))
   const active = ref(String(count - 1))
   const moves = []
@@ -17,7 +17,7 @@ function rowOf(count, { pins = 0, title = (i) => `Tab ${i}` } = {}) {
   const row = scope.run(() => useTabRow({
     tabs: () => tabs.value,
     activeId: () => active.value,
-    strip: ref(null),
+    strip: ref(strip ? { clientWidth: strip } : null),
     move: async (id, onto) => moves.push([id, onto]),
   }))
   return { tabs, active, row, moves, width: (id) => row.slotOf(id)?.width, stop: () => scope.stop() }
@@ -55,13 +55,30 @@ test('a row short of room shrinks every tab alike and fades their titles', () =>
   stop()
 })
 
+test('a short name is not shrunk away when long neighbours fill the row', () => {
+  const { row, width, stop } = rowOf(6, { title: (i) => i === 0 ? '/lost' : `A long request name number ${i} here` })
+  assert.equal(row.hiddenCount.value, 0)
+  assert.ok(width('0') >= 94)
+  assert.ok(width('1') > width('0'))
+  stop()
+})
+
 test('overflow preserves readable titles and keeps the active tab visible', () => {
   const { row, stop } = rowOf(100)
   assert.ok(row.hiddenCount.value > 0)
   assert.ok(row.visibleIds.value.has('99'))
   assert.equal(row.visibleIds.value.size + row.hiddenCount.value, 100)
-  for (const id of row.visibleIds.value) assert.ok(row.slotOf(id).width >= 118)
+  for (const id of row.visibleIds.value) assert.ok(row.slotOf(id).width >= 90)
   stop()
+})
+
+test('the narrowest window has room for more than one tab, crowded or not', () => {
+  for (const count of [2, 9]) {
+    const { row, stop } = rowOf(count, { title: (i) => `/v1/customers/${i}/orders`, width: 240 })
+    assert.ok(row.visibleIds.value.size > 1, `${count} tabs show ${row.visibleIds.value.size}`)
+    assert.equal(row.visibleIds.value.size + row.hiddenCount.value, count)
+    stop()
+  }
 })
 
 test('switching to a hidden tab retains recently used tabs without exceeding capacity', async () => {
@@ -80,7 +97,7 @@ test('compact collection tabs remain visible and reserve room before overflow is
   assert.ok(['0', '1', '2', '19'].every((id) => row.visibleIds.value.has(id)))
   assert.equal(row.visibleIds.value.size + row.hiddenCount.value, 20)
   assert.equal(row.slotOf('0'), undefined)
-  for (const id of row.visibleIds.value) if (Number(id) >= 3) assert.ok(row.slotOf(id).width >= 118)
+  for (const id of row.visibleIds.value) if (Number(id) >= 3) assert.ok(row.slotOf(id).width >= 90)
   stop()
 })
 

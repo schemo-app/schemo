@@ -35,14 +35,17 @@ func (e *Engine) eventStream(
 		return readBody(ctx, resp.Body, res, line, limit)
 	}
 	if domain.MediaTypeOf(res.ContentType) != eventStreamMediaType {
-		res.Error = fmt.Sprintf("expected %s, received %q", eventStreamMediaType, res.ContentType)
+		failed(res, failure{
+			error: fmt.Errorf("expected %s, received %q", eventStreamMediaType, res.ContentType),
+			code:  domain.CodeNotEventStream, args: domain.Args{"contentType": res.ContentType},
+		})
 		return readBody(ctx, resp.Body, res, line, limit)
 	}
 	if handshake != nil && !handshake.Stop() {
-		return stopped(res, context.DeadlineExceeded)
+		return failed(res, context.DeadlineExceeded)
 	}
 	if cause := context.Cause(ctx); cause != nil {
-		return stopped(res, cause)
+		return failed(res, cause)
 	}
 	line.fill(res, time.Now())
 	e.readEvents(ctx, e.liveStream(spec, limit), resp.Body, res, start, limit)
@@ -56,7 +59,7 @@ func (e *Engine) readEvents(
 	stream.connect(response, nil)
 	err := parseEvents(body, limit, stream.append)
 	if err != nil && ctx.Err() == nil {
-		response.Error = err.Error()
+		failed(response, err)
 	}
 	response.DurationUs = time.Since(started).Microseconds()
 	stream.finish(response)

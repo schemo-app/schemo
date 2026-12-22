@@ -236,7 +236,7 @@ func oauthError(ctx context.Context, err error, rejected domain.Code) error {
 	}
 	if response, ok := errors.AsType[*oauth2.RetrieveError](err); ok {
 		if response.ErrorCode == "temporarily_unavailable" || response.ErrorCode == "server_error" ||
-			(response.Response != nil && response.Response.StatusCode >= http.StatusInternalServerError) {
+			(response.Response != nil && passing(response.Response.StatusCode)) {
 			return domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 		}
 		if response.ErrorCode != "" {
@@ -254,6 +254,11 @@ func oauthError(ctx context.Context, err error, rejected domain.Code) error {
 		return domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 	}
 	return domain.Refuse(domain.CodeServerRefused, nil, nil)
+}
+
+// passing reports a status that speaks of the server's state and not of the question.
+func passing(status int) bool {
+	return status >= http.StatusInternalServerError || status == http.StatusTooManyRequests
 }
 
 type deviceTransport struct {
@@ -348,6 +353,9 @@ func (c *OIDC) do(request *http.Request, into any) (*url.URL, error) {
 		return nil, domain.Refuse(domain.CodeServerUnreachable, nil, nil)
 	}
 	defer response.Body.Close()
+	if passing(response.StatusCode) {
+		return nil, domain.Refuse(domain.CodeServerUnreachable, nil, nil)
+	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return nil, domain.Refuse(domain.CodeServerRefused, nil, domain.Args{"status": strconv.Itoa(response.StatusCode)})
 	}

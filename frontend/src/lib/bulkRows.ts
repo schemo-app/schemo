@@ -93,6 +93,20 @@ export function mergeRows(rows: readonly Row[], existing: readonly Row[]): Row[]
     })
 }
 
+/** Reads an edited text against the rows it was, a keystroke or a paste ago. Lines that match nothing
+ *  are the leftover rows renamed, in their order; with one more or less of them there is no telling
+ *  which is which, and they are new. */
+export function followRows(rows: readonly Row[], before: readonly Row[]): Row[] {
+    const merged = mergeRows(rows, before)
+    const known = new Set(before.map(row => row.id))
+    const kept = new Set(merged.map(row => row.id))
+    const left = before.filter(row => !kept.has(row.id))
+    const unmatched = merged.filter(row => !known.has(row.id))
+    if (left.length !== unmatched.length) return merged
+    const renamed = new Map(unmatched.map((row, index) => [row.id, left[index]]))
+    return merged.map(row => ({ ...renamed.get(row.id), ...row, id: renamed.get(row.id)?.id ?? row.id }))
+}
+
 /** Toggles complete selected lines without changing blank lines or unselected text. */
 export function toggleRows(text: string, start: number, end: number): { text: string; start: number; end: number } {
     if (end > start && text[end - 1] === '\n') end--

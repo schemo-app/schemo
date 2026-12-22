@@ -5,15 +5,16 @@ import DialogButton from './DialogButton.vue'
 import { useShownWhileOpen } from '../../composables/useShownWhileOpen'
 import { t } from '../../i18n'
 
-const { open, title, hint, canSave = false, saveLabel = '' } = defineProps<{
+const { open, title, hint, canSave = false, saveLabel = '', discardLabel = '' } = defineProps<{
   open: boolean
   title: string
   hint: string
   canSave?: boolean
   saveLabel?: string
+  discardLabel?: string
 }>()
 
-const shown = useShownWhileOpen(() => open, () => ({ title, hint, saveLabel }))
+const shown = useShownWhileOpen(() => open, () => ({ title, hint, saveLabel, discardLabel }))
 
 const emit = defineEmits<{
   (e: 'discard'): void
@@ -37,7 +38,7 @@ watch(
   <Modal :open :title="shown.title" :description="shown.hint" variant="ask" @close="emit('cancel')">
     <template #foot>
       <button type="button" class="discard" @click="emit('discard')">
-        {{ t('common.discard') }}
+        {{ shown.discardLabel || t('common.discard') }}
       </button>
       <span class="flex-1" />
       <DialogButton @click="emit('cancel')">{{ t('common.cancel') }}</DialogButton>

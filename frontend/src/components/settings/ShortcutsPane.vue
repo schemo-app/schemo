@@ -92,19 +92,23 @@ function cancel(): void {
   conflict.value = null
 }
 
-// A combination is written down, or taken back: what is the default is not a change, and the
-// stored map keeps only what somebody made different.
+const defaultOf = (id: string) => commands.find((command) => command.id === id)?.combo ?? COMBO_NONE
+
+// What is the default is not a change: null takes it out of the stored map, which keeps only what
+// somebody made different.
+const stored = (id: string, wanted: string) => (wanted === defaultOf(id) ? null : wanted)
+
 async function apply(id: string, wanted: string): Promise<void> {
   recording.value = ''
   conflict.value = null
-  const from = commands.find((command) => command.id === id)?.combo ?? ''
-  await write({ shortcuts: { [id]: wanted === from ? null : wanted } })
+  await write({ shortcuts: { [id]: stored(id, wanted) } })
 }
 
 // Two commands on one keyboard would be one command: a combination another one holds already is not
 // written down until the person says which of the two keeps it.
 function recorded(id: string, pressed: string): void {
-  const taken = commands.find((command) => command.id !== id && combo(command.id) === pressed)
+  const taken = pressed !== COMBO_NONE &&
+    commands.find((command) => command.id !== id && combo(command.id) === pressed)
   if (taken) {
     recording.value = ''
     conflict.value = { id, combo: pressed, other: taken.id }
@@ -119,7 +123,7 @@ async function replace(): Promise<void> {
   const held = conflict.value
   if (!held) return
   conflict.value = null
-  await write({ shortcuts: { [held.id]: held.combo, [held.other]: COMBO_NONE } })
+  await write({ shortcuts: { [held.id]: stored(held.id, held.combo), [held.other]: COMBO_NONE } })
 }
 
 async function resetAll(): Promise<void> {
@@ -197,7 +201,7 @@ useEventListener(window, 'keydown', onRecordKey, { capture: true })
             variant="subtle"
             size="bar"
             :hint="t('shortcuts.reset')"
-            @click="apply(row.id, '')"
+            @click="recorded(row.id, defaultOf(row.id))"
           >
             <Icon name="RefreshCw" :size="14" />
           </IconButton>

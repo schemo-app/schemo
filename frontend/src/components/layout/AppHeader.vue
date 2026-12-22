@@ -190,6 +190,13 @@ watch(customTitlebar, (custom) => custom && refreshMaximised(), { immediate: tru
   background: var(--chip);
 }
 
+/* A window at its narrowest keeps the room for tabs: the shortcut is in the button's hint anyway. */
+@media (max-width: 1100px) {
+  .header-key {
+    display: none;
+  }
+}
+
 .header-caps {
   @apply flex items-stretch flex-none;
   margin-inline-end: -0.75rem;

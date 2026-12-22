@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	accountv1 "github.com/schemo-app/proto/go/account/v1"
+	commonv1 "github.com/schemo-app/proto/go/common/v1"
 	historyv1 "github.com/schemo-app/proto/go/history/v1"
 	planv1 "github.com/schemo-app/proto/go/plan/v1"
 	platformv1 "github.com/schemo-app/proto/go/platform/v1"
@@ -27,12 +29,13 @@ import (
 
 // fakeCloud is an in-memory Schemo cloud: OAuth device sign-in over HTTP and the gRPC services the
 // desktop calls, on one loopback listener. It keeps only the server rules the client depends on:
-// versions, conflicts, duplicate operations and sequence numbers.
+// versions, conflicts, missing parents, roles, duplicate operations and sequence numbers.
 type fakeCloud struct {
 	address string
 
 	mu         sync.Mutex
 	signingIn  string // the user the next device sign-in completes as
+	down       int    // the status discovery answers with instead of its document, when set
 	workspaces map[string]*cloudWorkspace
 	moved      chan struct{} // closed and replaced whenever any workspace log grows
 }
@@ -40,6 +43,7 @@ type fakeCloud struct {
 type cloudWorkspace struct {
 	ws       *workspacev1.Workspace
 	members  map[string]bool
+	readers  map[string]bool // the members who may not write
 	seq      int64
 	log      []*syncv1.SyncChange
 	current  map[string]*syncv1.SyncEntity
@@ -102,6 +106,53 @@ func (c *fakeCloud) signInAs(user string) {
 	c.signingIn = user
 }
 
+// answerDiscovery makes discovery fail with a status, or answer again on zero.
+func (c *fakeCloud) answerDiscovery(status int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.down = status
+}
+
+// share puts a user into every workspace there is, as a reader or as somebody who writes.
+func (c *fakeCloud) share(user string, reader bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, w := range c.workspaces {
+		w.members[user] = true
+		if w.readers == nil {
+			w.readers = map[string]bool{}
+		}
+		w.readers[user] = reader
+	}
+}
+
+// nameOf is what the cloud calls an entity, wherever it stands.
+func (c *fakeCloud) nameOf(id string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, w := range c.workspaces {
+		if held := w.current[id]; held != nil {
+			return held.GetName()
+		}
+	}
+	return ""
+}
+
+// records is how many history records the cloud holds.
+func (c *fakeCloud) records() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	count := 0
+	for _, w := range c.workspaces {
+		for _, change := range w.historyL {
+			if change.HasRecord() {
+				count++
+			}
+		}
+	}
+	return count
+}
+
 func (c *fakeCloud) notify() {
 	close(c.moved)
 	c.moved = make(chan struct{})
@@ -110,6 +161,13 @@ func (c *fakeCloud) notify() {
 // --- OAuth device flow ---
 
 func (c *fakeCloud) discovery(w http.ResponseWriter, _ *http.Request) {
+	c.mu.Lock()
+	down := c.down
+	c.mu.Unlock()
+	if down != 0 {
+		w.WriteHeader(down)
+		return
+	}
 	writeJSON(w, map[string]string{
 		"issuer":                        c.address,
 		"device_authorization_endpoint": c.address + "/oauth/device",
@@ -256,7 +314,13 @@ func (s workspaceServer) List(ctx context.Context, _ *workspacev1.ListRequest) (
 	var out []*workspacev1.Workspace
 	for _, sp := range s.c.workspaces {
 		if sp.members[user] && !sp.ws.HasDeletedAt() {
-			out = append(out, view(sp))
+			one := view(sp)
+			if sp.readers[user] {
+				one.SetPermissions([]string{"workspace:read"})
+				one.SetCan(&workspacev1.WorkspaceCan{})
+				one.SetRole(commonv1.RoleRef_builder{Name: "viewer"}.Build())
+			}
+			out = append(out, one)
 		}
 	}
 	return workspacev1.ListResponse_builder{Workspaces: out, OwnOrgId: "org-" + user}.Build(), nil
@@ -351,8 +415,13 @@ func (s syncServer) Push(ctx context.Context, req *syncv1.PushRequest) (*syncv1.
 	moved := false
 	for _, e := range req.GetEntities() {
 		result := syncv1.PushResult_builder{EntityId: e.GetId()}
-		held := sp.current[e.GetId()]
+		held, parent := sp.current[e.GetId()], sp.current[e.GetParentId()]
+		inside := e.GetKind() == syncv1.EntityType_ENTITY_TYPE_REQUEST ||
+			e.GetKind() == syncv1.EntityType_ENTITY_TYPE_COLLECTION && e.GetParentId() != ""
 		switch {
+		case inside && !e.GetDeleted() && (parent == nil || parent.GetDeleted()):
+			result.Status = syncv1.PushStatus_PUSH_STATUS_REJECTED
+			result.RejectReason = syncv1.PushRejectReason_PUSH_REJECT_REASON_PARENT_NOT_FOUND
 		case e.GetOperationId() != "" && sp.ops[e.GetOperationId()]:
 			result.Status = syncv1.PushStatus_PUSH_STATUS_DUPLICATE
 			if held != nil {
@@ -482,6 +551,53 @@ func (h historyServer) PullRecords(ctx context.Context, req *historyv1.PullRecor
 	return historyv1.PullRecordsResponse_builder{
 		Changes: changes, NextSeq: next, HasMore: more, HeadSeq: sp.hseq,
 	}.Build(), nil
+}
+
+// List answers in one page the records nobody has deleted, newest first.
+func (h historyServer) List(ctx context.Context, req *historyv1.ListRequest) (*historyv1.ListResponse, error) {
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	sp, err := h.c.member(ctx, req.GetWorkspaceId())
+	if err != nil {
+		return nil, err
+	}
+	out := historyv1.ListResponse_builder{HeadSeq: sp.hseq}
+	for _, change := range slices.Backward(sp.historyL) {
+		record := change.GetRecord()
+		if record == nil || len(out.Records) == int(req.GetPageSize()) ||
+			req.HasFrom() && record.GetStartedAt().AsTime().Before(req.GetFrom().AsTime()) ||
+			req.HasTo() && !record.GetStartedAt().AsTime().Before(req.GetTo().AsTime()) {
+			continue
+		}
+		out.Records = append(out.Records, proto.Clone(record).(*historyv1.Record))
+	}
+	return out.Build(), nil
+}
+
+func (h historyServer) Delete(ctx context.Context, req *historyv1.DeleteRequest) (*historyv1.DeleteResponse, error) {
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	sp, err := h.c.member(ctx, req.GetWorkspaceId())
+	if err != nil {
+		return nil, err
+	}
+	gone := map[string]bool{}
+	sp.historyL = slices.DeleteFunc(sp.historyL, func(change *historyv1.RecordChange) bool {
+		id := change.GetRecord().GetId()
+		if id == "" || !slices.Contains(req.GetRecordIds(), id) {
+			return false
+		}
+		gone[id] = true
+		return true
+	})
+	for id := range gone {
+		sp.hseq++
+		sp.historyL = append(sp.historyL, historyv1.RecordChange_builder{
+			Seq: sp.hseq, DeletedRecordId: new(id),
+		}.Build())
+	}
+	h.c.notify()
+	return historyv1.DeleteResponse_builder{Deleted: int32(len(gone))}.Build(), nil
 }
 
 // page is the log above a sequence number, at most limit entries, and where the next read starts.

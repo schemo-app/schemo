@@ -3,6 +3,7 @@ package insomnia
 import (
 	"errors"
 	"os"
+	"slices"
 	"testing"
 
 	"schemo/internal/domain"
@@ -272,5 +273,86 @@ collection:
 	}
 	if auth := node(t, collection, "Off").Auth; auth != nil {
 		t.Errorf("Off = %+v, want nothing where it is switched off", auth)
+	}
+}
+
+// A WebSocket and a gRPC request arrive as what they are, a GraphQL one as its operation, and a kind this app
+// has no protocol for is counted rather than lost.
+func TestImportReadsEveryKindOfRequest(t *testing.T) {
+	v4 := `{"_type":"export","__export_format":4,"resources":[
+		{"_id":"wrk","_type":"workspace","name":"All"},
+		{"_id":"ws-req_1","_type":"websocket_request","parentId":"wrk","name":"Live","url":"wss://{{ _.host }}/live",
+		 "headers":[{"name":"X-One","value":"1"}],"parameters":[{"name":"room","value":"a b"}]},
+		{"_id":"ws-payload_1","_type":"websocket_payload","parentId":"ws-req_1","mode":"application/json","value":"{\"id\":1}"},
+		{"_id":"greq_1","_type":"grpc_request","parentId":"wrk","name":"Call","url":"grpcs://host:443",
+		 "metadata":[{"name":"x-two","value":"2"}],"protoMethodName":"/shop.Orders/Get","body":{"text":"{\"id\":1}"}},
+		{"_id":"req_1","_type":"request","parentId":"wrk","name":"Query","method":"POST","url":"https://host/graphql",
+		 "body":{"mimeType":"application/graphql","text":"{\"query\":\"query Me { id }\",\"variables\":{\"a\":1},\"operationName\":\"Me\"}"}},
+		{"_id":"socketio-req_1","_type":"socketio_request","parentId":"wrk","name":"Other","url":"https://host"}]}`
+	v5 := `type: collection.insomnia.rest/5.0
+name: All
+collection:
+  - name: Live
+    url: wss://{{ _.host }}/live
+    meta: {id: ws-req_1}
+    headers: [{name: X-One, value: "1"}]
+    parameters: [{name: room, value: a b}]
+  - name: Call
+    url: grpcs://host:443
+    meta: {id: greq_1}
+    metadata: [{name: x-two, value: "2"}]
+    protoMethodName: /shop.Orders/Get
+    body: {text: '{"id":1}'}
+  - name: Query
+    url: https://host/graphql
+    method: POST
+    meta: {id: req_1}
+    body: {mimeType: application/graphql, text: '{"query":"query Me { id }","variables":"{\"a\":1}","operationName":"Me"}'}
+  - name: Other
+    url: https://host
+    meta: {id: socketio-req_1}
+`
+	for name, file := range map[string]string{"v4": v4, "v5": v5} {
+		t.Run(name, func(t *testing.T) {
+			doc, err := Import([]byte(file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			all := only(t, doc)
+			live := node(t, all, "Live")
+			if live.Protocol != domain.ProtocolWebSocket || live.URL != "wss://{{host}}/live?room=a+b" || len(live.Headers) != 1 {
+				t.Errorf("live = %+v", live)
+			}
+			if name == "v4" && !slices.Equal(live.Options.Messages, []domain.SavedMessage{{Data: `{"id":1}`, Format: domain.MessageJSON}}) {
+				t.Errorf("messages = %+v", live.Options.Messages)
+			}
+			call := node(t, all, "Call")
+			if call.Protocol != domain.ProtocolGRPC || call.Method != "POST" || call.Options.RPCMethod != "shop.Orders/Get" ||
+				call.Body != `{"id":1}` || len(call.Headers) != 1 || call.Headers[0].Name != "x-two" {
+				t.Errorf("call = %+v", call)
+			}
+			query := node(t, all, "Query")
+			if query.Protocol != domain.ProtocolGraphQL || query.Body != "query Me { id }" ||
+				query.Options.Variables != `{"a":1}` || query.Options.OperationName != "Me" {
+				t.Errorf("query = %+v, options %+v", query, query.Options)
+			}
+			if !slices.Equal(doc.Skipped, []domain.Skip{{Code: domain.CodeSkippedRequestKind, Count: 1}}) {
+				t.Errorf("skipped = %+v, want the kind nothing here speaks", doc.Skipped)
+			}
+		})
+	}
+}
+
+// Parameters and form fields are kept unescaped in the file, so they are escaped on their way into text.
+func TestImportEscapesParametersAndFormFields(t *testing.T) {
+	doc, err := Import([]byte(`{"_type":"export","resources":[{"_id":"r","_type":"request","parentId":"","name":"R",
+		"method":"POST","url":"https://host/x","parameters":[{"name":"q","value":"a&b=c {{ _.v-1 }}"}],
+		"body":{"mimeType":"application/x-www-form-urlencoded","params":[{"name":"p","value":"1+1=2&x"}]}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := node(t, only(t, doc), "R")
+	if got.URL != "https://host/x?q=a%26b%3Dc+{{v-1}}" || got.Body != "p=1%2B1%3D2%26x" {
+		t.Errorf("url = %q, body = %q", got.URL, got.Body)
 	}
 }

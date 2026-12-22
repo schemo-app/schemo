@@ -3,6 +3,8 @@ package domain
 import (
 	"maps"
 	"net/http"
+	"slices"
+	"strings"
 )
 
 type AuthType string
@@ -373,6 +375,16 @@ type ProjectedRow struct {
 	From   AuthType `json:"from"`
 }
 
+// Without is the output with the rows of the given names left out.
+func (o AuthOutput) Without(names []string) AuthOutput {
+	named := func(pair HeaderPair) bool {
+		return slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, pair.Name) })
+	}
+	o.Headers = slices.DeleteFunc(slices.Clone(o.Headers), named)
+	o.Query = slices.DeleteFunc(slices.Clone(o.Query), named)
+	return o
+}
+
 func (o AuthOutput) Empty() bool { return len(o.Headers) == 0 && len(o.Query) == 0 }
 
 func AuthSchemes() []Scheme { return authSchemes }
@@ -417,6 +429,8 @@ type Certificates struct {
 	Verify         bool   `json:"verify"`
 	TrustLocalhost bool   `json:"trustLocalhost"`
 	Roots          []Root `json:"roots"`
+	// Clients are changed by calls of their own, since their passphrases are kept elsewhere.
+	Clients []ClientCertificate `json:"clients"`
 }
 
 // Root is one authority somebody added, with the name it is shown under.
@@ -427,5 +441,5 @@ type Root struct {
 
 // DefaultCertificates is what the app checks before anybody says otherwise.
 func DefaultCertificates() Certificates {
-	return Certificates{Verify: true, TrustLocalhost: true, Roots: []Root{}}
+	return Certificates{Verify: true, TrustLocalhost: true, Roots: []Root{}, Clients: []ClientCertificate{}}
 }

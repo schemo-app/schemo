@@ -24,7 +24,7 @@ func TestHistoryKeepsOnlyTheSenderIDFromBeforeExecution(t *testing.T) {
 			t.Error(err)
 		}
 	}}
-	record, err := history.SendAndWait(ctx, domain.WorkspacePersonalID, input())
+	record, err := history.SendAndWait(ctx, domain.WorkspacePersonalID, outgoing(input()))
 	if err != nil || record.SenderID != "alice" {
 		t.Fatalf("SendAndWait sender = %q, %v, want alice", record.SenderID, err)
 	}

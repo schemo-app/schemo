@@ -69,6 +69,9 @@ func protocolBody(protocol domain.Protocol, input parts, masked bool) (string, e
 func (s *Drafts) renderRequestBody(
 	draft domain.Draft, input parts, kind domain.BodyKind, boundary string, masked bool,
 ) (string, string, error) {
+	if input.scriptBody != nil {
+		return *input.scriptBody, "", nil
+	}
 	if draft.Protocol == "" {
 		return s.renderBody(kind, input.body, draft.BodyFile, input.form, boundary, masked)
 	}

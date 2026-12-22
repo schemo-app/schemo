@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log"
 	"schemo/internal/domain"
 	"slices"
 	"strings"
@@ -24,10 +25,9 @@ func (s *Sync) exchangeRound(ctx context.Context, only []string) error {
 	if err == nil {
 		err = s.exchange(ctx, only)
 	}
-	// A refusal to say who is signed in ends the round quietly, and is not a failure to show: being
-	// signed out is already said, and a round run just before a sign-in completes would otherwise
-	// leave "the server refused" on screen next to an account that works. An unreachable server, and
-	// every other failure, goes to the loop to be retried with backoff.
+	// Being signed out ends the round quietly, and is not a failure to show: it is already said, and a
+	// round run just before a sign-in completes would otherwise leave "the server refused" on screen
+	// next to an account that works. Every other failure goes to the loop to be retried with backoff.
 	if _, quiet := errors.AsType[signedOut](err); quiet {
 		s.finishRound(nil)
 		return nil
@@ -44,7 +44,7 @@ func (e signedOut) Unwrap() error { return e.error }
 func (s *Sync) exchange(ctx context.Context, only []string) error {
 	ctx, who, err := s.signedInAs(ctx)
 	if err != nil {
-		if isRefusal(err) && domain.CodeOf(err) != domain.CodeServerUnreachable {
+		if domain.CodeOf(err) == domain.CodeNotSignedIn {
 			s.watch(nil)
 			return signedOut{err}
 		}
@@ -118,17 +118,18 @@ func (s *Sync) exchangeWorkspace(
 	workspace domain.SyncWorkspace,
 	limits domain.Limits,
 ) error {
-	var pushErr error
+	var pushErr, clearErr error
 	if !workspace.ReadOnly {
+		clearErr = s.clearHistory(ctx, workspace)
 		pushErr = s.push(ctx, workspace, limits)
 	}
 	pullErr := s.pull(ctx, workspace)
 
 	var historyErr error
-	if pullErr == nil {
+	if pullErr == nil && clearErr == nil {
 		historyErr = s.pullHistory(ctx, workspace)
 	}
-	if err := cmp.Or(pushErr, pullErr, historyErr); err != nil {
+	if err := cmp.Or(pushErr, pullErr, clearErr, historyErr); err != nil {
 		return err
 	}
 	return s.store.Synced(ctx, workspace.ID, s.now().UnixMilli())
@@ -179,7 +180,7 @@ func (s *Sync) reconcile(ctx context.Context, who domain.Identity) error {
 	}
 
 	pairs := newPairing(workspaces, remote)
-	if err := s.adoptKinds(ctx, pairs); err != nil {
+	if err := s.adoptKinds(ctx, pairs, mine); err != nil {
 		return err
 	}
 	if err := s.pairPersonal(ctx, pairs, mine); err != nil {
@@ -189,6 +190,10 @@ func (s *Sync) reconcile(ctx context.Context, who domain.Identity) error {
 		return err
 	}
 	if err := s.store.SetContext(ctx, mine); err != nil {
+		return err
+	}
+	// Everything here may be kept for another account and out of sight.
+	if err := s.store.EnsureOne(ctx); err != nil {
 		return err
 	}
 	refused, err := s.createWaiting(ctx, account.OwnOrgID, pairs, mine)
@@ -249,13 +254,18 @@ func (p *pairing) unpaired() ([]domain.SyncWorkspace, []domain.RemoteWorkspace) 
 }
 
 // adoptKinds applies the account's kind and access for paired workspaces; a revoked role stops pushes.
-func (s *Sync) adoptKinds(ctx context.Context, p *pairing) error {
+// A copy kept for another member's account keeps the access that account had.
+func (s *Sync) adoptKinds(ctx context.Context, p *pairing, mine string) error {
 	for _, workspace := range p.workspaces {
 		if workspace.RemoteID == "" {
 			continue
 		}
 		for _, one := range p.remote {
 			if one.ID != workspace.RemoteID {
+				continue
+			}
+			if isForeign(workspace, mine) {
+				log.Printf("[sync] %s is not shown: another account of this device keeps its copy", workspace.ID)
 				continue
 			}
 			if err := s.store.Adopt(ctx, workspace.ID, one); err != nil {

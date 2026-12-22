@@ -2089,6 +2089,171 @@ func TestLettingGoOfAnAccountKeepsWhatHasNotBeenSent(t *testing.T) {
 	}
 }
 
+// A workspace that owes nothing may still hold the only copy of something, and each such thing keeps it.
+func TestLettingGoOfAnAccountKeepsWhatIsOnlyHere(t *testing.T) {
+	secret := domain.Variable{ID: "v-1", Name: "TOKEN", Value: "s3cret", Kind: domain.VariableSecret, Enabled: true}
+	keepSecrets := func(t *testing.T, store *Store, sent bool) {
+		t.Helper()
+		settings, err := store.Preferences(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings.SyncScopes.Secrets = sent
+		if err := store.SavePreferences(t.Context(), settings); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(t *testing.T, store *Store) {
+		t.Helper()
+		if err := store.SaveCollection(t.Context(), ws, aCollection("Users")); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SaveRun(t.Context(), domain.CollectionRun{ID: "run-1", CollectionID: "col-1", StartedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, scenario := range []struct {
+		name   string
+		before func(*testing.T, *Store)
+		after  func(*testing.T, *Store)
+		kept   bool
+	}{
+		{name: "everything sent", kept: false, after: func(t *testing.T, store *Store) {
+			if err := saveVariable(t.Context(), store, ws, domain.EnvScope{}, secret); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveRecord(t.Context(), ws, sampleRecord("rec-1", domain.SourceManual)); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.QueueRecord(t.Context(), ws, "rec-1"); err != nil {
+				t.Fatal(err)
+			}
+			run(t, store)
+		}},
+		{name: "a draft", kept: true, after: func(t *testing.T, store *Store) {
+			if err := store.SaveDraft(t.Context(), ws, domain.Draft{ID: "tab:1"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a withheld secret", kept: true, after: func(t *testing.T, store *Store) {
+			keepSecrets(t, store, false)
+			if err := saveVariable(t.Context(), store, ws, domain.EnvScope{}, secret); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a secret withheld before the setting changed", kept: true, after: func(t *testing.T, store *Store) {
+			keepSecrets(t, store, false)
+			if err := saveVariable(t.Context(), store, ws, domain.EnvScope{}, secret); err != nil {
+				t.Fatal(err)
+			}
+			settle(t, store)
+			keepSecrets(t, store, true)
+		}},
+		{name: "a record from before the link", kept: true, before: func(t *testing.T, store *Store) {
+			if err := store.SaveRecord(t.Context(), ws, sampleRecord("rec-1", domain.SourceManual)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a run from before the link", kept: true, before: run},
+		{name: "a clearing the server has not made", kept: true, after: func(t *testing.T, store *Store) {
+			if _, err := store.DeleteAllRecords(t.Context(), ws); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			store := newMigratedStore(t)
+			if scenario.before != nil {
+				scenario.before(t, store)
+			}
+			linked(t, store)
+			if scenario.after != nil {
+				scenario.after(t, store)
+			}
+			settle(t, store)
+
+			if err := store.Release(t.Context(), account); err != nil {
+				t.Fatalf("Release: %v", err)
+			}
+			workspaces, err := store.SyncWorkspaces(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kept := len(workspaces) == 1; kept != scenario.kept {
+				t.Errorf("kept %v, want %v", kept, scenario.kept)
+			}
+		})
+	}
+}
+
+// settle has the server take everything the workspace owes.
+func settle(t *testing.T, store *Store) {
+	t.Helper()
+	workspaces, err := store.SyncWorkspaces(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range owed(t, store, workspaces[0]) {
+		if err := store.Accepted(t.Context(), change, 3); err != nil {
+			t.Fatalf("Accepted: %v", err)
+		}
+	}
+}
+
+// A folder that comes back while the one around it stays deleted stands at the top, and what the server
+// refused for want of it is due at once.
+func TestACollectionStillInUseIsBroughtBack(t *testing.T) {
+	store, ctx := newMigratedStore(t), t.Context()
+	for _, c := range []domain.Collection{
+		nested("outer", "", 0, "Outer"), nested("inner", "outer", 0, "Inner"), nested("unused", "", 1, "Unused"),
+	} {
+		if err := store.SaveCollection(ctx, ws, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	workspace := linked(t, store)
+	settle(t, store)
+	if err := store.SaveNode(ctx, sampleNode("mine", "inner", 0, "Mine", "GET", "/mine")); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range owed(t, store, workspace) {
+		if err := store.Failed(ctx, change, domain.ReasonParentMissing, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := []domain.SyncChange{}
+	for _, id := range []string{"outer", "inner", "unused"} {
+		gone = append(gone, domain.SyncChange{Entity: domain.SyncEntity{
+			Kind: entityCollection, ID: id, Version: 4, Deleted: true,
+		}})
+	}
+	if _, err := store.ApplyPage(ctx, ws, gone, 9); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.ReviveParents(ctx, ws); err != nil {
+		t.Fatalf("ReviveParents: %v", err)
+	}
+
+	tree, err := store.Collections(ctx, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree) != 1 || tree[0].ID != "inner" || tree[0].ParentID != "" || len(tree[0].Items) != 1 {
+		t.Errorf("tree = %+v, want only the folder in use, at the top", tree)
+	}
+	sent := map[string]int32{}
+	for _, change := range owed(t, store, workspace) {
+		sent[change.Entity.ID] = change.Entity.Version
+	}
+	if version, found := sent["inner"]; !found || version != 4 {
+		t.Errorf("owed %v, want the folder on the version its deletion made", sent)
+	}
+	if _, found := sent["mine"]; !found {
+		t.Errorf("owed %v, want the request sent behind its folder", sent)
+	}
+}
+
 // Wiping an account takes every workspace that carries its key with all that stands in them, and leaves
 // the work that never belonged to an account — the other half of the choice the window offers.
 func TestWipingAnAccountTakesItsWorkspacesAndLeavesTheLocalOnes(t *testing.T) {
@@ -2920,9 +3085,9 @@ func TestTheEchoOfAPushDoesNotBringBackARowDeletedMeanwhile(t *testing.T) {
 	}
 }
 
-// A workspace this person may not write in never drains its queue, so its rows would stay as they are
-// for ever if a pull left them alone.
-func TestAReadersRowsAreRewrittenByAPullAllTheSame(t *testing.T) {
+// An edit made before the role was taken away is the only copy of it: a pull leaves the row alone until
+// the right to write returns and the push is judged. Every other row is rewritten.
+func TestAPullLeavesAReadersParkedEditAlone(t *testing.T) {
 	store, ctx := newMigratedStore(t), context.Background()
 	workspace := inFlightWithAnEdit(t, store)
 	if err := store.Adopt(ctx, workspace.ID, domain.RemoteWorkspace{
@@ -2931,20 +3096,19 @@ func TestAReadersRowsAreRewrittenByAPullAllTheSame(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Adopt: %v", err)
 	}
-	// An entry left from before the role was taken away, which nothing queues now.
-	if _, err := store.db.ExecContext(ctx,
-		`INSERT INTO sync_queue (id, workspace_id, entity_type, entity_id, action, operation_id,
-		                         created_at)
-		 VALUES ('legacy', ?, 'collection', 'col-1', 'update', 'op-legacy', 1)`, ws); err != nil {
-		t.Fatalf("queueing an old entry: %v", err)
-	}
 
-	if _, err := store.ApplyPage(ctx, workspace.ID, echoOf(t, workspace.ID, "Users", 4), 9); err != nil {
+	changes := echoOf(t, workspace.ID, "Users", 4)
+	other := echoOf(t, workspace.ID, "Orders", 1)
+	other[0].Entity.ID = "col-2"
+	if _, err := store.ApplyPage(ctx, workspace.ID, append(changes, other...), 9); err != nil {
 		t.Fatalf("ApplyPage: %v", err)
 	}
 
-	if got, _ := oneCollection(t, store, "col-1"); got.Name != "Users" {
-		t.Errorf("collection = %+v, want the server row in a workspace nothing can be pushed to", got)
+	if got, _ := oneCollection(t, store, "col-1"); got.Name != "Users renamed" {
+		t.Errorf("collection = %+v, want the edit kept", got)
+	}
+	if got, _ := oneCollection(t, store, "col-2"); got.Name != "Orders" {
+		t.Errorf("collection = %+v, want the server's row", got)
 	}
 }
 

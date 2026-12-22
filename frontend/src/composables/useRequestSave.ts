@@ -31,9 +31,9 @@ export function useRequestSave(
 
   const hint = computed(() => {
     if (bound.value) {
-      return source.dirty
-        ? `${t('request.saveDirtyTitle')} · ${combo('save')}`
-        : t('request.saveCleanTitle')
+      if (!source.dirty) return t('request.saveCleanTitle')
+      const title = t(source.outdated ? 'request.saveOutdatedTitle' : 'request.saveDirtyTitle')
+      return `${title} · ${combo('save')}`
     }
     if (!canNow.value) return t('request.saveNoAddressTitle')
     return `${t('request.saveDraftTitle')} · ${combo('save')}`
@@ -84,7 +84,6 @@ export function useRequestSave(
     const draftID = source.draftId
     if (!draftID) return
     if (!(await collections.saveDraft(place.id, defaultName.value, draftID))) return
-    source.remember()
     toast.show(t('collections.savedTo', { name: place.path.join(' / ') }))
   }
 

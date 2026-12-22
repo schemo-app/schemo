@@ -10,10 +10,11 @@ import PopoverContent from '../ui/PopoverContent.vue'
 import { PopoverRoot as Popover, PopoverTrigger } from 'reka-ui'
 import Icon from '../ui/Icon.vue'
 import SearchField from '../ui/SearchField.vue'
+import type { TabLabel } from '../../lib/tabLabels'
 import type { TabView } from '../../lib/tabView'
 import { isCommitEnter } from '../../lib/keys'
 
-type Entry = TabView & { id: string; preview: boolean; dirty: boolean; pinned: boolean; sub: string }
+type Entry = TabView & { id: string; label: TabLabel; preview: boolean; dirty: boolean; pinned: boolean; sub: string }
 const { entries, hiddenCount } = defineProps<{ entries: Entry[]; hiddenCount: number }>()
 const tabs = useTabsStore()
 const open = ref(false)
@@ -33,7 +34,7 @@ const filtered = computed(() => {
     return at < 0 ? Number.MAX_SAFE_INTEGER : at
   }
   return entries.toSorted((a, b) => rank(a.id) - rank(b.id))
-    .filter((entry) => !q || `${entry.title} ${entry.method} ${entry.sub}`.toLocaleLowerCase().includes(q))
+    .filter((entry) => !q || `${entry.title} ${entry.address} ${entry.method} ${entry.sub}`.toLocaleLowerCase().includes(q))
 })
 const selected = computed(() => filtered.value[Math.min(index.value, filtered.value.length - 1)])
 watch(query, () => {
@@ -117,8 +118,8 @@ useEventListener(window, 'keyup', (event: KeyboardEvent) => {
             <span v-if="entry.method" class="switcher-method" :class="methodInkClass(entry.method)">{{ entry.method }}</span>
             <Icon v-else-if="entry.icon" :name="entry.icon" :size="14" />
           </span>
-          <span class="switcher-title" :class="{ current: tabs.activeId === entry.id, preview: entry.preview }">{{ entry.title }}</span>
-          <span v-if="entry.sub" class="switcher-sub">{{ entry.sub }}</span>
+          <span class="switcher-title" :class="{ current: tabs.activeId === entry.id, preview: entry.preview }" :title="entry.title">{{ entry.label.text }}</span>
+          <span v-if="entry.sub || entry.label.host" class="switcher-sub">{{ entry.sub || entry.label.host }}</span>
           <span class="switcher-slot">
             <button v-if="entry.id === selected?.id && !entry.pinned" type="button" class="switcher-close" :title="t('tabs.closeTab')" :aria-label="t('tabs.closeTab')" @click.stop="tabs.close(entry.id)"><Icon name="X" :size="10" /></button>
             <span v-else-if="entry.dirty" class="switcher-dirty" :title="t('tabs.unsavedClose')"></span>

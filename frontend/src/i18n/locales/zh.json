@@ -184,7 +184,8 @@
     "deleteSheetEnvironmentsNote": "包括变量和机密",
     "deleteSheetRunsNote": "包括其报告",
     "deleteSheetSettings": "应用设置",
-    "deleteSheetSettingsNote": "主题、语言和布局"
+    "deleteSheetSettingsNote": "主题、语言和布局",
+    "switchFailed": "无法打开工作区：{error}"
   },
   "about": {
     "title": "关于",
@@ -620,14 +621,16 @@
       "leftover": "部分参数无法识别 — 请检查命令的选项"
     },
     "missingHeader": "未定义 — {n}",
-    "missingNote": "将发送空字符串代替该值。",
+    "missingNote": "地址中的变量没有值时不会发送请求；其他位置则按原样发送变量名。",
     "missingWhere": {
       "urlPath": "URL · 路径",
       "urlQuery": "URL · 查询参数",
       "body": "请求体",
       "headers": "标头 · {field}",
       "auth": "授权"
-    }
+    },
+    "saveOutdatedTitle": "已保存的请求在别处被更改",
+    "pasteUndo": "撤销"
   },
   "response": {
     "cancelled": "请求已取消",
@@ -676,7 +679,6 @@
     "copyFailed": "无法复制请求：{error}",
     "openFailed": "无法打开记录：{error}",
     "queryString": "字符串",
-    "error": "错误：{error}",
     "search": "搜索（{shortcut}）",
     "searchGeneric": "键或值",
     "searchHeaders": "标头名称或值",
@@ -755,7 +757,8 @@
       "empty": "没有可显示的行",
       "count": "{shown} / {total} 行"
     },
-    "waiting": "正在等待响应…"
+    "waiting": "正在等待响应…",
+    "copyFailure": "复制完整错误"
   },
   "cookies": {
     "title": "Cookie",
@@ -813,6 +816,7 @@
     "secretHidden": "值已隐藏 · 机密",
     "empty": "（空）",
     "unknown": "没有此变量",
+    "dynamic": "每次使用都会生成新值",
     "fromGlobals": "全局变量",
     "fromCollection": "集合 {collection}",
     "fromEnv": "环境 {env}",
@@ -942,6 +946,8 @@
     "clearShown": "当前显示的请求",
     "clearOlder": "昨天及更早",
     "clearAll": "全部历史记录",
+    "clearsDevices": "历史记录将从服务器以及与此工作区同步的所有设备上删除。",
+    "clearsTeam": "历史记录将为整个团队删除：从服务器以及所有成员的设备上删除。",
     "clearedShown": "已删除显示的请求 · {n}",
     "clearedOlder": "已删除较早的请求 · {n}",
     "clearedAll": "历史记录已清除 · {n}",
@@ -1087,7 +1093,8 @@
       "closeTab": "关闭标签页",
       "closeOthers": "关闭其他标签页",
       "find": "在响应中搜索",
-      "inspector": "响应节点操作"
+      "inspector": "响应节点操作",
+      "reopenTab": "重新打开已关闭的标签页"
     }
   },
   "browser": {
@@ -1381,7 +1388,12 @@
     "varEnvironment": "环境",
     "varReplaced": "已替换“{where}”中的“{name}”",
     "varReplaceTitle": "替换“{where}”中的“{name}”？",
-    "varReplaceSub": "已存在同名变量，其值将被替换。"
+    "varReplaceSub": "已存在同名变量，其值将被替换。",
+    "newerTitle": "“{name}”已在别处更改",
+    "newerHint": "在你开始编辑之后它发生了变化。保存时，你的版本将替换该版本。",
+    "newerReplace": "用我的版本替换",
+    "newerReload": "加载新版本",
+    "saveNoCollections": "还没有集合。保存时会创建一个包含此请求的集合。"
   },
   "callouts": {
     "note": "注意",
@@ -1532,7 +1544,7 @@
     "new": "新建环境",
     "value": "值",
     "nameRequired": "名称为必填项",
-    "nameInvalid": "只能包含拉丁字母、数字和下划线，且不能以数字开头。",
+    "nameInvalid": "只能包含拉丁字母、数字、下划线、连字符和点，且须以字母或下划线开头。",
     "nameTakenGlobals": "该名称已存在于全局变量中",
     "nameTakenHere": "该名称已存在于此环境中",
     "showValue": "显示值",
@@ -1570,7 +1582,7 @@
     "allowChanges": "允许更改",
     "deleteEnv": "删除环境",
     "manage": "管理环境…",
-    "nameInvalidLine": "“{name}”：只能包含拉丁字母、数字和下划线，且不能以数字开头",
+    "nameInvalidLine": "“{name}”：只能包含拉丁字母、数字、下划线、连字符和点，且须以字母或下划线开头",
     "nameRepeated": "“{name}”出现了多次",
     "search": "名称或值",
     "variables": "变量",
@@ -1586,7 +1598,9 @@
     "mergeSheetFromNote": "移动之后",
     "mergeSheetIntoNote": "值保持不变",
     "deleteSheetTitle": "删除“{from}”？",
-    "deleteSheetBlocks": "{n} 个集合中的值 | {n} 个集合中的值"
+    "deleteSheetBlocks": "{n} 个集合中的值 | {n} 个集合中的值",
+    "valueMaskedLine": "“{name}”：圆点代表隐藏的值。请输入完整的新值，或保持圆点不变。",
+    "undoFailed": "无法恢复：{error}"
   },
   "errors": {
     "codes": {
@@ -1617,6 +1631,11 @@
       "noReflection": "服务器不支持 gRPC 反射。请改为导入其 .proto 文件。",
       "noServices": "服务器未列出任何服务。",
       "badCertificate": "该文件中没有证书。",
+      "badCertificateHost": "“{host}”不是主机。请输入 api.example.com 或 *.example.com 这样的名称，必要时加上端口。",
+      "clientCertificateFile": "无法读取客户端证书：{host}",
+      "clientCertificateFormat": "客户端证书不可用：{host}",
+      "clientCertificatePassphrase": "证书密码短语错误：{host}",
+      "clientCertificateKey": "密钥与证书不匹配：{host}",
       "notJson": "无法将文件解析为 JSON。",
       "notPostmanCollection": "这不是 Postman 集合。",
       "notSchemoCollection": "这不是 Schemo 集合文件。",
@@ -1675,7 +1694,24 @@
       "signInFailed": "登录未完成。",
       "skippedTemplateTag": "Insomnia 模板标签已保留为文本。",
       "skippedVariableClash": "名称重复的变量保留了第一个值。",
-      "skippedCommand": "无法读取的命令已被略过。"
+      "skippedCommand": "无法读取的命令已被略过。",
+      "skippedRequestKind": "本应用无法发送的请求类型已略过。",
+      "valueMasked": "“{name}”的值将被保存为圆点。请重新输入该值。",
+      "connectionRefused": "连接被拒绝：{host}",
+      "connectionClosed": "连接已关闭：{host}",
+      "hostNotFound": "找不到服务器：{host}",
+      "timedOut": "{seconds} 秒内无响应：{host}",
+      "tlsFailed": "安全连接失败：{host}",
+      "certificateUntrusted": "证书不受信任：{host}",
+      "certificateExpired": "证书已过期或尚未生效：{host}",
+      "certificateWrongHost": "证书属于其他主机：{host}",
+      "invalidAddress": "地址无效",
+      "tooManyRedirects": "重定向过多（{count}）：{host}",
+      "proxyFailed": "代理出错：{proxy}",
+      "notEventStream": "不是事件流：{contentType}",
+      "tokenFailed": "未获取到访问令牌：{host}",
+      "unknownVariable": "没有值：{variable}",
+      "requestFailed": "请求失败"
     },
     "features": {
       "shared_spaces": "共享工作区",
@@ -1720,7 +1756,9 @@
     "requestFailed": "请求未完成：{error}",
     "updateCheckFailed": "无法检查更新",
     "tabsFailed": "无法更改标签页：{error}",
-    "updateFailed": "无法更新：{error}"
+    "updateFailed": "无法更新：{error}",
+    "server": "服务器",
+    "noContentType": "无内容类型"
   },
   "files": {
     "exportCollection": "导出集合",
@@ -1939,7 +1977,8 @@
       "overview": "功能概览",
       "shortcuts": "键盘快捷键",
       "checkUpdates": "检查更新…",
-      "about": "关于 Schemo"
+      "about": "关于 Schemo",
+      "reopenTab": "重新打开已关闭的标签页"
     }
   },
   "tabs": {
@@ -1962,7 +2001,10 @@
     "empty": {
       "newTab": "新建请求",
       "history": "历史记录"
-    }
+    },
+    "outdatedName": "{name} · 已在别处更改",
+    "reopen": "重新打开已关闭的标签页",
+    "keptAfterDelete": "“{name}”已在别处删除。未保存的更改作为新请求保留在此标签页中。"
   },
   "roles": {
     "shipped": {
@@ -2230,7 +2272,26 @@
       "rootsNote": "适用于拦截 TLS 的企业网络 · 尚未添加",
       "rootsAdded": "适用于拦截 TLS 的企业网络 · 已添加 {n} 个",
       "addRoot": "添加 .pem",
-      "removeRoot": "不再信任 {name}"
+      "removeRoot": "不再信任 {name}",
+      "clients": "客户端证书",
+      "clientsNote": "向要求验证身份的服务器出示 · 仅保存在此设备上",
+      "addClient": "添加…",
+      "editClient": "更改 {host} 的证书",
+      "removeClient": "移除 {host} 的证书",
+      "useClient": "使用 {host} 的证书",
+      "clientTitle": "客户端证书",
+      "clientSub": "Schemo 只保存路径，不保存文件。这些内容都不会同步或导出。",
+      "clientHost": "主机",
+      "clientHostNote": "api.example.com 或 *.example.com，仅针对某个端口时请加上端口",
+      "clientFile": "证书",
+      "clientFileNote": "PEM、PFX 或 P12",
+      "clientKey": "私钥",
+      "clientKeyNote": "如果证书文件中已包含私钥，请留空",
+      "clientPassphrase": "密码短语",
+      "clientPassphraseNote": "保存在系统凭据存储中",
+      "clientPassphraseSet": "已保存 · 输入即可替换",
+      "clientForget": "清除已保存的",
+      "clientChoose": "选择文件"
     },
     "find": {
       "sync": "sync cloud 云端 同步 集合 环境 冲突",
@@ -2261,6 +2322,7 @@
       "verify": "tls ssl https verify 证书 验证",
       "trustLocal": "self-signed localhost 自签名 信任",
       "roots": "root certificate ca pem 根证书 信任",
+      "clientCertificates": "client certificate mtls pfx p12 pem key passphrase 客户端证书 私钥 密码短语",
       "theme": "theme light dark 主题 浅色 深色",
       "accent": "accent colour color 强调色 颜色 外观",
       "uiSize": "interface size scale zoom 界面 大小 缩放",

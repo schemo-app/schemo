@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import Icon from '../ui/Icon.vue'
 import IconButton from '../ui/IconButton.vue'
-import type { RecordView } from '../../lib/requestRecord'
+import { hasAnswer, type RecordView } from '../../lib/requestRecord'
 import { formatStatus, statusBadgeClass } from '../../lib/format'
 import { formatBytes, formatMicros } from '../../i18n'
 
@@ -20,6 +20,7 @@ defineEmits<{ toggleSearch: [] }>()
 
 const bodySize = () => record.responseBytes ?? new Blob([record.responseBody]).size
 
+const answered = computed(() => hasAnswer(record))
 const statusLine = computed(() => formatStatus(record.status, record.statusText))
 const statusClass = computed(() => statusBadgeClass(record.status, {
   protocol: record.protocol, failed: !!record.error, answered: !!record.statusText,
@@ -27,10 +28,10 @@ const statusClass = computed(() => statusBadgeClass(record.status, {
 </script>
 
 <template>
-  <div class="resp-meta">
-    <span class="resp-status" :class="statusClass">{{ statusLine }}</span>
+  <div v-if="answered || record.durationUs >= 1000" class="resp-meta">
+    <span v-if="answered" class="resp-status" :class="statusClass">{{ statusLine }}</span>
     <span class="resp-num">{{ formatMicros(record.durationUs) }}</span>
-    <span class="resp-num" :title="record.contentType || undefined">{{ formatBytes(bodySize()) }}</span>
+    <span v-if="answered" class="resp-num" :title="record.contentType || undefined">{{ formatBytes(bodySize()) }}</span>
   </div>
 
   <span class="resp-div"></span>

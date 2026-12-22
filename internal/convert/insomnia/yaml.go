@@ -124,6 +124,17 @@ func importV5(data []byte) (domain.Document, error) {
 	return out, nil
 }
 
+// protocolOf reads what kind of request an item is off its id, which is where v5 says it.
+func protocolOf(item yamlItem) (domain.Protocol, bool) {
+	switch {
+	case strings.HasPrefix(item.Meta.ID, "ws-req_"):
+		return domain.ProtocolWebSocket, true
+	case strings.HasPrefix(item.Meta.ID, "greq_") || item.ProtoMethodName != "":
+		return domain.ProtocolGRPC, true
+	}
+	return "", item.Method != "" || strings.HasPrefix(item.Meta.ID, "req_")
+}
+
 func readYAMLLevel(items []yamlItem, into *domain.Collection, vars *domain.VariableSet, out *domain.Document) {
 	for index, item := range items {
 		item.Description = cmp.Or(item.Meta.Description, item.Description)
@@ -139,8 +150,13 @@ func readYAMLLevel(items []yamlItem, into *domain.Collection, vars *domain.Varia
 			vars.Add(plain(secrets(variablesOf(item.Environment, out), item.ConfidentialKeys, false), out), out)
 			readYAMLLevel(item.Children, &folder, vars, out)
 			into.Children = append(into.Children, folder)
-		case item.Method != "" || strings.HasPrefix(item.Meta.ID, "req_"):
-			node := requestNode(item.resource, out)
+		default:
+			protocol, known := protocolOf(item)
+			if !known {
+				out.LeftOut(domain.CodeSkippedRequestKind, 1)
+				continue
+			}
+			node := requestNode(item.resource, protocol, out)
 			node.Position = int64(index)
 			into.Items = append(into.Items, node)
 		}

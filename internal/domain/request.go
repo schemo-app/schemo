@@ -51,6 +51,12 @@ type Draft struct {
 	BodyFile   string    `json:"bodyFile,omitempty"`
 	// InactiveProtocols holds the editor's previous inputs in this draft when the protocol changes.
 	InactiveProtocols map[Protocol]ProtocolDraft `json:"inactiveProtocols,omitempty"`
+	// Settled says a new request holds nothing unsaved: it was sent, pasted or laid out from the
+	// history, and not edited since. Its tab closes without a question.
+	Settled bool `json:"settled"`
+	// Origin identifies the content of the saved request these edits started from, so that saving
+	// them over a version nobody here has seen is refused.
+	Origin string `json:"origin,omitempty"`
 }
 
 // ProtocolDraft is the part of a draft that changes with its protocol.
@@ -99,6 +105,9 @@ func KindOf(kind BodyKind) BodyKind {
 	}
 	return kind
 }
+
+// IsBytes says whether a body is an encoding or a file rather than a text of the request.
+func (k BodyKind) IsBytes() bool { return k == BodyForm || k == BodyBinary }
 
 type FormRow struct {
 	ID      string `json:"id"`
@@ -231,8 +240,18 @@ func decodedOr(text string) string {
 
 // EncodeQuery writes a query part as the editor does (frontend/src/lib/draftRows.ts). It leaves `,`
 // and brackets as typed (`include=a,b`, `filter[id][in]=1,2`), which url.QueryEscape would escape,
-// and puts `{{name}}` back as written so the resolver still finds it; space is `+`.
+// and `{{name}}` as written so the resolver still finds it; space is `+`.
 func EncodeQuery(text string) string {
+	var out strings.Builder
+	last := 0
+	for _, at := range variableReference.FindAllStringIndex(text, -1) {
+		out.WriteString(encodeQuery(text[last:at[0]]) + text[at[0]:at[1]])
+		last = at[1]
+	}
+	return out.String() + encodeQuery(text[last:])
+}
+
+func encodeQuery(text string) string {
 	var out strings.Builder
 	out.Grow(len(text))
 	for i := 0; i < len(text); i++ {
@@ -247,7 +266,7 @@ func EncodeQuery(text string) string {
 			out.WriteByte("0123456789ABCDEF"[c&0x0f])
 		}
 	}
-	return strings.NewReplacer("%7B%7B", "{{", "%7D%7D", "}}").Replace(out.String())
+	return out.String()
 }
 
 // A path parameter is a `:name` segment of an address, the request's own slot. `{{name}}` is looked
@@ -440,10 +459,13 @@ type Capture struct {
 	Off    bool          `json:"off,omitzero"`
 }
 
-// VariableNamePattern is the grammar of a variable name, for a pattern that finds names in text.
-const VariableNamePattern = `[A-Za-z_][A-Za-z0-9_]*`
+// VariableNamePattern is the grammar of a variable name, for a pattern that finds names in text. Dashes and
+// dots are what other clients name variables with.
+const VariableNamePattern = `[A-Za-z_][A-Za-z0-9_.-]*`
 
 var variableName = regexp.MustCompile(`^` + VariableNamePattern + `$`)
+
+var variableReference = regexp.MustCompile(`\{\{\s*\$?` + VariableNamePattern + `\s*\}\}`)
 
 func IsVariableName(name string) bool { return variableName.MatchString(name) }
 

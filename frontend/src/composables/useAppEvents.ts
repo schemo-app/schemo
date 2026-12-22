@@ -114,8 +114,8 @@ function useRecordEvents(
     const { id, record } = event.data
     records.prepend(record)
     const owner = ownerOf(id)
-    if (owner?.draft.pendingSendId.value === id) void owner.showRecord(record)
-    else if (!owner) holdAnswer(id, { record })
+    if (owner) void owner.draft.opened(record)
+    else holdAnswer(id, { record })
   })
 
   useWailsEvent('request:finished', (event) => {
@@ -132,12 +132,14 @@ function useRecordEvents(
   })
 
   useWailsEvent('request:failed', (event) => {
-    const { id } = event.data
-    toast.show(tr('errors.requestFailed', { error: failureText(event.data.failure) ?? event.data.error }), 'error')
+    const { id, failure = null } = event.data
+    // The general refusal says nothing the raw error does not say better.
+    const said = failure?.code === 'requestFailed' ? null : failureText(failure)
+    toast.show(said ?? tr('errors.requestFailed', { error: event.data.error }), 'error')
     const owner = ownerOf(id)
     records.removeActive(id)
-    if (owner) owner.draft.failSend(id)
-    else holdAnswer(id, { failed: true })
+    if (owner) owner.draft.refuseSend(id, failure)
+    else holdAnswer(id, { failed: failure })
   })
 
   useWailsEvent('run:progress', (event) => {

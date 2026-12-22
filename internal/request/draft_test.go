@@ -561,3 +561,158 @@ func TestARequestWhoseTreeCannotBeReadIsNotSent(t *testing.T) {
 	}
 	r.preview(t, saved)
 }
+
+// catalog is a draft service over a tree with one saved request, and the id that request opens under.
+func catalog(t *testing.T) (*Drafts, *workspace.Collections, domain.DraftID) {
+	t.Helper()
+	store, ids := dbtest.New(t), platform.NewIDGen()
+	collections := workspace.NewCollections(store, store, ids)
+	drafts := NewDrafts(DraftDeps{Store: store, Scope: store, IDs: ids, Collections: collections})
+	shop, err := collections.CreateCollection(t.Context(), "Shop", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := drafts.SaveAsNode(t.Context(), shop.ID, "Items", domain.Draft{
+		Method: "GET", URL: "https://api.example.com/items",
+		Headers: []domain.Row{{Name: "Accept", Value: "text/plain", Enabled: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return drafts, collections, domain.DraftID(node.ID)
+}
+
+func mustOpen(t *testing.T, drafts *Drafts, id domain.DraftID) Editor {
+	t.Helper()
+	opened, err := drafts.Open(t.Context(), id)
+	if err != nil {
+		t.Fatalf("Open %s: %v", id, err)
+	}
+	return opened
+}
+
+// Edits are written over the version they started from and no other, unless they name the newer one.
+func TestSavingIsRefusedOverAVersionTheEditsDidNotStartFrom(t *testing.T) {
+	ctx := t.Context()
+	drafts, collections, id := catalog(t)
+	edited := mustOpen(t, drafts, id).Draft
+	edited.Body = "mine"
+
+	node, err := collections.Node(ctx, string(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	node.URL = "https://api.example.com/v2/items"
+	if err := collections.SaveNode(ctx, node); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := drafts.SaveNode(ctx, edited); !errors.Is(err, domain.ErrStaleRevision) {
+		t.Fatalf("saving over a newer version = %v, want it refused", err)
+	}
+	if kept := mustOpen(t, drafts, id).Saved; kept.URL != node.URL || kept.Body != "" {
+		t.Fatalf("the refused save changed the request: %+v", kept)
+	}
+
+	edited.Origin = mustOpen(t, drafts, id).Saved.Origin
+	saved, err := drafts.SaveNode(ctx, edited)
+	if err != nil || saved.Saved.Body != "mine" {
+		t.Fatalf("saving over the version named = %+v, %v", saved.Saved, err)
+	}
+	again := saved.Draft
+	again.Body = "mine again"
+	if _, err := drafts.SaveNode(ctx, again); err != nil {
+		t.Fatalf("a second save of the same editor: %v", err)
+	}
+}
+
+// A rename or another place in the tree is not another version: the editor holds neither.
+func TestARenamedRequestStillTakesItsEdits(t *testing.T) {
+	ctx := t.Context()
+	drafts, collections, id := catalog(t)
+	edited := mustOpen(t, drafts, id).Draft
+	name := "Renamed"
+	if err := collections.Update(ctx, string(id), workspace.CollectionPatch{Name: &name}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := drafts.SaveNode(ctx, edited); err != nil {
+		t.Fatalf("SaveNode after a rename: %v", err)
+	}
+}
+
+// A new request says whether anything in it would be lost, and says it again after it is stored.
+func TestANewRequestRemembersWhetherItIsSettled(t *testing.T) {
+	ctx := t.Context()
+	drafts, _, id := catalog(t)
+	if !mustOpen(t, drafts, "tab:blank").Draft.Settled {
+		t.Error("a blank request opens with something to lose")
+	}
+
+	edited := domain.NewDraft()
+	edited.ID, edited.URL = "tab:edited", "https://example.com"
+	if err := drafts.Save(ctx, domain.WorkspacePersonalID, edited); err != nil {
+		t.Fatal(err)
+	}
+	sent := edited
+	sent.ID, sent.Settled = "tab:sent", true
+	if err := drafts.Save(ctx, domain.WorkspacePersonalID, sent); err != nil {
+		t.Fatal(err)
+	}
+	changed := mustOpen(t, drafts, id).Draft
+	if err := drafts.Copy(ctx, id, "tab:of-saved"); err != nil {
+		t.Fatal(err)
+	}
+	changed.Body = "edited"
+	if err := drafts.Save(ctx, domain.WorkspacePersonalID, changed); err != nil {
+		t.Fatal(err)
+	}
+	for from, to := range map[domain.DraftID]domain.DraftID{
+		"tab:edited": "tab:of-edited", "tab:sent": "tab:of-sent", id: "tab:of-changed",
+	} {
+		if err := drafts.Copy(ctx, from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, want := range map[domain.DraftID]bool{
+		"tab:edited": false, "tab:of-edited": false, "tab:sent": true, "tab:of-sent": true,
+		"tab:of-saved": true, "tab:of-changed": false,
+	} {
+		if got := mustOpen(t, drafts, id).Draft; got.Settled != want || got.Origin != "" {
+			t.Errorf("%s: settled = %v, origin %q; want settled %v and no origin", id, got.Settled, got.Origin, want)
+		}
+	}
+}
+
+// Scripts are kept apart from the draft, so a copy and a saved request have to be given theirs.
+func TestScriptsGoWithACopyAndIntoASavedRequest(t *testing.T) {
+	ctx := t.Context()
+	drafts, collections, id := catalog(t)
+	tree, err := collections.Tree(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := domain.NewDraft()
+	draft.ID, draft.URL = "tab:new", "https://example.com"
+	if err := drafts.Save(ctx, domain.WorkspacePersonalID, draft); err != nil {
+		t.Fatal(err)
+	}
+	if err := drafts.store.SaveScripts(ctx, domain.WorkspacePersonalID, "tab:new", &domain.Scripts{Pre: "check()"}); err != nil {
+		t.Fatal(err)
+	}
+	node, err := drafts.SaveAsNode(ctx, tree[0].ID, "Saved", draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := drafts.Copy(ctx, "tab:new", "tab:copy"); err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []string{node.ID, "tab:copy"} {
+		scripts, err := drafts.store.Scripts(ctx, domain.WorkspacePersonalID, owner)
+		if err != nil || scripts == nil || scripts.Pre != "check()" {
+			t.Errorf("scripts of %s = %+v, %v", owner, scripts, err)
+		}
+	}
+	// Nothing to give is nothing written.
+	if err := drafts.Copy(ctx, id, "tab:bare"); err != nil {
+		t.Errorf("copying a request without scripts: %v", err)
+	}
+}

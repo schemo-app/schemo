@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 
 	"schemo/internal/domain"
@@ -97,7 +98,13 @@ type resource struct {
 	Environment    map[string]any `json:"environment,omitempty"`
 	Data           map[string]any `json:"data,omitempty" yaml:"-"`
 	Color          string         `json:"color,omitempty" yaml:"-"`
-	IsPrivate      bool           `json:"isPrivate,omitzero" yaml:"-"`
+	// A gRPC call names its method and carries its headers as metadata.
+	Metadata        []field `json:"metadata,omitempty"`
+	ProtoMethodName string  `json:"protoMethodName,omitempty" yaml:"protoMethodName"`
+	// Value and Mode are a message kept beside a WebSocket request.
+	Value     string `json:"value,omitempty" yaml:"-"`
+	Mode      string `json:"mode,omitempty" yaml:"-"`
+	IsPrivate bool   `json:"isPrivate,omitzero" yaml:"-"`
 }
 
 // field is a header, a parameter or a form field. Insomnia writes `disabled` and leaves it out when
@@ -158,11 +165,23 @@ func (r *reader) level(parent string, into *domain.Collection, vars *domain.Vari
 			vars.Add(variablesOf(one.Environment, out), out)
 			r.level(one.ID, &nested, vars, out)
 			into.Children = append(into.Children, nested)
-		case "request":
-			node := requestNode(one, out)
+		case "request", "websocket_request", "grpc_request":
+			node := requestNode(one, protocolsByKind[one.Type], out)
+			for _, message := range r.of(one.ID, "websocket_payload") {
+				format := domain.MessageText
+				if domain.IsJSONMedia(domain.MediaTypeOf(message.Mode)) {
+					format = domain.MessageJSON
+				}
+				node.Options.Messages = append(node.Options.Messages,
+					domain.SavedMessage{Data: templated(message.Value, out), Format: format})
+			}
 			node.Position = position
 			position++
 			into.Items = append(into.Items, node)
+		default:
+			if strings.HasSuffix(one.Type, "_request") {
+				out.LeftOut(domain.CodeSkippedRequestKind, 1)
+			}
 		}
 	}
 }
@@ -177,7 +196,13 @@ func (r *reader) environments(workspace string) (resource, []resource) {
 	return under[0], append(r.of(under[0].ID, "environment"), under[1:]...)
 }
 
-func requestNode(from resource, out *domain.Document) domain.CollectionNode {
+// protocolsByKind are the kinds of request other than plain HTTP, by the word a v4 export has for them.
+var protocolsByKind = map[string]domain.Protocol{
+	"websocket_request": domain.ProtocolWebSocket,
+	"grpc_request":      domain.ProtocolGRPC,
+}
+
+func requestNode(from resource, protocol domain.Protocol, out *domain.Document) domain.CollectionNode {
 	node := domain.CollectionNode{
 		Name:        strings.TrimSpace(from.Name),
 		Method:      strings.ToUpper(strings.TrimSpace(from.Method)),
@@ -191,7 +216,7 @@ func requestNode(from resource, out *domain.Document) domain.CollectionNode {
 		node.Method = "GET"
 	}
 
-	for _, header := range from.Headers {
+	for _, header := range slices.Concat(from.Headers, from.Metadata) {
 		if strings.TrimSpace(header.Name) == "" {
 			continue
 		}
@@ -214,7 +239,7 @@ func requestNode(from resource, out *domain.Document) domain.CollectionNode {
 			Description: strings.TrimSpace(param.Description),
 		})
 		if !param.Disabled {
-			query = append(query, name+"="+value)
+			query = append(query, domain.EncodeQuery(name)+"="+domain.EncodeQuery(value))
 		}
 	}
 	node.URL, node.PathParams = addressOf(from, out)
@@ -227,6 +252,10 @@ func requestNode(from resource, out *domain.Document) domain.CollectionNode {
 	}
 
 	applyBody(&node, from.Body, out)
+	if protocol != "" {
+		node.Protocol, node.Method = protocol, protocol.HTTPMethod(node.Method)
+		node.Options = &domain.ProtocolOptions{RPCMethod: strings.TrimPrefix(from.ProtoMethodName, "/")}
+	}
 	return node
 }
 
@@ -279,9 +308,20 @@ func applyBody(node *domain.CollectionNode, from *body, out *domain.Document) {
 			if param.Disabled {
 				continue
 			}
-			parts = append(parts, param.Name+"="+templated(param.Value, out))
+			parts = append(parts, domain.EncodeQuery(param.Name)+"="+domain.EncodeQuery(templated(param.Value, out)))
 		}
 		node.SetBody(from.MimeType, strings.Join(parts, "&"))
+	case mime == "application/graphql":
+		var operation struct {
+			Query         string          `json:"query"`
+			Variables     json.RawMessage `json:"variables"`
+			OperationName string          `json:"operationName"`
+		}
+		text := templated(from.Text, out)
+		if json.Unmarshal([]byte(text), &operation) != nil {
+			operation.Query = text
+		}
+		node.SetGraphQL(operation.Query, operation.Variables, operation.OperationName)
 	default:
 		node.SetBody(from.MimeType, templated(from.Text, out))
 	}

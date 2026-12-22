@@ -36,6 +36,12 @@ func (s *Store) Owed(
 		return nil, err
 	}
 
+	if len(waiting) > 0 && (!scopes.Secrets || !scopes.Runs) {
+		if err := noteKeptBack(ctx, s.conn(ctx), workspace.ID); err != nil {
+			return nil, fmt.Errorf("noting what %s keeps back: %w", workspace.ID, err)
+		}
+	}
+
 	changes := make([]domain.PendingChange, 0, len(waiting))
 	weighed := int64(0)
 	for _, entry := range waiting {

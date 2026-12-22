@@ -6,6 +6,7 @@ import { daysAgo, t } from '../../i18n'
 import { callOrToast } from '../../lib/calls'
 import { ORIGIN_LABELS, type OriginFilter } from '../../lib/recordSource'
 import { useRecordsStore } from '../../stores/records'
+import { useHistoryReach } from '../../composables/useHistoryReach'
 import { useHistorySession } from '../../composables/useHistorySession'
 import { useToast } from '../../composables/useToast'
 import Confirm from '../ui/Confirm.vue'
@@ -29,8 +30,12 @@ const { group: sessionGroup, title: sessionTitle } = useHistorySession()
 const toast = useToast()
 
 const clearOpen = ref(false)
-// The whole history goes only after a question, as it does from the settings.
-const askingClearAll = ref(false)
+type Clearing = 'shown' | 'older' | 'all'
+
+// The whole history goes only after a question, as it does from the settings. A part of it asks too
+// when others lose it as well.
+const asking = ref<Clearing | null>(null)
+const { reach } = useHistoryReach()
 
 const sources = computed(() =>
   (Object.keys(ORIGIN_LABELS) as OriginFilter[]).map((value) => ({ value, label: t(ORIGIN_LABELS[value]) })),
@@ -55,8 +60,25 @@ async function clearRecords(ids: string[], message: 'clearedShown' | 'clearedOld
 const clearShown = () => clearRecords(shown, 'clearedShown')
 const clearOlder = () => clearRecords(older.value.map((record) => record.id), 'clearedOlder')
 
+const questions = computed<Record<Clearing, { title: string; description: string; run: () => Promise<void> }>>(() => ({
+  shown: { title: t('history.clearTitle'), description: `${t('history.clearShown')} · ${shown.length}`, run: clearShown },
+  older: { title: t('history.clearTitle'), description: `${t('history.clearOlder')} · ${older.value.length}`, run: clearOlder },
+  all: { title: t('settings.clearHistory'), description: t('settings.clearHistorySub'), run: clearAll },
+}))
+const question = computed(() => asking.value && questions.value[asking.value])
+
+function clear(what: Clearing) {
+  if (what === 'all' || reach.value) asking.value = what
+  else void questions.value[what].run()
+}
+
+function confirmed() {
+  const run = question.value?.run
+  asking.value = null
+  void run?.()
+}
+
 async function clearAll() {
-  askingClearAll.value = false
   const removed = await callOrToast(History.ClearAll(), 'history.clearFailed')
   if (removed !== undefined) toast.show(t('history.clearedAll', { n: removed }))
 }
@@ -101,32 +123,34 @@ async function clearAll() {
         <DropdownMenuContent class="hist-menu" align="end" :side-offset="6">
           <div class="menu-head">{{ t('history.clearHead') }}</div>
 
-          <DropdownMenuItem v-if="shown.length && hidden" @select="clearShown">
+          <DropdownMenuItem v-if="shown.length && hidden" @select="clear('shown')">
             <span class="menu-label-text">{{ t('history.clearShown') }}</span>
             <span class="menu-key">{{ shown.length }}</span>
           </DropdownMenuItem>
 
-          <DropdownMenuItem v-if="older.length" @select="clearOlder">
+          <DropdownMenuItem v-if="older.length" @select="clear('older')">
             <span class="menu-label-text">{{ t('history.clearOlder') }}</span>
             <span class="menu-key">{{ older.length }}</span>
           </DropdownMenuItem>
 
           <DropdownMenuSeparator v-if="(shown.length && hidden) || older.length" />
 
-          <DropdownMenuItem class="danger" @select="askingClearAll = true">
+          <DropdownMenuItem class="danger" @select="clear('all')">
             <span class="menu-label-text">{{ t('history.clearAll') }}</span>
             <span class="menu-key">{{ records.records.length }}</span>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <Confirm
-        v-if="askingClearAll"
-        :title="t('settings.clearHistory')"
-        :description="t('settings.clearHistorySub')"
+        v-if="question"
+        :title="question.title"
+        :description="question.description"
         :action="t('common.delete')"
-        @close="askingClearAll = false"
-        @confirm="clearAll"
-      />
+        @close="asking = null"
+        @confirm="confirmed"
+      >
+        <p v-if="reach" class="reach">{{ reach }}</p>
+      </Confirm>
 
       <span v-if="sessionGroup" class="hist-chip">
         <span class="hist-chip-text">
@@ -198,6 +222,12 @@ async function clearAll() {
   color: var(--text-tertiary);
   font-size: var(--text-12);
   font-variant-numeric: tabular-nums;
+}
+
+.reach {
+  @apply m-0 text-13 font-semibold;
+  color: var(--red-text);
+  line-height: 1.5;
 }
 
 .hist-clear {

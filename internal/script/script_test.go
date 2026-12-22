@@ -20,7 +20,7 @@ type fakeEngine struct {
 	onRun func(in domain.ScriptInput) domain.ScriptRun
 }
 
-func (f *fakeEngine) Run(in domain.ScriptInput) domain.ScriptRun {
+func (f *fakeEngine) Run(_ context.Context, in domain.ScriptInput) domain.ScriptRun {
 	f.ran = append(f.ran, in)
 	if f.onRun != nil {
 		return f.onRun(in)
@@ -136,6 +136,21 @@ func (f *fakeVariables) SetVariable(
 	f.with(scope, name, value)
 	f.writes = append(f.writes, write{scope: scope, name: name, value: value})
 	return nil
+}
+
+func (f *fakeVariables) UnsetVariable(_ context.Context, scope domain.VarScope, name string) error {
+	delete(f.values[scope], name)
+	return nil
+}
+
+func (f *fakeVariables) SecretHider(context.Context) (func(string) string, error) {
+	secrets := []string{}
+	for _, one := range f.writes {
+		if one.secret {
+			secrets = append(secrets, one.value, domain.SecretMask)
+		}
+	}
+	return strings.NewReplacer(secrets...).Replace, nil
 }
 
 func (f *fakeVariables) Capture(

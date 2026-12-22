@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { PopoverRoot as Popover, PopoverTrigger } from 'reka-ui'
 import Icon from '../ui/Icon.vue'
 import PopoverContent from '../ui/PopoverContent.vue'
@@ -16,6 +16,19 @@ const toast = useToast()
 
 const open = ref(false)
 const missing = computed(() => source.missing)
+
+// A send stopped by a name nothing answers opens the list where it can be filled in. The preview that
+// lists the names may be a moment behind the address, so it is asked first.
+watch(
+  () => source.refusal,
+  async (refusal) => {
+    if (refusal?.code !== 'unknownVariable') return
+    source.takeRefusal()
+    await source.refreshPreview()
+    open.value = missing.value.length > 0
+  },
+  { immediate: true }
+)
 const rows = computed(() =>
   missing.value.map((name) => ({
     name,
