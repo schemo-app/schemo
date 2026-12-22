@@ -16,8 +16,14 @@ const { copied, copy } = useCopyFeedback()
 
 <template>
   <div v-if="failure" class="failure" role="alert">
-    <span class="failure-text" :title="failure.details || failure.text">{{ failure.text }}</span>
-    <IconButton v-if="failure.details" :hint="t('response.copyFailure')" @click="copy(failure.details)">
+    <span class="failure-text cap-line" :title="failure.details || failure.text">{{ failure.text }}</span>
+    <IconButton
+      v-if="failure.details"
+      variant="bare"
+      size="bar"
+      :hint="copied ? t('common.copied') : t('response.copyFailure')"
+      @click="copy(failure.details)"
+    >
       <Icon :name="copied ? 'Check' : 'Copy'" :size="14" />
     </IconButton>
   </div>
@@ -31,6 +37,6 @@ const { copied, copy } = useCopyFeedback()
 }
 
 .failure-text {
-  @apply min-w-0 truncate;
+  @apply flex-1 min-w-0 truncate;
 }
 </style>

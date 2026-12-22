@@ -408,7 +408,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
 }
 
 .resp-error {
-  @apply min-h-9 py-1.5 px-3 text-red bg-red-soft text-12;
+  @apply flex items-center min-h-9 py-1 px-3 text-red bg-red-soft text-12;
 }
 
 .resp-tab {
