@@ -39,4 +39,9 @@ const { copied, copy } = useCopyFeedback()
 .failure-text {
   @apply flex-1 min-w-0 truncate;
 }
+
+.failure :deep(.icon-btn),
+.failure :deep(.icon-btn:hover:not(:disabled)) {
+  color: inherit;
+}
 </style>
