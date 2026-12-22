@@ -68,6 +68,21 @@ func TestParse(t *testing.T) {
 			text: `BROKEN="unclosed`,
 			want: []Entry{{Name: "BROKEN", Value: `"unclosed`}},
 		},
+		{
+			name: "a comment after a value is not the value",
+			text: "A=\"x y\" # c\nB=b # c\nC='x # y'\t# c\nD= # c",
+			want: []Entry{{Name: "A", Value: "x y"}, {Name: "B", Value: "b"}, {Name: "C", Value: "x # y"}, {Name: "D"}},
+		},
+		{
+			name: "a # inside a word is the value",
+			text: "A=b#c\nB=#c\nC=\"x\"#y",
+			want: []Entry{{Name: "A", Value: "b#c"}, {Name: "B", Value: "#c"}, {Name: "C", Value: `"x"#y`}},
+		},
+		{
+			name: "quotes inside quotes stay",
+			text: `A="{"k":"v"}" # c` + "\n" + `B="x \" # y"` + "\n" + `C="C:\"`,
+			want: []Entry{{Name: "A", Value: `{"k":"v"}`}, {Name: "B", Value: `x \" # y`}, {Name: "C", Value: `C:\`}},
+		},
 	}
 
 	for _, tc := range cases {

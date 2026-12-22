@@ -179,9 +179,14 @@ func exportedBody(node domain.CollectionNode) *body {
 			if strings.TrimSpace(row.Name) == "" {
 				continue
 			}
-			out.FormData = append(out.FormData, field{
-				Key: row.Name, Value: row.Value, Src: row.Src, Disabled: !row.Enabled,
-			})
+			written := field{Key: row.Name, Type: rowText, Value: row.Value, Disabled: !row.Enabled}
+			if row.File {
+				written.Type, written.Value = rowFile, ""
+				if row.Src != "" {
+					written.Src = sources{row.Src}
+				}
+			}
+			out.FormData = append(out.FormData, written)
 		}
 		return out
 	case domain.BodyBinary:

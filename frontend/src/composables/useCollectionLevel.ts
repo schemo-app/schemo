@@ -37,6 +37,7 @@ export function useCollectionLevel(showRuns: () => boolean) {
       onCleanup(reset)
       if (!id) return
       void publications.mark(id)
+      void collections.loadLastRun(id)
     },
     { immediate: true }
   )

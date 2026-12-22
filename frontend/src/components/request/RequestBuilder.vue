@@ -82,7 +82,7 @@ saveRequest.on(() => {
 })
 
 // A command pasted into the address becomes the request, and the drawn address follows the field.
-const { onPaste: onUrlPaste } = useCommandPaste(source, () => void nextTick(syncUrlScroll))
+const { onPaste: onUrlPaste, unlessCommand } = useCommandPaste(source, () => void nextTick(syncUrlScroll))
 
 function syncUrlScroll() {
   const input = urlInputRef.value
@@ -101,7 +101,7 @@ function onWindowKeydown(e: KeyboardEvent) {
   }
   if (matches('send', e)) {
     e.preventDefault()
-    if (!e.repeat) submit()
+    if (!e.repeat) void unlessCommand(submit)
     return
   }
   if (e.key === 'Escape' && source.loading && !live.value && !isComposing(e) && cancelsFrom(e.target) && !isCovered()) {
@@ -165,7 +165,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
             autocorrect="off"
             autocapitalize="off"
             @input="source.setUrl(($event.target as HTMLInputElement).value); syncUrlScroll()"
-            @keydown.enter.exact="!$event.repeat && !isComposing($event) && submit()"
+            @keydown.enter.exact="!$event.repeat && !isComposing($event) && unlessCommand(submit)"
             @blur="source.flush()"
             @paste="onUrlPaste"
             @scroll="syncUrlScroll"
@@ -221,7 +221,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
           class="send-btn"
           :disabled="sendDisabled"
           :title="`${sendLabel} · ${sendKey}`"
-          @click="press"
+          @click="unlessCommand(press)"
         >
           <Spinner v-if="source.loading && (!live || !source.record?.active)" />
           <span>{{ sendLabel }}</span>

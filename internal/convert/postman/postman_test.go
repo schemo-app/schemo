@@ -643,8 +643,11 @@ func TestAFormBodyTravelsBothWays(t *testing.T) {
 	if out.FormData[1].Disabled != true {
 		t.Errorf("formdata[1] = %+v, want the switch kept", out.FormData[1])
 	}
-	if out.FormData[2].Src != "/Users/me/logo.png" {
+	if !slices.Equal(out.FormData[2].Src, sources{"/Users/me/logo.png"}) || out.FormData[2].Type != rowFile {
 		t.Errorf("formdata[2] = %+v, want the path kept", out.FormData[2])
+	}
+	if out.FormData[0].Type != rowText {
+		t.Errorf("formdata[0] = %+v, want a text row", out.FormData[0])
 	}
 }
 
@@ -1033,5 +1036,54 @@ func TestImportEscapesFormFields(t *testing.T) {
 	}
 	if got := asRequest(t, collection, 0).Body; got != "a+b=1%262%3D3%2B4&token={{to-ken.x}}" {
 		t.Errorf("body = %q", got)
+	}
+}
+
+// Postman writes the path of a file row as a string, a list or null. A row takes one file here, so
+// several become rows of the same name, and a row with none chosen is still one for a file.
+func TestAFileRowTravelsHoweverItsPathIsWritten(t *testing.T) {
+	collection, err := imported(t, []byte(`{"info":{"name":"Upload"},"item":[{"name":"Send","request":{
+		"method":"POST","url":"https://api.example.com/files","body":{"mode":"formdata","formdata":[
+			{"key":"none","type":"file","src":[]},
+			{"key":"null","type":"file","src":null},
+			{"key":"many","type":"file","src":["/a","/b"],"disabled":true},
+			{"key":"one","type":"file","src":"/c"},
+			{"key":"untyped","src":"/d"},
+			{"key":"note","type":"text","value":"hello"}]}}}]}`))
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	want := []domain.FormRow{
+		{Name: "none", File: true, Enabled: true},
+		{Name: "null", File: true, Enabled: true},
+		{Name: "many", File: true, Src: "/a"},
+		{Name: "many", File: true, Src: "/b"},
+		{Name: "one", File: true, Src: "/c", Enabled: true},
+		{Name: "untyped", File: true, Src: "/d", Enabled: true},
+		{Name: "note", Value: "hello", Enabled: true},
+	}
+	if got := asRequest(t, collection, 0).Form; !slices.Equal(got, want) {
+		t.Fatalf("form = %+v, want %+v", got, want)
+	}
+
+	data, err := Export(collection)
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	back, err := imported(t, data)
+	if err != nil {
+		t.Fatalf("Import of the export: %v", err)
+	}
+	if got := asRequest(t, back, 0).Form; !slices.Equal(got, want) {
+		t.Errorf("form came back as %+v, want %+v", got, want)
+	}
+	var file collectionFile
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatal(err)
+	}
+	for index, row := range file.Item[0].Request.Body.FormData {
+		if wantType := map[bool]string{true: rowFile, false: rowText}[want[index].File]; row.Type != wantType {
+			t.Errorf("row %q is written as %q, want %q", row.Key, row.Type, wantType)
+		}
 	}
 }

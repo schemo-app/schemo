@@ -1,6 +1,6 @@
 import { computed } from 'vue'
 import type { RecordView } from '../lib/requestRecord'
-import { tryParseJson } from '../lib/json'
+import { isJsonNumber, parseExactJson } from '../lib/jsonNumber'
 import { buildJsonTree, isContainer, type JsonNode } from '../lib/jsonTree'
 import { isJsonApi } from '../lib/jsonapi'
 import { viewerLanguage } from '../lib/viewerLanguage'
@@ -21,10 +21,12 @@ export function useResponseView(
 ) {
   const strip = useTabsStore()
 
-  const parsed = computed(() => tryParseJson(record().responseBody))
+  const parsed = computed(() => parseExactJson(record().responseBody))
   const isJson = computed(() => parsed.value.ok)
   const jsonValue = computed(() => parsed.value.value)
-  const structured = computed(() => jsonValue.value !== null && typeof jsonValue.value === 'object')
+  const structured = computed(() =>
+    jsonValue.value !== null && typeof jsonValue.value === 'object' && !isJsonNumber(jsonValue.value)
+  )
   const doc = computed(() =>
     isJsonApi(jsonValue.value) ? jsonValue.value : null
   )
@@ -112,6 +114,17 @@ export function useResponseView(
     setViewState(pane(), { collapsed: { ...current, [path]: !current[path] } })
   }
 
+  /** Unfolds every branch a node stands in. */
+  function revealNode(path: string) {
+    const folded = { ...viewState(pane()).collapsed }
+    let hidden = false
+    for (let at = nodes.value.get(path)?.parent; at; at = nodes.value.get(at)?.parent) {
+      hidden ||= folded[at]
+      delete folded[at]
+    }
+    if (hidden) setViewState(pane(), { collapsed: folded })
+  }
+
   function selectPath(path: string) {
     setViewState(pane(), { selPath: path })
   }
@@ -150,6 +163,7 @@ export function useResponseView(
     jsonValue,
     bodyInfo,
     toggleNode,
+    revealNode,
     selectPath,
     expandAll,
     collapseAll,

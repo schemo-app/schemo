@@ -140,6 +140,22 @@ test('the tree displays localized inspector readings beside the original literal
     assert.ok(findAll(rows[0], element => element.text === '"2026-11-12"').length)
 })
 
+test('search unfolds to the match it stands on and steps through the rest', async () => {
+    const nodes = buildJsonTree({ data: { name: 'Search hit' }, last: 'hit' })
+    const revealed = []
+    const stats = []
+    const tree = ref(null)
+    await mount(() => h(JsonTree, {
+        ref: tree, nodes, query: 'hit', collapsed: { '$.data': true },
+        onReveal: path => revealed.push(path),
+        onStats: found => stats.push(found),
+    }))
+    tree.value.next()
+    tree.value.next()
+    assert.deepEqual(stats, [{ count: 2, index: 0 }, { count: 2, index: 1 }, { count: 2, index: 0 }])
+    assert.deepEqual(revealed, ['$.data.name', '$.last', '$.data.name'])
+})
+
 test('folded tree rows still count toward search and a context click forwards the row address', async () => {
     const nodes = buildJsonTree({ data: { name: 'Search hit' } })
     let matches = 0
@@ -149,7 +165,7 @@ test('folded tree rows still count toward search and a context click forwards th
         query: 'Search hit',
         collapsed: { '$.data': true },
         onInspect: (...args) => picked.push(args),
-        'onUpdate:matches': (count) => { matches = count },
+        onStats: ({ count }) => { matches = count },
     }))
 
     const rows = findAll(root, element => element.props.class === 'tree-row')

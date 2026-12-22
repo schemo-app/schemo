@@ -84,3 +84,17 @@ func TestAnUploadReadsBackAsItWasWritten(t *testing.T) {
 		}
 	}
 }
+
+// A login for a scheme this app does not have is counted, and a command that maps loses nothing.
+func TestImportCountsALoginItHasNoSchemeFor(t *testing.T) {
+	doc, err := command.Import([]byte("curl --aws-sigv4 osc -u id:secret https://api.example.com/a\n" +
+		"curl --aws-sigv4 aws:amz:eu-west-1:s3 -u id:secret https://api.example.com/b\n" +
+		"curl https://api.example.com/c\n"))
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if len(doc.Collections[0].Items) != 3 || len(doc.Skipped) != 1 ||
+		doc.Skipped[0] != (domain.Skip{Code: domain.CodeSkippedAuthScheme, Count: 1}) {
+		t.Errorf("document = %+v, want three requests and one authorization left out", doc)
+	}
+}

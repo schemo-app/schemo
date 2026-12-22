@@ -5,7 +5,7 @@ import { renderToString } from 'vue/server-renderer'
 import { vite } from './vite.mjs'
 
 globalThis.publicationUi = reactive({})
-globalThis.collectionUi = reactive({tree: [], collectionId: ''})
+globalThis.collectionUi = reactive({tree: [], collectionId: '', lastRuns: {}, loadLastRun() {}})
 // Wrappers that draw their slot and nothing else, standing in for reka parts and ui components.
 const box = `import {h} from 'vue'; const Box = {setup(_, {slots}) {return () => h('div', slots.default?.())}};`
 const boxComponent = `<script>${box} export default Box</script>`

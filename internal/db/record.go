@@ -419,10 +419,13 @@ func (s *Store) Prune(
 		// Deleted rows come last, so they do not take the places of the ones still shown.
 		{opts.MaxCount > 0, `seq IN (
 			SELECT seq
-			FROM records
-			WHERE workspace_id = :workspace AND cached_at IS NULL
-			ORDER BY deleted_at IS NOT NULL, started_at DESC, seq DESC
-			LIMIT -1 OFFSET :limit)`,
+			FROM (
+				SELECT seq, row_number() OVER (
+					PARTITION BY source
+					ORDER BY deleted_at IS NOT NULL, started_at DESC, seq DESC) AS place
+				FROM records
+				WHERE workspace_id = :workspace AND cached_at IS NULL)
+			WHERE place > :limit)`,
 			opts.MaxCount},
 		{opts.CacheAge > 0, `cached_at < :limit`, now() - opts.CacheAge.Milliseconds()},
 		{opts.CacheCount > 0, `seq IN (

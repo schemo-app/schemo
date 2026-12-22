@@ -68,11 +68,23 @@ function encodeText(text: string): string {
   return out
 }
 
-/** The address with the enabled, named rows written as its query, in their order. */
-export function urlWithParams(base: string, rows: Row[]): string {
+const pairKey = (name: string, value: string) => JSON.stringify([name, value])
+
+/** The address with the enabled, named rows written as its query, in their order. A row that stands in
+ *  the `typed` query is written as it was there: `?flag` gains no `=`, and `%20` stays. */
+export function urlWithParams(base: string, rows: Row[], typed = ''): string {
+  const written = new Map<string, string[]>()
+  for (const part of typed.split('&').filter(Boolean)) {
+    const [row] = paramsFromUrl(`?${part}`)
+    const key = pairKey(row.name, row.value)
+    written.set(key, [...(written.get(key) ?? []), part])
+  }
   const query = rows
     .filter((row) => row.enabled && row.name.trim() !== '')
-    .map((row) => `${encodeQuery(row.name.trim())}=${encodeQuery(row.value)}`)
+    .map((row) =>
+      written.get(pairKey(row.name.trim(), row.value))?.shift() ??
+      `${encodeQuery(row.name.trim())}=${encodeQuery(row.value)}`
+    )
     .join('&')
   if (!query) return base
   const hash = base.indexOf('#')
@@ -80,11 +92,13 @@ export function urlWithParams(base: string, rows: Row[]): string {
 }
 
 /**
- * Rows for an edited address, keeping the ids of rows still present and every disabled row. A row
- * whose value was typed over keeps what its name was documented with: its description and schema.
+ * Rows for an edited address, keeping the ids of rows still present and every disabled row in its
+ * place. A row whose value was typed over keeps what its name was documented with: its description
+ * and schema.
  */
 export function keepRowIdentities(parsed: Row[], existing: Row[]): Row[] {
   const used = existing.map(() => false)
+  const places = new Map<Row, number>()
   const out: Row[] = []
   for (const row of parsed) {
     const at = existing.findIndex(
@@ -96,12 +110,20 @@ export function keepRowIdentities(parsed: Row[], existing: Row[]): Row[] {
       continue
     }
     used[at] = true
+    places.set(existing[at], out.length)
     out.push({ ...row, id: existing[at].id, description: existing[at].description, schema: existing[at].schema })
   }
+  // A disabled row stands after the rows that were before it. One of those typed over still counts,
+  // and one deleted from the address does not.
+  const replaced = parsed.length >= existing.filter((old, i) => used[i] || old.enabled).length
+  const parked: Row[][] = Array.from({ length: out.length + 1 }, () => [])
+  let place = 0
   existing.forEach((old, i) => {
-    if (!used[i] && !old.enabled) out.push(old)
+    if (used[i]) place = places.get(old)! + 1
+    else if (!old.enabled) parked[place].push(old)
+    else if (replaced) place = Math.min(place + 1, out.length)
   })
-  return out
+  return parked.flatMap((rows, i) => (i ? [out[i - 1], ...rows] : rows))
 }
 
 // A `:name` right after a slash, before the query or the fragment. The grammar is the one
@@ -137,5 +159,6 @@ export function followUrl(draft: Draft): Draft {
 
 /** The draft with its parameter rows written into its address. */
 export function writeParams(draft: Draft): Draft {
-  return { ...draft, url: urlWithParams(splitQuery(draft.url).base, draft.params ?? []) }
+  const { base, query } = splitQuery(draft.url)
+  return { ...draft, url: urlWithParams(base, draft.params ?? [], query) }
 }

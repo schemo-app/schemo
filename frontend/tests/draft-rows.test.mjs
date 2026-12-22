@@ -55,6 +55,24 @@ test('a row still in the address keeps its id, and a parked row stays', () => {
   assert.equal(got[2].enabled, false)
 })
 
+test('a parked row stays between the rows it stood between', () => {
+  const existing = [
+    row('a', '1', { id: 'p1' }), row('parked', '3', { id: 'p2', enabled: false }), row('b', '2', { id: 'p3' }),
+  ]
+  const names = (url) => rows.keepRowIdentities(rows.paramsFromUrl(url), existing).map(r => r.name + '=' + r.value)
+  assert.deepEqual(names('/x?a=1&b=2'), ['a=1', 'parked=3', 'b=2'])
+  assert.deepEqual(names('/x?a=12&b=2'), ['a=12', 'parked=3', 'b=2'])
+  assert.deepEqual(names('/x?a=1&b=2&c=4'), ['a=1', 'parked=3', 'b=2', 'c=4'])
+  assert.deepEqual(names('/x?b=2'), ['parked=3', 'b=2'])
+  assert.deepEqual(names('/x'), ['parked=3'])
+})
+
+test('writing one parameter leaves the others as they were typed', () => {
+  const draft = rows.followUrl({ url: '/a?flag&q=one%20two&n=1', params: [], pathParams: [] })
+  const params = draft.params.map(r => r.name === 'n' ? { ...r, value: '2' } : r)
+  assert.equal(rows.writeParams({ ...draft, params }).url, '/a?flag&q=one%20two&n=2')
+})
+
 test('the path rows follow the address and keep their values', () => {
   assert.deepEqual(rows.pathNames('https://h:8080/users/:id/posts/:post.json?x=:no#:no'), ['id', 'post'])
   const first = rows.pathRows('/users/:id', [])

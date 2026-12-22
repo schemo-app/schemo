@@ -3,6 +3,7 @@ package command
 import (
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -218,8 +219,12 @@ func tokenize(input string) ([]string, bool) {
 // The string literals a command carries: `$'…'` with its C escapes, and the `\uXXXX` a literal may
 // spell a character with.
 
-// `$'…'` escapes are C's: only the four a pasted command ever carries are translated, and anything
-// else stands for the character that follows the backslash.
+// ansiEscapes are the `$'…'` escapes that stand for one character each.
+var ansiEscapes = map[byte]byte{
+	'n': '\n', 't': '\t', 'r': '\r', 'a': '\a', 'b': '\b', 'f': '\f', 'v': '\v', 'e': 0x1b, 'E': 0x1b,
+}
+
+// `$'…'` escapes are the shell's. One it does not have stands for the character after the backslash.
 func readAnsiC(input string, at int) (readResult, bool) {
 	i := at + 2
 	var text strings.Builder
@@ -237,28 +242,57 @@ func readAnsiC(input string, at int) (readResult, bool) {
 		if i+1 >= len(input) {
 			return readResult{}, false
 		}
+		if value, next, ok := ansiCode(input, i); ok {
+			text.WriteString(value)
+			i = next
+			continue
+		}
 		nx := input[i+1]
-		switch nx {
-		case 'n':
-			text.WriteByte('\n')
-		case 't':
-			text.WriteByte('\t')
-		case 'r':
-			text.WriteByte('\r')
-		case 'u':
-			// Four characters after the `\u`, clamped at the end of the string.
-			end := min(i+6, len(input))
-			text.WriteString(codeUnit(ansiCodeUnit(input[i+2 : end])))
-		default:
-			text.WriteByte(nx)
+		if stands, ok := ansiEscapes[nx]; ok {
+			nx = stands
 		}
-		if nx == 'u' {
-			i += 6
-		} else {
-			i += 2
-		}
+		text.WriteByte(nx)
+		i += 2
 	}
 	return readResult{}, false
+}
+
+// ansiCode reads an escape at i that spells a character by its number: `\xHH` and `\NNN` are bytes,
+// `\uHHHH` and `\UHHHHHHHH` code points. Browsers write what `\u` cannot hold as a surrogate pair.
+func ansiCode(input string, i int) (text string, next int, ok bool) {
+	switch input[i+1] {
+	case 'x':
+		value, next := escapedNumber(input, i+2, 16, 2)
+		return string([]byte{byte(value)}), next, next > i+2
+	case 'U':
+		value, next := escapedNumber(input, i+2, 16, 8)
+		return string(value), next, next > i+2
+	case 'u':
+		value, next := escapedNumber(input, i+2, 16, 4)
+		if utf16.IsSurrogate(value) && strings.HasPrefix(input[next:], `\u`) {
+			low, end := escapedNumber(input, next+2, 16, 4)
+			if pair := utf16.DecodeRune(value, low); pair != utf8.RuneError {
+				return string(pair), end, true
+			}
+		}
+		return string(value), next, next > i+2
+	}
+	value, next := escapedNumber(input, i+1, 8, 3)
+	return string([]byte{byte(value)}), next, next > i+1
+}
+
+// escapedNumber reads up to `most` digits at i and answers with the index after them.
+func escapedNumber(input string, i, base, most int) (rune, int) {
+	digits := "01234567"
+	if base == 16 {
+		digits = "0123456789abcdefABCDEF"
+	}
+	end := i
+	for end < min(i+most, len(input)) && strings.IndexByte(digits, input[end]) >= 0 {
+		end++
+	}
+	value, _ := strconv.ParseUint(input[i:end], base, 32)
+	return rune(value), end
 }
 
 // runeSize is the width of the character at i, so that a reader can copy text through without
@@ -270,19 +304,6 @@ func runeSize(s string, i int) int {
 	_, size := utf8.DecodeRuneInString(s[i:])
 	return size
 }
-
-// Anything that is not hex digits reads as zero, which is where a `\u` with nothing usable lands.
-func ansiCodeUnit(s string) uint16 {
-	n, err := strconv.ParseUint(s, 16, 16)
-	if err != nil {
-		return 0
-	}
-	return uint16(n)
-}
-
-// codeUnit is one UTF-16 code unit as text. Go cannot hold a lone surrogate and writes U+FFFD in
-// its place, which a `\u` escape cannot carry across.
-func codeUnit(v uint16) string { return string(rune(v)) }
 
 // spaceRunes separate the words of a pasted command. Unlike unicode.IsSpace they include U+FEFF,
 // which browser pastes carry, and exclude U+0085. Code points, because the literals are invisible.

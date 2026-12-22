@@ -31,7 +31,8 @@
   --wails-draggable: no-drag;
 }
 
-.kv-row:hover .kv-grip {
+.kv-row:hover .kv-grip,
+.kv-grip:focus-visible {
   opacity: 1;
 }
 

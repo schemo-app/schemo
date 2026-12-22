@@ -21,8 +21,9 @@ func renderFetch(in commandInput) (string, []Omission) {
 
 	var omitted []Omission
 	switch {
-	case in.isUpload():
-		omitted = in.uploadsOmitted()
+	case in.isUpload(), in.method == "GET", in.method == "HEAD":
+		// fetch throws on a GET or a HEAD with a body.
+		omitted = in.bodyOmitted()
 	case in.text != "":
 		init.set("body", json.RawMessage(jsonString(in.text)))
 	}

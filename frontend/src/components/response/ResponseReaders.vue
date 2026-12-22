@@ -5,7 +5,7 @@ import type { JsonNode } from '../../lib/jsonTree'
 import type { InlineReadings } from '../../lib/reading'
 import type { BodyView } from '../../lib/responseView'
 import type { ViewerLanguage } from '../../lib/viewerLanguage'
-import type { TextViewer } from '../../composables/useResponseSearch'
+import type { Stepper } from '../../composables/useResponseSearch'
 import JsonApiSteps from './JsonApiSteps.vue'
 import JsonApiTree from '../json/JsonApiTree.vue'
 import JsonMap from '../json/JsonMap.vue'
@@ -17,7 +17,7 @@ const RawViewer = defineAsyncComponent(() => import('./RawViewer.vue'))
 
 // The body of a text answer in the reading picked for it: the table of a JSON array, the tree (a
 // JSON:API document's own one, under the steps through its pages), the map, or the raw text. Each
-// reports how many the query found in `matches`.
+// reports what the query found: a count in `matches`, or the match it stands on in `stats`.
 defineProps<{
   reader: BodyView
   // The JSON:API document the body is, if it is one.
@@ -42,6 +42,7 @@ const matches = defineModel<number>('matches', { required: true })
 const emit = defineEmits<{
   inspect: [path: string, event?: MouseEvent]
   toggle: [path: string]
+  reveal: [path: string]
   highlight: [key: string]
   openResource: [key: string]
   follow: [url: string]
@@ -53,11 +54,11 @@ type MapExport = {
   exportText: (format: string) => string
 }
 
-const textViewer = useTemplateRef<TextViewer>('textViewer')
+const stepper = useTemplateRef<Stepper>('stepper')
 const schemaMap = useTemplateRef<MapExport>('schemaMap')
 
-// The row's search steps through the text's matches, and its copy offers the map's exports.
-defineExpose({ textViewer, schemaMap })
+// The row's search steps through the reading's matches, and its copy offers the map's exports.
+defineExpose({ stepper, schemaMap })
 </script>
 
 <template>
@@ -92,7 +93,7 @@ defineExpose({ textViewer, schemaMap })
       </template>
       <JsonTree
         v-else
-        v-model:matches="matches"
+        ref="stepper"
         :nodes
         :readings
         :query
@@ -100,6 +101,8 @@ defineExpose({ textViewer, schemaMap })
         :selected
         @inspect="(path, event) => emit('inspect', path, event)"
         @toggle="emit('toggle', $event)"
+        @reveal="emit('reveal', $event)"
+        @stats="emit('stats', $event)"
       />
     </template>
     <template v-else-if="reader === 'map'">
@@ -115,16 +118,17 @@ defineExpose({ textViewer, schemaMap })
       />
       <JsonMap
         v-else
-        v-model:matches="matches"
+        ref="stepper"
         :nodes
         :query
         :selected
         @inspect="(path, event) => emit('inspect', path, event)"
+        @stats="emit('stats', $event)"
       />
     </template>
     <RawViewer
       v-else
-      ref="textViewer"
+      ref="stepper"
       :text
       :language
       :query

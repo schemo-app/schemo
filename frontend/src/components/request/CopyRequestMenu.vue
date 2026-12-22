@@ -35,6 +35,7 @@ const OMITTED: Partial<Record<OmissionKind, MessageKey>> = {
   [OmissionKind.OmissionToken]: 'request.copyOmitted.token',
   [OmissionKind.OmissionDigest]: 'request.copyOmitted.digest',
   [OmissionKind.OmissionUpload]: 'request.copyOmitted.upload',
+  [OmissionKind.OmissionBody]: 'request.copyOmitted.body',
 }
 
 // Nothing is said about what a command left out until the command is in the clipboard: a copy that

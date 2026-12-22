@@ -80,13 +80,17 @@ func (s *Runs) Run(ctx context.Context, collectionID, nodeID string) (string, er
 	if err != nil {
 		return "", err
 	}
-	workspace, run, requests, err := s.plan(ctx, collectionID, nodeID)
+	workspaceID, run, requests, err := s.plan(ctx, collectionID, nodeID)
+	if err == nil {
+		// Every request goes out with the environment the run began in, whichever one is selected since.
+		running, err = workspace.KeepEnvironment(running, s.store, workspaceID)
+	}
 	if err != nil {
 		s.end(active)
 		return "", err
 	}
 	go func() {
-		finished := s.execute(running, active, workspace, run, requests)
+		finished := s.execute(running, active, workspaceID, run, requests)
 		// The run is over before it is announced: whoever hears of it may start the next one.
 		s.end(active)
 		s.notifier.Publish(TopicRunFinished, finished)

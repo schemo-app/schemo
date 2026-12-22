@@ -204,7 +204,9 @@ type page struct {
 	collection string
 	base       string
 	hidden     map[string]domain.HiddenReason
-	report     Report
+	// blanked is the names whose values were taken out of an address, a body or an answer.
+	blanked map[string]bool
+	report  Report
 	// scripts is whether the page shows the scripts that run around each request.
 	scripts bool
 }
@@ -358,8 +360,9 @@ func (p *page) parameters(node domain.CollectionNode) ([]snapshotv1.Parameter, e
 			return nil, err
 		}
 		example := maskText(held.row.Value, p.hidden)
-		if looksLikeSecret(name) {
+		if looksLikeSecret(name) && example != "" {
 			example = ""
+			p.blank(name)
 		}
 		parameter := snapshotv1.Parameter{
 			Name:        name,
@@ -422,7 +425,7 @@ func (p *page) body(owner string, node domain.CollectionNode) (*snapshotv1.Body,
 		}
 		return &snapshotv1.Body{
 			Fields:  fields,
-			Example: p.clipped(owner, maskText(text, p.hidden), maxExampleRunes),
+			Example: p.clipped(owner, maskText(p.withoutCredentials(text, blankText), p.hidden), maxExampleRunes),
 		}, nil
 	}
 }
@@ -455,7 +458,12 @@ func (p *page) formBody(owner string, node domain.CollectionNode) (*snapshotv1.B
 			continue
 		}
 		fields = append(fields, snapshotv1.Field{Name: name, Type: "string"})
-		pairs = append(pairs, url.QueryEscape(name)+"="+url.QueryEscape(maskText(row.Value, p.hidden)))
+		value := maskText(row.Value, p.hidden)
+		if looksLikeSecret(name) && value != "" {
+			value = ""
+			p.blank(name)
+		}
+		pairs = append(pairs, url.QueryEscape(name)+"="+url.QueryEscape(value))
 	}
 	if len(fields) == 0 {
 		return nil, nil
@@ -501,7 +509,7 @@ func (p *page) responses(owner string, node domain.CollectionNode) ([]snapshotv1
 		out = append(out, snapshotv1.Response{
 			Status:      int64(example.Status),
 			Name:        shown,
-			Body:        p.clipped(owner, maskText(example.Body, p.hidden), maxExampleRunes),
+			Body:        p.clipped(owner, maskText(p.withoutCredentials(example.Body, blankText), p.hidden), maxExampleRunes),
 			Description: textOrNil(p.cut(owner, strings.TrimSpace(example.Description), maxTextRunes)),
 			Fields:      fields,
 		})
@@ -533,6 +541,11 @@ func (p *page) variables(tree domain.Collection) ([]snapshotv1.Variable, []Hidde
 		})
 	}
 
+	for name := range p.blanked {
+		if _, held := left[name]; !held {
+			left[name] = domain.HiddenLooksSecret
+		}
+	}
 	hidden := make([]Hidden, 0, len(left))
 	for _, name := range slices.Sorted(maps.Keys(left)) {
 		hidden = append(hidden, Hidden{Name: name, Reason: left[name]})

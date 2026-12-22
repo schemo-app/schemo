@@ -145,6 +145,8 @@
     "inviteRefused": "{email} — {reason}",
     "roleDefault": "The organisation’s default",
     "removeMember": "Remove from the workspace",
+    "removeMemberTitle": "Remove {name} from the workspace?",
+    "removeMemberText": "They lose access to its collections and environments. A new invitation brings it back.",
     "revokeInvite": "Cancel the invitation",
     "manage": "Manage",
     "look": "View",
@@ -448,7 +450,8 @@
       "variable": "the variable {name} has no value and was left as written",
       "token": "no token has been obtained, and copying does not sign in",
       "digest": "the Digest credential is not written out",
-      "upload": "the upload {name} is not written out"
+      "upload": "the upload {name} is not written out",
+      "body": "this tool does not send a body with this method"
     },
     "saveDirtyTitle": "Save the changes",
     "saveCleanTitle": "No changes",
@@ -602,7 +605,9 @@
       "makeTextField": "Make it a text field",
       "makeFileField": "Make it a file field",
       "prePlaceholder": "// runs before the request",
-      "postPlaceholder": "// checks the response"
+      "preNote": "runs before the request is sent",
+      "postPlaceholder": "// checks the response",
+      "postNote": "runs after the response arrives"
     },
     "createVar": "Add",
     "createVarAll": "Add all ({n})",
@@ -1807,6 +1812,7 @@
     "savedSecrets": "Saved: {file} · secrets included",
     "copiedAs": "Copied: {name} · {format}",
     "authLeftOut": "authorization not carried: {n}",
+    "requestsLeftOut": "not carried into the file: {n}",
     "copiedCurl": "Copied: {n} cURL",
     "source": {
       "ws": "Another workspace",
@@ -2242,6 +2248,9 @@
       "server": "Server",
       "address": "Address",
       "addressNote": "A whole address can be pasted — http://user@proxy:3128.",
+      "host": "Proxy host",
+      "port": "Proxy port",
+      "protocol": "Proxy protocol",
       "auth": "Authentication",
       "authNote": "For proxies that ask for a username and a password",
       "user": "Username",
@@ -2400,6 +2409,7 @@
     "sizeMedium": "Medium",
     "sizeLarge": "Large",
     "retention": "Keep request history",
+    "retentionNote": "At most {n} sent and {n} captured requests",
     "retentionWeek": "7 days",
     "retentionMonth": "30 days",
     "retentionForever": "Forever",

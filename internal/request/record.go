@@ -7,6 +7,7 @@ import (
 	"log"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"schemo/internal/domain"
 )
@@ -181,11 +182,19 @@ func (s *History) Record(ctx context.Context, id string) (domain.Record, error) 
 	return record, err
 }
 
-// Body is a record body as the window reads it: the text, or only the flag for a binary one.
+// Body is a record body as the window reads it: the text, or only the flag for a binary one. An answer
+// that names its charset is read by it.
 func (s *History) Body(ctx context.Context, id string, side domain.BodySide) (domain.BodyRef, error) {
 	content, err := s.content(ctx, id, side)
 	if err != nil {
 		return domain.BodyRef{}, err
+	}
+	if side == domain.SideResponse && !utf8.ValidString(content) {
+		record, err := s.Record(ctx, id)
+		if err != nil {
+			return domain.BodyRef{}, err
+		}
+		content = decodedText(record.ContentType, content)
 	}
 	return domain.BodyOf(content, false), nil
 }
@@ -246,7 +255,7 @@ func (s *History) Stats(ctx context.Context) (domain.HistoryStats, error) {
 // orDefaultLimit is how many records a reader gets when it did not say.
 func orDefaultLimit(limit int) int {
 	if limit <= 0 {
-		return domain.HistoryKeepCount
+		return domain.HistoryWindow
 	}
 	return limit
 }

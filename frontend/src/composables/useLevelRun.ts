@@ -9,10 +9,7 @@ import { hasGrpcStatus } from '../lib/requestRecord'
 export function useLevelRun(levelId: Ref<string>, requests: Ref<LevelRow[]>) {
   const collections = useCollectionsStore()
 
-  const run = computed<CollectionRun | null>(() => {
-    const last = collections.lastRun
-    return last && last.collectionId === levelId.value && !last.nodeId ? last : null
-  })
+  const run = computed<CollectionRun | null>(() => collections.lastRuns[levelId.value] ?? null)
 
   const results = computed(() => run.value?.results ?? [])
 

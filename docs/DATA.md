@@ -87,7 +87,8 @@ stand under prefixed ids until it is taken back (`db/shelf.go`). Signing out wit
 account's copies and leaves the others'.
 
 History keeps the server's retention; a device keeps a smaller window and loads older records on
-demand without adding them to its synced window.
+demand without adding them to its synced window. The window is counted for each source apart, so a
+recorded browser does not push out the requests sent by hand.
 
 ## Transport and cloud storage
 

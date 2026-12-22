@@ -145,6 +145,8 @@
     "inviteRefused": "{email} — {reason}",
     "roleDefault": "Rôle par défaut de l’organisation",
     "removeMember": "Retirer de l’espace de travail",
+    "removeMemberTitle": "Retirer {name} de l’espace de travail ?",
+    "removeMemberText": "L’accès aux collections et aux environnements sera perdu. Une nouvelle invitation le rétablit.",
     "revokeInvite": "Annuler l’invitation",
     "manage": "Gérer",
     "look": "Voir",
@@ -448,7 +450,8 @@
       "variable": "la variable {name} n’a pas de valeur et a été laissée telle quelle",
       "token": "aucun jeton n’a été obtenu, et la copie n’effectue pas de connexion",
       "digest": "l’identifiant Digest n’est pas écrit",
-      "upload": "le fichier envoyé {name} n’est pas écrit"
+      "upload": "le fichier envoyé {name} n’est pas écrit",
+      "body": "cet outil n’envoie pas de corps avec cette méthode"
     },
     "saveDirtyTitle": "Enregistrer les modifications",
     "saveCleanTitle": "Aucune modification",
@@ -602,7 +605,9 @@
       "makeTextField": "Convertir en champ texte",
       "makeFileField": "Convertir en champ fichier",
       "prePlaceholder": "// s’exécute avant la requête",
-      "postPlaceholder": "// vérifie la réponse"
+      "preNote": "s’exécute avant l’envoi de la requête",
+      "postPlaceholder": "// vérifie la réponse",
+      "postNote": "s’exécute après la réception de la réponse"
     },
     "createVar": "Ajouter",
     "createVarAll": "Tout ajouter ({n})",
@@ -1807,6 +1812,7 @@
     "savedSecrets": "Enregistré : {file} · secrets inclus",
     "copiedAs": "Copié : {name} · {format}",
     "authLeftOut": "autorisation non reprise : {n}",
+    "requestsLeftOut": "non incluses dans le fichier : {n}",
     "copiedCurl": "Copié : {n} cURL",
     "source": {
       "ws": "Un autre espace de travail",
@@ -2242,6 +2248,9 @@
       "server": "Serveur",
       "address": "Adresse",
       "addressNote": "Vous pouvez coller une adresse complète — http://user@proxy:3128.",
+      "host": "Hôte du proxy",
+      "port": "Port du proxy",
+      "protocol": "Protocole du proxy",
       "auth": "Authentification",
       "authNote": "Pour les proxys qui demandent un nom d’utilisateur et un mot de passe",
       "user": "Nom d’utilisateur",
@@ -2400,6 +2409,7 @@
     "sizeMedium": "Moyenne",
     "sizeLarge": "Grande",
     "retention": "Conserver l’historique des requêtes",
+    "retentionNote": "Au plus {n} requêtes envoyées et {n} capturées",
     "retentionWeek": "7 jours",
     "retentionMonth": "30 jours",
     "retentionForever": "Toujours",

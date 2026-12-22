@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
 import { DialogTitle, VisuallyHidden } from 'reka-ui'
 import { SearchKind } from '../../../bindings/schemo/internal/domain'
-import { useSearchStore } from '../../stores/search'
+import { useSearchStore, type PaletteRow } from '../../stores/search'
 import { t } from '../../i18n'
 import { usePlatform } from '../../composables/usePlatform'
 import Dialog from '../ui/Dialog.vue'
@@ -27,6 +27,9 @@ const chips = computed<{ kind: SearchKind | null; label: string }[]>(() => [
   { kind: SearchKind.SearchHistory, label: t('search.kinds.history') },
   { kind: SearchKind.SearchAction, label: t('search.kinds.action') },
 ])
+
+const listId = useId()
+const optionId = (row: PaletteRow) => `${listId}-${search.rows.indexOf(row)}`
 
 const activeRow = computed(() => search.rows[search.activeIndex] ?? null)
 
@@ -61,7 +64,7 @@ function onKeydown(e: KeyboardEvent) {
   if (e.target instanceof HTMLElement && e.target.closest('button')) return
   e.preventDefault()
   e.stopPropagation()
-  void search.activate(search.active, e.metaKey || e.ctrlKey)
+  void search.activateCurrent(e.metaKey || e.ctrlKey)
 }
 </script>
 
@@ -76,6 +79,11 @@ function onKeydown(e: KeyboardEvent) {
         variant="bare"
         class="search-field"
         :placeholder="t('search.placeholder')"
+        role="combobox"
+        aria-expanded="true"
+        :aria-controls="listId"
+        :aria-label="t('common.search')"
+        :aria-activedescendant="activeRow ? optionId(activeRow) : undefined"
         @update:model-value="search.setText"
       />
       <button type="button" class="keycap search-esc" @mousedown.prevent @click="$emit('close')">Esc</button>
@@ -95,11 +103,12 @@ function onKeydown(e: KeyboardEvent) {
       </button>
     </div>
 
-    <div ref="list" class="search-list">
+    <div :id="listId" ref="list" class="search-list" role="listbox" :aria-label="t('common.search')">
       <template v-for="section in search.sections" :key="section.kind">
-        <div class="search-group">{{ section.label }} · {{ section.total }}</div>
+        <div class="search-group" role="presentation">{{ section.label }} · {{ section.total }}</div>
         <SearchRow
           v-for="(row, i) in section.rows"
+          :id="optionId(row)"
           :key="row.hit?.id ?? row.command?.id ?? i"
           :row
           :query="search.query"

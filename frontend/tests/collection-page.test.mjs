@@ -34,7 +34,7 @@ const settle = async () => { for (let turn = 0; turn < 20; turn++) await nextTic
 const row = (id, name = id) => ({id,name,method:'GET',url:`https://example.test/${id}`})
 
 function mount(context) {
-  const collections = reactive({collectionId:'catalog', tree:[{id:'catalog',name:'Catalog',items:[],children:[]}],pendingSection:null})
+  const collections = reactive({lastRuns:{}, loadLastRun() {}, collectionId:'catalog', tree:[{id:'catalog',name:'Catalog',items:[],children:[]}],pendingSection:null})
   const state = {
     collections, errors:[], rows:[], script:null,
     contents:() => CancellablePromise.resolve(state.rows),

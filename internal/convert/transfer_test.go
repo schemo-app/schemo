@@ -720,3 +720,21 @@ func TestExportSaysHowManyRequestsLostTheirAuthorization(t *testing.T) {
 		}
 	}
 }
+
+// The window is told of requests the format has no place for.
+func TestExportSaysHowManyRequestsItLeftOut(t *testing.T) {
+	h := newHarness(t)
+	ledger := h.seed(personal, domain.Collection{Name: "Ledger", Items: []domain.CollectionNode{
+		{Name: "One", Method: "GET", URL: "https://example.test/a"},
+		{Name: "Two", Method: "GET", URL: "https://example.test/a"},
+	}})[0]
+	for format, want := range map[Format]int{FormatSchemo: 0, FormatPostman: 0, FormatOpenAPI: 1, FormatInsomnia: 0} {
+		got, err := h.transfer.ExportText(t.Context(), ledger, string(format), false)
+		if err != nil {
+			t.Fatalf("%s: %v", format, err)
+		}
+		if got.RequestsLeftOut != want {
+			t.Errorf("%s left out %d, want %d", format, got.RequestsLeftOut, want)
+		}
+	}
+}

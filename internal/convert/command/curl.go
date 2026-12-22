@@ -1,6 +1,6 @@
 package command
 
-// curl, written the way devtools writes it: `-H` headers, `--data-raw` body, no `-X` for a GET.
+// curl, written the way devtools writes it: `-H` headers, `--data-raw` body, no `-X` for a plain GET.
 // The one notation that can carry a file: `--data-binary @file` and `-F name=@file`.
 
 import (
@@ -11,7 +11,15 @@ func renderCurl(in commandInput, lined bool) (string, []Omission) {
 	// The first line keeps the tool and the method; every option after it gets its own line when
 	// written for a file, and everything stays on one line for a terminal.
 	head := "curl"
-	if in.method != "GET" {
+	body := curlBody(in)
+	var omitted []Omission
+	switch {
+	case in.method == "HEAD":
+		// Under `-X HEAD` curl waits for the body the answer announces, and `-I` refuses to send one.
+		head += " -I"
+		body, omitted = nil, in.bodyOmitted()
+	case in.method != "GET" || len(body) > 0:
+		// A body makes the request a POST unless the method is written.
 		head += " -X " + in.method
 	}
 	// curl reads these as a set or a range of addresses to go through.
@@ -22,12 +30,12 @@ func renderCurl(in commandInput, lined bool) (string, []Omission) {
 	for _, h := range in.headers {
 		lines = append(lines, "-H "+shellQuote(h.Name+": "+h.Value))
 	}
-	lines = append(lines, curlPairs(curlBody(in))...)
+	lines = append(lines, curlPairs(body)...)
 	lines = append(lines, shellQuote(in.url))
 	if lined {
-		return strings.Join(lines, " \\\n  "), nil
+		return strings.Join(lines, " \\\n  "), omitted
 	}
-	return strings.Join(lines, " "), nil
+	return strings.Join(lines, " "), omitted
 }
 
 // curlPairs is the body with each option on one line: the body comes as flags and their values, and

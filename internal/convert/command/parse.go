@@ -1,6 +1,7 @@
 package command
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/url"
 	"regexp"
@@ -26,6 +27,8 @@ type pendingRequest struct {
 	form    []domain.FormRow
 	kind    domain.BodyKind
 	auth    *domain.Auth
+	// authLeftOut is a login given for a scheme this app does not have.
+	authLeftOut bool
 }
 
 func (p pendingRequest) request() Request {
@@ -154,6 +157,20 @@ func digestScheme(user, password string) *domain.Auth {
 	return &auth
 }
 
+// awsScheme reads `provider[:provider[:region[:service]]]`, taking what it leaves out from a host
+// of the form service.region.amazonaws.com, as curl does. Nil is another provider's signature,
+// which this app does not make.
+func awsScheme(value, address, key, secret string) *domain.Auth {
+	parts := append(strings.Split(value, ":"), "", "", "")
+	if !strings.EqualFold(parts[0], "aws") {
+		return nil
+	}
+	host := append(strings.Split(domain.HostOf(address), "."), "")
+	auth := domain.NewAuth(domain.AuthAWS).With("accessKeyId", key).With("secretAccessKey", secret).
+		With("region", cmp.Or(parts[2], host[1])).With("service", cmp.Or(parts[3], host[0]))
+	return &auth
+}
+
 func bearerScheme(token string) *domain.Auth {
 	auth := domain.NewAuth(domain.AuthBearer).With("token", token)
 	return &auth
@@ -199,6 +216,8 @@ type curlArgs struct {
 	explicitURL  optString
 	user         optString
 	bearer       optString
+	sigv4        optString
+	query        []string
 	nonBasicAuth bool
 	digest       bool
 	get          bool
@@ -287,6 +306,26 @@ func (a *curlArgs) apply(flag string, value func() optString) Reason {
 		if v := value(); v.set {
 			a.explicitURL = v
 		}
+	case "--url-query":
+		if v := value(); v.set {
+			// A leading `+` says the rest is encoded already.
+			query, encoded := strings.CutPrefix(v.value, "+")
+			if !encoded {
+				query = urlencodeData(query)
+			}
+			a.query = append(a.query, query)
+		}
+	case "-e", "--referer":
+		// `;auto` is about the redirects that follow, not the address.
+		if v := value(); v.set {
+			if referer := strings.TrimSuffix(v.value, ";auto"); referer != "" {
+				a.entries = append(a.entries, headerEntry{name: "Referer", value: referer})
+			}
+		}
+	case "-r", "--range":
+		if v := value(); v.set && v.value != "" {
+			a.entries = append(a.entries, headerEntry{name: "Range", value: "bytes=" + v.value})
+		}
 	case "-I", "--head":
 		a.method = optString{value: "HEAD", set: true}
 	case "-T", "--upload-file":
@@ -326,6 +365,10 @@ func (a *curlArgs) apply(flag string, value func() optString) Reason {
 		}
 	case "--digest":
 		a.digest = true
+	case "--aws-sigv4":
+		if v := value(); v.set {
+			a.sigv4 = v
+		}
 	case "--oauth2-bearer":
 		if v := value(); v.set {
 			a.bearer = v
@@ -356,7 +399,7 @@ func (a curlArgs) request() (pendingRequest, Reason) {
 		return pendingRequest{}, ReasonLeftover
 	}
 
-	entries, auth := writtenAuth(a.entries, a.auth())
+	entries, auth := writtenAuth(a.entries, a.auth(url))
 
 	body := strings.Join(a.data, "&")
 	formRows := []domain.FormRow{}
@@ -371,6 +414,7 @@ func (a curlArgs) request() (pendingRequest, Reason) {
 		url = appendQuery(url, body)
 		body = ""
 	}
+	url = appendQuery(url, strings.Join(a.query, "&"))
 
 	kind, contentType := bodyShape(body, formRows)
 	file := ""
@@ -386,6 +430,8 @@ func (a curlArgs) request() (pendingRequest, Reason) {
 		form:    formRows,
 		kind:    kind,
 		auth:    auth,
+
+		authLeftOut: auth == nil && a.user.set,
 	}
 	switch {
 	case a.method.set:
@@ -399,12 +445,15 @@ func (a curlArgs) request() (pendingRequest, Reason) {
 }
 
 // auth is the scheme the flags name: a bearer beats a login, and a written header beats both (writtenAuth).
-func (a curlArgs) auth() *domain.Auth {
+func (a curlArgs) auth(address string) *domain.Auth {
 	switch {
 	case a.bearer.set:
 		return bearerScheme(a.bearer.value)
 	case a.user.set && !a.nonBasicAuth:
 		login, password := splitCredential(a.user.value)
+		if a.sigv4.set {
+			return awsScheme(a.sigv4.value, address, login, password)
+		}
 		if a.digest {
 			return digestScheme(login, password)
 		}

@@ -145,6 +145,8 @@
     "inviteRefused": "{email} — {reason}",
     "roleDefault": "组织默认角色",
     "removeMember": "从工作区移除",
+    "removeMemberTitle": "将 {name} 从工作区移除？",
+    "removeMemberText": "对方将无法访问其中的集合和环境。重新邀请即可恢复。",
     "revokeInvite": "取消邀请",
     "manage": "管理",
     "look": "查看",
@@ -448,7 +450,8 @@
       "variable": "变量 {name} 没有值，已按原样保留",
       "token": "尚未获取令牌，复制不会执行登录",
       "digest": "Digest 凭据不会写出",
-      "upload": "上传文件 {name} 不会写出"
+      "upload": "上传文件 {name} 不会写出",
+      "body": "该工具不会随此方法发送请求体"
     },
     "saveDirtyTitle": "保存更改",
     "saveCleanTitle": "没有更改",
@@ -602,7 +605,9 @@
       "makeTextField": "改为文本字段",
       "makeFileField": "改为文件字段",
       "prePlaceholder": "// 在请求之前运行",
-      "postPlaceholder": "// 检查响应"
+      "preNote": "在发送请求之前运行",
+      "postPlaceholder": "// 检查响应",
+      "postNote": "在收到响应之后运行"
     },
     "createVar": "添加",
     "createVarAll": "全部添加（{n}）",
@@ -1807,6 +1812,7 @@
     "savedSecrets": "已保存：{file} · 包含机密",
     "copiedAs": "已复制：{name} · {format}",
     "authLeftOut": "未带上授权：{n}",
+    "requestsLeftOut": "未写入文件：{n}",
     "copiedCurl": "已复制：{n}（cURL）",
     "source": {
       "ws": "其他工作区",
@@ -2242,6 +2248,9 @@
       "server": "服务器",
       "address": "地址",
       "addressNote": "可以粘贴完整地址 — http://user@proxy:3128。",
+      "host": "代理主机",
+      "port": "代理端口",
+      "protocol": "代理协议",
       "auth": "身份验证",
       "authNote": "适用于需要用户名和密码的代理",
       "user": "用户名",
@@ -2400,6 +2409,7 @@
     "sizeMedium": "中",
     "sizeLarge": "大",
     "retention": "保留请求历史记录",
+    "retentionNote": "最多保留 {n} 个已发送和 {n} 个捕获的请求",
     "retentionWeek": "7 天",
     "retentionMonth": "30 天",
     "retentionForever": "永久",

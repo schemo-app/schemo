@@ -100,7 +100,7 @@ interface ListKeys {
 function useListKeys(keys: ListKeys): void {
   function onKeydown(e: KeyboardEvent) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
-    if (isTaken(e)) return
+    if (isTaken(e) || !inTree(e.target)) return
 
     const key = e.key
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
@@ -142,6 +142,10 @@ function neighbour(list: string[], at: number, step: number): number {
   const next = at + step
   return next < 0 || next >= list.length ? -1 : next
 }
+
+/** Whether the arrows are the tree's: focus is in its panel or nowhere. A focused list or tab keeps them. */
+const inTree = (target: EventTarget | null) =>
+  !(target instanceof Element) || target === document.body || !!target.closest('.tree-panel')
 
 /** Whether a key is somebody else's: a control that already acted on it, a field, an open layer. */
 const isTaken = (e: KeyboardEvent) => e.defaultPrevented || isTyping(e.target) || isCovered()

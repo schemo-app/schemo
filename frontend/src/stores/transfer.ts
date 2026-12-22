@@ -24,6 +24,9 @@ import { useWorkspacesStore } from './workspaces'
 export type TransferFormat = 'schemo' | 'postman' | 'openapi' | 'insomnia' | 'har' | 'curl' | 'page'
 
 /** The two dialogs one modal at a time: what is open, what it is about, and what it wrote. */
+/** How many requests an export could not carry whole. */
+type Lost = Partial<Pick<Exported, 'authLeftOut' | 'requestsLeftOut'>>
+
 export const useTransferStore = defineStore('transfer', () => {
   const collections = useCollectionsStore()
   const workspaces = useWorkspacesStore()
@@ -234,7 +237,7 @@ export const useTransferStore = defineStore('transfer', () => {
       'transfer.exportFailed'
     )
     if (!written?.file) return false
-    announce(t(secrets ? 'transfer.savedSecrets' : 'transfer.saved', { file: written.file }), written.authLeftOut)
+    announce(t(secrets ? 'transfer.savedSecrets' : 'transfer.saved', { file: written.file }), written)
     return true
   }
 
@@ -255,13 +258,16 @@ export const useTransferStore = defineStore('transfer', () => {
   }
 
   // An export that lost something stays on screen as a warning; a whole one is a confirmation.
-  function announce(said: string, authLeftOut: number): void {
-    if (authLeftOut === 0) return toast.show(said)
-    toast.show(`${said} · ${t('transfer.authLeftOut', { n: t('counts.requests', authLeftOut) })}`, 'error')
+  function announce(said: string, lost: Lost): void {
+    const notes: string[] = []
+    if (lost.requestsLeftOut) notes.push(t('transfer.requestsLeftOut', { n: t('counts.requests', lost.requestsLeftOut) }))
+    if (lost.authLeftOut) notes.push(t('transfer.authLeftOut', { n: t('counts.requests', lost.authLeftOut) }))
+    if (notes.length) toast.show([said, ...notes].join(' · '), 'error')
+    else toast.show(said)
   }
 
-  async function copy(text: string, message: string, authLeftOut = 0): Promise<void> {
-    if (await copyToClipboard(text)) announce(message, authLeftOut)
+  async function copy(text: string, message: string, lost: Lost = {}): Promise<void> {
+    if (await copyToClipboard(text)) announce(message, lost)
   }
 
   return {

@@ -3,9 +3,11 @@ import { computed, useId, type Ref } from 'vue'
 import { useIndent } from '../../composables/useIndent'
 import { t, type MessageKey } from '../../i18n'
 
-const { prePlaceholder, postPlaceholder, disabled = false } = defineProps<{
+// `ownRequest` is a request's own scripts; the others run around every request of a collection.
+const { prePlaceholder, postPlaceholder, ownRequest = false, disabled = false } = defineProps<{
   prePlaceholder?: string
   postPlaceholder?: string
+  ownRequest?: boolean
   disabled?: boolean
 }>()
 
@@ -20,8 +22,8 @@ function lines(text: string): number[] {
 }
 
 const halves = computed(() => [
-  half('pre', pre, 'collections.beforeRequest', 'collections.preNote', prePlaceholder ?? t('request.body.prePlaceholder')),
-  half('post', post, 'collections.afterResponse', 'collections.postNote', postPlaceholder ?? t('request.body.postPlaceholder')),
+  half('pre', pre, 'collections.beforeRequest', ownRequest ? 'request.body.preNote' : 'collections.preNote', prePlaceholder ?? t('request.body.prePlaceholder')),
+  half('post', post, 'collections.afterResponse', ownRequest ? 'request.body.postNote' : 'collections.postNote', postPlaceholder ?? t('request.body.postPlaceholder')),
 ])
 
 function half(key: string, model: Ref<string>, title: MessageKey, hint: MessageKey, placeholder: string) {

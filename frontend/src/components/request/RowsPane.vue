@@ -111,7 +111,7 @@ function applyBulk(rows: Row[]) {
 
 const table = useTemplateRef<HTMLElement>('table')
 
-const { press, states } = useRowOrder({
+const { press, step, states } = useRowOrder({
   rows: () => rows.value,
   table,
   move: (id, position) => source.moveRow(rowKind.value, id, position),
@@ -199,6 +199,7 @@ function patchValue(id: string, value: string) {
         @rename="patchName(row.id, $event)"
         @remove="source.removeRow(rowKind, row.id)"
         @grab="press($event, row.id, index)"
+        @step="step(row.id, $event)"
       >
         <TokenField
           variant="cell"

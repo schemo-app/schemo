@@ -70,7 +70,7 @@ async function copyAs() {
   await transfer.copy(
     exported.text ?? '',
     t('transfer.copiedAs', { name: chosen.value?.name ?? '', format: formatName(format.value) }),
-    exported.authLeftOut
+    exported
   )
   transfer.closeTransfer()
 }

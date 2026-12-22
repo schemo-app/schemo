@@ -10,7 +10,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"schemo/internal/convert/merge"
-	"schemo/internal/convert/openapi"
 	"schemo/internal/domain"
 	"schemo/internal/platform"
 	"schemo/internal/workspace"
@@ -151,7 +150,7 @@ func (s *Specs) read(ctx context.Context, source domain.SpecSource) (domain.Docu
 	if err != nil {
 		return domain.Document{}, err
 	}
-	return openapi.Import(data)
+	return read(FormatOpenAPI, data)
 }
 
 // input reads the collection as it is now beside what the last update recorded, on any device.

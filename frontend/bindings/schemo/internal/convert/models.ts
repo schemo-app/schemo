@@ -16,6 +16,7 @@ export interface Exported {
     "file"?: string;
     "text"?: string;
     "authLeftOut": number;
+    "requestsLeftOut": number;
 }
 
 /**

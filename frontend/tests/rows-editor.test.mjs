@@ -125,6 +125,23 @@ test('text mode applies valid edits immediately and refuses to discard invalid i
     assert.equal(source.headers[1].name, 'X-Debug')
 })
 
+test('text mode follows rows changed elsewhere and leaves an unfinished line alone', async context => {
+    const {source, writes, mode, editor} = mount(context)
+    mode('text').props.onClick()
+    await nextTick()
+    source.headers = [{...source.headers[0], value: 'text/html'}]
+    await nextTick()
+    await nextTick()
+    assert.equal(editor().value, 'Accept: text/html')
+    assert.equal(writes.length, 0)
+    editor().props['onUpdate:modelValue']('Accept: text/html\nhalf')
+    await nextTick()
+    source.headers = [{...source.headers[0], value: 'text/css'}]
+    await nextTick()
+    await nextTick()
+    assert.equal(editor().value, 'Accept: text/html\nhalf')
+})
+
 test('the request remembers a shared row editing mode across parameters, headers and other sections', async context => {
     const {source, mode, editor} = mount(context, 'headers', true)
     await nextTick()

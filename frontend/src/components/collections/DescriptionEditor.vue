@@ -37,7 +37,8 @@ const { dirty, touch, flush: commit, cancel } = useDeferredWrite(() =>
 watch(
   stored,
   (text) => {
-    if (dirty.value) return
+    // The saved text is trimmed; the space or line just typed at the end of the draft is not lost.
+    if (dirty.value || draft.value.trim() === text) return
     draft.value = text
   },
   { immediate: true }

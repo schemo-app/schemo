@@ -539,7 +539,8 @@ func (s *Environments) write(ctx context.Context, scope domain.VarScope, name, v
 }
 
 // setByName gives the variable of a name a value, adding it when the list has none, and returns its id.
-// A secret stays one.
+// A secret stays one, and a variable that was switched off is switched on: a value nobody can read back
+// would look like it was never written.
 func (s *Environments) setByName(
 	vars []domain.Variable,
 	name, value string,
@@ -554,7 +555,7 @@ func (s *Environments) setByName(
 		vars = append(vars, domain.Variable{ID: s.ids(), Name: name, Kind: domain.VariableText, Enabled: true})
 		at = len(vars) - 1
 	}
-	vars[at].Value = value
+	vars[at].Value, vars[at].Enabled = value, true
 	if secret {
 		vars[at].Kind = domain.VariableSecret
 	}

@@ -35,6 +35,9 @@ const current = computed(() => {
   return loading && activeId.value !== record.id ? null : record
 })
 const { connected, messages, count, now } = useStreamTranscript(activeId, current)
+// The log follows a live stream while its end is on screen; a person who scrolled up stays there.
+const list = useTemplateRef<HTMLElement>('list')
+
 const connecting = computed(() => loading && activeId.value !== record?.id && !connected.value)
 const duration = computed(() => {
   if (!current.value) return ''
@@ -76,6 +79,15 @@ const selectedText = computed(() => {
 
 watch(activeId, () => {
   selected.value = null
+})
+
+// Measured before the new rows are drawn: a scroll event may come later than the next message.
+watch(rows, async () => {
+  const drawn = list.value
+  const atEnd = !drawn || drawn.scrollHeight - drawn.scrollTop - drawn.clientHeight < 8
+  if (!activeId.value || !atEnd) return
+  await nextTick()
+  if (list.value) list.value.scrollTop = list.value.scrollHeight
 })
 
 function closeSearch() {
@@ -168,7 +180,7 @@ function pick(message: StreamMessage) {
     <div v-else-if="!rows.length" class="stream-empty">
       {{ emptyHint }}
     </div>
-    <div v-else class="stream-list">
+    <div v-else ref="list" class="stream-list">
       <button
         v-for="message in rows" :key="message.sequence" type="button"
         class="stream-row" :aria-pressed="selected?.sequence === message.sequence" @click="pick(message)"

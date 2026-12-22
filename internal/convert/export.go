@@ -46,17 +46,17 @@ func (s *Transfer) export(
 			return Export{}, err
 		}
 	}
-	data, authLeftOut, err := write(collection, environments, secrets)
+	out, err := write(collection, environments, secrets)
 	if err != nil {
 		return Export{}, err
 	}
-	return Export{Data: data, Name: collection.Name, AuthLeftOut: authLeftOut}, nil
+	out.Name = collection.Name
+	return out, nil
 }
 
-// exporters answer with the file and how many requests lost an authorization the format has no shape
-// for.
-var exporters = map[Format]func(domain.Collection, []domain.EnvironmentDraft, bool) ([]byte, int, error){
-	FormatSchemo: func(collection domain.Collection, environments []domain.EnvironmentDraft, secrets bool) ([]byte, int, error) {
+// exporters answer with the file and what the format had no shape for.
+var exporters = map[Format]func(domain.Collection, []domain.EnvironmentDraft, bool) (Export, error){
+	FormatSchemo: func(collection domain.Collection, environments []domain.EnvironmentDraft, secrets bool) (Export, error) {
 		// The file carries this collection's blocks; values for every collection stay home.
 		for index := range environments {
 			environments[index].Variables = nil
@@ -65,17 +65,19 @@ var exporters = map[Format]func(domain.Collection, []domain.EnvironmentDraft, bo
 			Collections:  []domain.Collection{collection},
 			Environments: environments,
 		}, secrets)
-		return data, 0, err
+		return Export{Data: data}, err
 	},
-	FormatPostman: func(collection domain.Collection, _ []domain.EnvironmentDraft, _ bool) ([]byte, int, error) {
+	FormatPostman: func(collection domain.Collection, _ []domain.EnvironmentDraft, _ bool) (Export, error) {
 		data, err := postman.Export(collection)
-		return data, 0, err
+		return Export{Data: data}, err
 	},
-	FormatOpenAPI: func(collection domain.Collection, environments []domain.EnvironmentDraft, _ bool) ([]byte, int, error) {
-		return openapi.Export(collection, effective(environments))
+	FormatOpenAPI: func(collection domain.Collection, environments []domain.EnvironmentDraft, _ bool) (Export, error) {
+		data, leftOut, err := openapi.Export(collection, effective(environments))
+		return Export{Data: data, AuthLeftOut: leftOut.Auth, RequestsLeftOut: leftOut.Requests}, err
 	},
-	FormatInsomnia: func(collection domain.Collection, environments []domain.EnvironmentDraft, secrets bool) ([]byte, int, error) {
-		return insomnia.Export(collection, effective(environments), secrets)
+	FormatInsomnia: func(collection domain.Collection, environments []domain.EnvironmentDraft, secrets bool) (Export, error) {
+		data, authLeftOut, err := insomnia.Export(collection, effective(environments), secrets)
+		return Export{Data: data, AuthLeftOut: authLeftOut}, err
 	},
 }
 

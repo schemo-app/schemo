@@ -96,7 +96,7 @@ function writeHeaders() {
 }
 
 const table = useTemplateRef<HTMLElement>('headerTable')
-const { press, states } = useRowOrder({
+const { press, step, states } = useRowOrder({
   rows: () => rows.value,
   table,
   move: async (id, position) => {
@@ -229,6 +229,7 @@ async function addHeader(name: string, value: string): Promise<boolean> {
         @rename="renameHeader(i, $event)"
         @remove="removeHeader(i)"
         @grab="press($event, row.id, i)"
+        @step="step(row.id, $event)"
       >
         <input
           class="kv-input mono"

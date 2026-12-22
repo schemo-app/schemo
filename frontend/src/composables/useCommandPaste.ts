@@ -10,28 +10,39 @@ import { useToast } from './useToast'
 export function useCommandPaste(source: RequestSource, pasted: () => void) {
   const toast = useToast()
 
-  async function onPaste(event: ClipboardEvent) {
-    const input = event.target as HTMLInputElement
-    const text = event.clipboardData?.getData('text/plain') ?? ''
-    if (source.protocol || !looksLikeCommand(text)) return
+  const isCommand = (text: string) => !source.protocol && looksLikeCommand(text)
 
-    event.preventDefault()
+  /** Whether the text was a command, taken into the request or refused with a word on why. */
+  async function take(text: string): Promise<boolean> {
     const read = await source.pasteCommand(text)
     const reading = read?.reading
-    if (!reading || (reading.kind !== Kind.KindOK && reading.kind !== Kind.KindError)) {
-      insertAtCaret(input, text)
-      return
-    }
+    if (!reading || (reading.kind !== Kind.KindOK && reading.kind !== Kind.KindError)) return false
     if (reading.kind === Kind.KindError) {
       toast.show(t('request.pasteFailed', { reason: textOf(`request.parseError.${reading.reason}`) }), 'error')
-      return
+      return true
     }
     pasted()
     const { undo } = read
     toast.show(t('request.pasteRecognised'), 'info', undo ? { label: t('request.pasteUndo'), run: undo } : null)
+    return true
   }
 
-  return { onPaste }
+  async function onPaste(event: ClipboardEvent) {
+    const input = event.target as HTMLInputElement
+    const text = event.clipboardData?.getData('text/plain') ?? ''
+    if (!isCommand(text)) return
+
+    event.preventDefault()
+    if (!(await take(text))) insertAtCaret(input, text)
+  }
+
+  /** Goes on with the address, unless a command was typed there: that is read like a pasted one, and
+   *  the request it makes waits for a send of its own. */
+  async function unlessCommand(go: () => void) {
+    if (source.loading || !isCommand(source.url) || !(await take(source.url))) go()
+  }
+
+  return { onPaste, unlessCommand }
 }
 
 // The paste, as the field would have taken it: over the selection, with the caret after it.

@@ -12,6 +12,7 @@ globalThis.recordsStore = reactive({
   historySource: 'all',
   historyQuery: '',
   sessionFilter: '',
+  clearSession() { this.sessionFilter = '' },
 })
 globalThis.captureStore = reactive({
   connected: false,

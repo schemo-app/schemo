@@ -45,6 +45,8 @@ type Reading struct {
 	Kind    Kind    `json:"kind"`
 	Request Request `json:"request"`
 	Reason  Reason  `json:"reason"`
+
+	authLeftOut bool
 }
 
 // OmissionKind is the sort of thing a command had to leave out. The values are a contract with the
@@ -60,6 +62,8 @@ const (
 	OmissionDigest OmissionKind = "digest"
 	// OmissionUpload is a body a notation cannot write as a reference to a file.
 	OmissionUpload OmissionKind = "upload"
+	// OmissionBody is a body the tool refuses to send with the request's method.
+	OmissionBody OmissionKind = "body"
 )
 
 // Omission is one part left out and what the window's sentence names with it: a variable, a form
@@ -100,5 +104,5 @@ func Parse(text string) Reading {
 	if req.URL == "" {
 		return Reading{Kind: KindError, Reason: ReasonNoURL}
 	}
-	return Reading{Kind: KindOK, Request: req}
+	return Reading{Kind: KindOK, Request: req, authLeftOut: parsed.authLeftOut}
 }

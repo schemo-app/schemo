@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { toRef, useTemplateRef, watch } from 'vue'
+import { nextTick, toRef, useTemplateRef, watch } from 'vue'
 import { useElementSize, useVirtualList } from '@vueuse/core'
 import type { JsonNode } from '../../lib/jsonTree'
 
@@ -21,6 +21,20 @@ watch([() => rows, height], () => {
     viewport.scrollTop = Math.min(viewport.scrollTop, end)
     containerProps.onScroll()
 })
+
+/** Scrolls to a row that is off the screen, once the rows are drawn. */
+async function show(path: string) {
+    await nextTick()
+    const viewport = containerProps.ref.value
+    const index = rows.findIndex(node => node.path === path)
+    if (!viewport || index < 0) return
+    const top = index * itemHeight()
+    if (top >= viewport.scrollTop && top + itemHeight() <= viewport.scrollTop + viewport.clientHeight) return
+    viewport.scrollTop = Math.max(0, top - viewport.clientHeight / 3)
+    containerProps.onScroll()
+}
+
+defineExpose({ show })
 </script>
 
 <template>

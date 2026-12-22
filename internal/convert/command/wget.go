@@ -9,7 +9,8 @@ import (
 
 func renderWget(in commandInput) (string, []Omission) {
 	parts := []string{"wget"}
-	if in.method != "GET" {
+	// wget refuses `--body-data` without a method.
+	if in.method != "GET" || in.text != "" {
 		parts = append(parts, "--method="+in.method)
 	}
 	for _, h := range in.headers {

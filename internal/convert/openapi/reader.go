@@ -228,6 +228,10 @@ func (r *reader) request(path, method string, op operation, shared []parameter) 
 	}
 
 	address := r.server + path
+	// An operation may name a server of its own; one relative to the document has no address to give.
+	if len(op.Servers) > 0 && literalOrigin.MatchString(op.Servers[0].address()) {
+		address = op.Servers[0].address() + path
+	}
 	query := []string{}
 	parameters := r.parameters(shared, op.Parameters)
 	for _, param := range parameters {

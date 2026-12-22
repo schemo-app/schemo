@@ -102,6 +102,7 @@ type RecordFetched struct {
 
 // PruneOptions specifies retention limits for local history and cached remote records.
 type PruneOptions struct {
+	// MaxCount is counted for each source apart.
 	MaxCount   int
 	MaxAge     time.Duration
 	CacheCount int

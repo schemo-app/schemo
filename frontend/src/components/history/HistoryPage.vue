@@ -5,6 +5,7 @@ import { ORIGIN_ICONS, originOf, originText } from '../../lib/recordSource'
 import { tabKeyOf } from '../../lib/recordTabs'
 import { useRecordsStore } from '../../stores/records'
 import { useRecordFilter } from '../../composables/useRecordFilter'
+import { useHistorySession } from '../../composables/useHistorySession'
 import { useRecordSenders } from '../../composables/useRecordSenders'
 import Icon from '../ui/Icon.vue'
 import HistoryCaptureBar from './HistoryCaptureBar.vue'
@@ -27,6 +28,12 @@ const { errorCount, slowCount, rows, groups, toggleRepeat, collapseRepeats } = u
 })
 
 watch(() => records.workspaceId, collapseRepeats)
+
+// A browser tab that closed with nothing recorded has no chip to take its filter off by.
+const { group: sessionGroup } = useHistorySession()
+watch(sessionGroup, (group) => {
+  if (!group) records.clearSession()
+}, { immediate: true })
 </script>
 
 <template>

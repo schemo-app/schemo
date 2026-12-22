@@ -1,6 +1,7 @@
 package command_test
 
 import (
+	"slices"
 	"testing"
 
 	"schemo/internal/convert/command"
@@ -134,5 +135,48 @@ func TestABodyWithNoFileChosenWritesNothing(t *testing.T) {
 	}
 	if len(omitted) != 0 {
 		t.Errorf("omitted = %+v, want nothing: there was no file to leave out", omitted)
+	}
+}
+
+// Tools pick the method by the body or refuse the pair, so what a method and a body come to is
+// written out, and a body no spelling of the tool sends is named.
+func TestAMethodIsWrittenAsTheToolTakesIt(t *testing.T) {
+	const address = "https://api.example.com/a"
+	text := func(method string) command.Request { return command.Request{Method: method, URL: address, Body: "q"} }
+	file := func(method string) command.Request {
+		return command.Request{Method: method, URL: address, BodyKind: domain.BodyBinary, BodyFile: "/tmp/a.bin"}
+	}
+	form := command.Request{Method: "GET", URL: address, BodyKind: domain.BodyForm, Form: []domain.FormRow{
+		{Name: "a", Src: "/tmp/a.bin", File: true, Enabled: true},
+	}}
+	body := []command.Omission{{Kind: command.OmissionBody}}
+	upload := []command.Omission{{Kind: command.OmissionUpload, Name: "a.bin"}}
+
+	for _, c := range []struct {
+		format  command.Format
+		seed    command.Request
+		want    string
+		omitted []command.Omission
+	}{
+		{command.FormatCurl, text("GET"), "curl -X GET --data-raw 'q' '" + address + "'", nil},
+		{command.FormatCurl, file("GET"), "curl -X GET --data-binary @'/tmp/a.bin' '" + address + "'", nil},
+		{command.FormatCurl, form, "curl -X GET -F 'a=@/tmp/a.bin' '" + address + "'", nil},
+		{command.FormatCurl, command.Request{Method: "HEAD", URL: address}, "curl -I '" + address + "'", nil},
+		{command.FormatCurl, text("HEAD"), "curl -I '" + address + "'", body},
+		{command.FormatCurl, file("HEAD"), "curl -I '" + address + "'", upload},
+		{command.FormatWget, text("GET"), "wget --method=GET --body-data='q' '" + address + "'", nil},
+		{command.FormatHTTPie, text("GET"), "http --raw='q' GET '" + address + "'", nil},
+		{command.FormatFetch, text("GET"), "fetch('" + address + `', {"method":"GET"})`, body},
+		{command.FormatFetch, text("HEAD"), "fetch('" + address + `', {"method":"HEAD"})`, body},
+		{command.FormatPowerShell, text("PROPFIND"),
+			"Invoke-RestMethod -CustomMethod PROPFIND -Uri '" + address + "' -Body 'q'", nil},
+	} {
+		got, omitted := command.Render(c.format, c.seed)
+		if got != c.want || !slices.Equal(omitted, c.omitted) {
+			t.Errorf("Render(%s) = %q, %+v, want %q, %+v", c.format, got, omitted, c.want, c.omitted)
+		}
+		if back := command.Parse(got); c.format == command.FormatCurl && back.Request.Method != c.seed.Method {
+			t.Errorf("%q is read back as %s", got, back.Request.Method)
+		}
 	}
 }

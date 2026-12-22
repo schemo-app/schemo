@@ -3,8 +3,11 @@ package har
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"strings"
 
 	"schemo/internal/domain"
@@ -138,9 +141,18 @@ func applyPostData(node *domain.CollectionNode, from *postData, doc *domain.Docu
 		return
 	}
 
-	mime := domain.MediaTypeOf(from.MimeType)
+	media := domain.MediaTypeOf(from.MimeType)
 	switch {
-	case strings.HasPrefix(mime, domain.MediaMultipart):
+	case strings.HasPrefix(media, domain.MediaMultipart) && len(from.Params) == 0 && from.Text != "":
+		rows, files, err := formRows(from.MimeType, from.Text)
+		if err != nil {
+			// Still the body that was sent, under the type and boundary it was sent with.
+			node.SetBody(from.MimeType, from.Text)
+			return
+		}
+		node.BodyKind, node.Form = domain.BodyForm, rows
+		doc.LeftOut(domain.CodeSkippedBinaryFile, files)
+	case strings.HasPrefix(media, domain.MediaMultipart):
 		node.BodyKind = domain.BodyForm
 		for _, param := range from.Params {
 			row := domain.FormRow{Name: param.Name, Value: param.Value, Enabled: true}
@@ -153,7 +165,7 @@ func applyPostData(node *domain.CollectionNode, from *postData, doc *domain.Docu
 			}
 			node.Form = append(node.Form, row)
 		}
-	case mime == domain.MediaForm && from.Text == "":
+	case media == domain.MediaForm && from.Text == "":
 		parts := make([]string, 0, len(from.Params))
 		for _, param := range from.Params {
 			parts = append(parts, domain.EncodeQuery(param.Name)+"="+domain.EncodeQuery(param.Value))
@@ -161,5 +173,41 @@ func applyPostData(node *domain.CollectionNode, from *postData, doc *domain.Docu
 		node.SetBody(from.MimeType, strings.Join(parts, "&"))
 	default:
 		node.SetBody(from.MimeType, from.Text)
+	}
+}
+
+// formRows reads the text of a multipart body as form rows, and counts the parts whose file stays
+// behind.
+func formRows(contentType, text string) (rows []domain.FormRow, files int, err error) {
+	_, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return nil, 0, err
+	}
+	parts := multipart.NewReader(strings.NewReader(text), params["boundary"])
+	for {
+		part, err := parts.NextRawPart()
+		// Compared as is: a text cut short or without its boundary answers with a wrapped EOF.
+		if err == io.EOF {
+			return rows, files, nil
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		value, err := io.ReadAll(part)
+		if err != nil {
+			return nil, 0, err
+		}
+		if part.FormName() == "" {
+			return nil, 0, errors.New("a part without a field name")
+		}
+		row := domain.FormRow{Name: part.FormName(), Value: string(value), Enabled: true}
+		_, disposition, _ := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+		if name, isFile := disposition["filename"]; isFile {
+			row.File, row.Value = true, ""
+			if name != "" {
+				files++
+			}
+		}
+		rows = append(rows, row)
 	}
 }

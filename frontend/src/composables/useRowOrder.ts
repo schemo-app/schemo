@@ -1,4 +1,4 @@
-import { computed, type Ref } from 'vue'
+import { computed, nextTick, type Ref } from 'vue'
 import { useSlotDrag } from './useSlotDrag'
 
 /** What a row wears while a drag is on: the class the stylesheet dresses, and how far off its slot
@@ -27,6 +27,15 @@ export function useRowOrder({ rows, table, move }: RowOrderOptions) {
     drop: move,
   })
 
+  /** Moves a row by the arrow keys on its handle, which keeps the focus in its new place. */
+  async function step(id: string, by: number) {
+    const to = rows().findIndex((row) => row.id === id) + by
+    if (to < 0 || to >= rows().length) return
+    await move(id, to)
+    await nextTick()
+    table.value?.querySelector<HTMLElement>(`[data-kv="${id}"] .kv-grip`)?.focus()
+  }
+
   const states = computed<RowState[]>(() =>
     rows().map((row, index) => {
       const settling = settle.value?.id === row.id
@@ -45,5 +54,5 @@ export function useRowOrder({ rows, table, move }: RowOrderOptions) {
     })
   )
 
-  return { press, states }
+  return { press, step, states }
 }

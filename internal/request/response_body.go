@@ -12,6 +12,8 @@ import (
 	"path"
 	"strings"
 
+	"golang.org/x/text/encoding/htmlindex"
+
 	"schemo/internal/domain"
 	"schemo/internal/platform"
 )
@@ -67,6 +69,24 @@ func (s *History) SaveResponseBody(ctx context.Context, title, id string) (bool,
 		return false, fmt.Errorf("file %s: %w", path, err)
 	}
 	return true, nil
+}
+
+// decodedText turns a text into UTF-8 from the charset its content type names, and leaves the bytes of
+// anything else.
+func decodedText(contentType, content string) string {
+	_, params, err := mime.ParseMediaType(contentType)
+	if err != nil || params["charset"] == "" {
+		return content
+	}
+	charset, err := htmlindex.Get(params["charset"])
+	if err != nil {
+		return content
+	}
+	text, err := charset.NewDecoder().String(content)
+	if err != nil {
+		return content
+	}
+	return text
 }
 
 func previewType(declared, content string) string {

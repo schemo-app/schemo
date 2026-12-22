@@ -28,7 +28,7 @@ const note = computed(() => {
 </script>
 
 <template>
-  <div class="search-row" :class="{ 'search-row-active': active }" @click="$emit('activate')">
+  <div role="option" :aria-selected="active" class="search-row" :class="{ 'search-row-active': active }" @click="$emit('activate')">
     <span v-if="badge" class="search-badge">{{ badge }}</span>
     <Icon v-else :name="icon" :size="14" class="search-glyph" />
     <span class="search-title" :class="{ 'search-title-mono': !!badge }">

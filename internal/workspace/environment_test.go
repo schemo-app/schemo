@@ -357,6 +357,15 @@ func TestScriptsReadAndWriteByName(t *testing.T) {
 	if len(vars) != 1 || vars[0].Kind != domain.VariableSecret || vars[0].Value != "" {
 		t.Errorf("a captured secret stopped being one: %+v", vars)
 	}
+	if err := s.SaveVariables(ctx, domain.EnvScope{}, []domain.Variable{{ID: "off", Name: "off", Value: "old", Kind: domain.VariableText}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetVariable(ctx, domain.ScopeGlobals, "off", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if value, ok, err := s.Variable(ctx, domain.ScopeGlobals, "off"); err != nil || !ok || value != "new" {
+		t.Errorf("a switched-off variable reads %q %v %v after a write", value, ok, err)
+	}
 	if err := s.SetVariable(ctx, domain.ScopeGlobals, "bad name", "x"); !errors.Is(err, domain.ErrNotAllowed) {
 		t.Errorf("a name no token can carry = %v", err)
 	}

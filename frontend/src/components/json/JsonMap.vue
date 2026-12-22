@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, watchEffect } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import JsonRows from './JsonRows.vue'
 import { isContainer, type JsonKind, type JsonNode } from '../../lib/jsonTree'
+import { useNodeSearch } from '../../composables/useNodeSearch'
 import { textOf, t } from '../../i18n'
 
 // The same body as the tree draws, listed: every address in the document with what stands there and
@@ -16,23 +17,24 @@ const {
   selected?: string
 }>()
 
-const emit = defineEmits<{ inspect: [path: string, event?: MouseEvent] }>()
+const emit = defineEmits<{
+  inspect: [path: string, event?: MouseEvent]
+  stats: [stats: { count: number; index: number }]
+}>()
 const rows = computed(() => [...nodes.values()].slice(1))
 
-const needle = computed(() => query.trim().toLowerCase())
+const list = useTemplateRef<{ show: (path: string) => Promise<void> }>('list')
+const { isHit, isCurrent, next, prev } = useNodeSearch({
+  nodes: () => nodes,
+  query: () => query,
+  matches: (node, needle) =>
+    node.path.toLowerCase().includes(needle) ||
+    (!isContainer(node.kind) && String(node.value).toLowerCase().includes(needle)),
+  show: (node) => void list.value?.show(node.path),
+  report: (stats) => emit('stats', stats),
+})
 
-function matchesSearch(node: JsonNode): boolean {
-  const searched = needle.value
-  if (!searched) return false
-  if (node.path.toLowerCase().includes(searched)) return true
-  return !isContainer(node.kind) && String(node.value).toLowerCase().includes(searched)
-}
-
-/** How many rows the query names — the search beside the row counts with it. */
-// How many rows the query found, for the search field's counter.
-const matches = defineModel<number>('matches', { default: 0 })
-watchEffect(() => (matches.value = needle.value ? rows.value.filter(matchesSearch).length : 0))
-
+defineExpose({ next, prev })
 
 function sizeOf(node: JsonNode): string {
   if (node.kind === 'object') return textOf('response.jsonFields', node.children.length)
@@ -58,10 +60,10 @@ const TYPE_INK: Record<JsonKind, string> = {
       <span>{{ t('response.map.type') }}</span>
       <span class="map-size-head">{{ t('response.map.size') }}</span>
     </div>
-    <JsonRows :rows :row-height="2" :aria-label="t('response.views.map')" v-slot="{ node }">
+    <JsonRows ref="list" :rows :row-height="2" :aria-label="t('response.views.map')" v-slot="{ node }">
       <div
         class="map-row"
-        :class="{ selected: node.path === selected, hit: matchesSearch(node) }"
+        :class="{ selected: node.path === selected, hit: isHit(node), current: isCurrent(node) }"
         @click="emit('inspect', node.path)"
         @contextmenu.prevent="emit('inspect', node.path, $event)"
       >
@@ -119,6 +121,10 @@ const TYPE_INK: Record<JsonKind, string> = {
 
 .map-row.hit {
   background: var(--hit);
+}
+
+.map-row.current {
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .map-addr {

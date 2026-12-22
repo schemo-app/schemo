@@ -130,8 +130,14 @@ func (r Retention) Age() time.Duration {
 	}
 }
 
-// HistoryKeepCount is how many records a workspace's history keeps, however young they are.
-const HistoryKeepCount = 200
+const (
+	// HistoryKeepCount is how many records of one source a workspace's history keeps, however young they
+	// are. Sources are counted apart, so a busy page being captured does not push out what a person sent.
+	HistoryKeepCount = 2000
+
+	// HistoryWindow is how many of the newest records are read at once; older ones come as they are asked for.
+	HistoryWindow = 200
+)
 
 type ListSide string
 
@@ -633,10 +639,12 @@ type ProxySettings struct {
 	Bypass      []string `json:"bypass"`
 }
 
-// DefaultProxy is what a fresh installation does: follow the environment, as it always has.
+// DefaultProxy is what a fresh installation does: follow the environment, as it always has. A proxy
+// set by hand leaves this machine's own addresses alone until they are taken off the list.
 func DefaultProxy() ProxySettings {
 	return ProxySettings{
-		Mode: ProxySystem, Protocol: ProxyHTTP, DefaultPort: ProxyHTTP.DefaultPort(), Bypass: []string{},
+		Mode: ProxySystem, Protocol: ProxyHTTP, DefaultPort: ProxyHTTP.DefaultPort(),
+		Bypass: []string{"localhost", "127.0.0.1", "::1"},
 	}
 }
 

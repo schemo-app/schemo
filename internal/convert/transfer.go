@@ -409,14 +409,17 @@ type Export struct {
 	Name string `json:"name"`
 	// AuthLeftOut counts the requests whose authorization the format has no shape for.
 	AuthLeftOut int `json:"authLeftOut"`
+	// RequestsLeftOut counts the requests the format has no place for.
+	RequestsLeftOut int `json:"requestsLeftOut"`
 }
 
 // Exported is what the window says of an export: the name of the file it was saved under, empty where
 // the dialog was cancelled, or the text it copies.
 type Exported struct {
-	File        string `json:"file,omitempty"`
-	Text        string `json:"text,omitempty"`
-	AuthLeftOut int    `json:"authLeftOut"`
+	File            string `json:"file,omitempty"`
+	Text            string `json:"text,omitempty"`
+	AuthLeftOut     int    `json:"authLeftOut"`
+	RequestsLeftOut int    `json:"requestsLeftOut"`
 }
 
 // Remote reads a document from a URL — a specification or a collection somebody published.

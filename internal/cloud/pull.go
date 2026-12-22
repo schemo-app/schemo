@@ -162,7 +162,7 @@ func (s *Sync) snapshotHistory(
 		return err
 	}
 	age := retention.Age()
-	keep := domain.HistoryKeepCount
+	keep := domain.HistoryWindow
 
 	var from int64
 	if age > 0 {

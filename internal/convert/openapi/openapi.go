@@ -172,9 +172,12 @@ func (p *pathItem) operations() []methodOperation {
 	return slices.DeleteFunc(all, func(one methodOperation) bool { return one.op == nil })
 }
 
-// slot is where a request's method puts its operation in a written path.
+// slot is where a request's method puts its operation in a written path; nil is a method the format
+// does not have.
 func (p *pathItem) slot(method string) **operation {
 	switch strings.ToLower(method) {
+	case "get", "":
+		return &p.Get
 	case "post":
 		return &p.Post
 	case "put":
@@ -190,7 +193,7 @@ func (p *pathItem) slot(method string) **operation {
 	case "trace":
 		return &p.Trace
 	}
-	return &p.Get
+	return nil
 }
 
 type operation struct {
@@ -200,6 +203,7 @@ type operation struct {
 	Description string              `json:"description,omitempty"`
 	Deprecated  bool                `json:"deprecated,omitempty"`
 	Tags        []string            `json:"tags,omitempty"`
+	Servers     []server            `json:"servers,omitempty"`
 	Parameters  []parameter         `json:"parameters,omitempty"`
 	RequestBody *requestBody        `json:"requestBody,omitempty"`
 	Consumes    []string            `json:"consumes,omitempty"`

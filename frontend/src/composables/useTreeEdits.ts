@@ -233,7 +233,8 @@ export function useTreeEdits(
   }
 }
 
-/** An inline name editor with validation, keys and autofocus. */
+/** An inline name editor with validation, keys and autofocus. A write that answers false did not save,
+ *  and the name stays in its field. */
 export function useInlineName<T>(
     write: (target: T, name: string) => Promise<unknown>,
 ) {
@@ -286,8 +287,8 @@ export function useInlineName<T>(
     invalid.value = false
 
     try {
-      await write(at, name)
-      target.value = null
+      if ((await write(at, name)) === false) input.value?.focus()
+      else target.value = null
     } finally {
       saving.value = false
     }

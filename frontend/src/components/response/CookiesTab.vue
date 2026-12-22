@@ -133,13 +133,12 @@ function openManager() {
         v-for="c in shown"
         :key="`${c.domain}|${c.path}|${c.name}`"
         class="grid row"
-        role="button"
-        tabindex="0"
         :title="t('cookies.openInManager')"
         @click="openManager"
-        @keydown.enter.self="openManager"
       >
-        <span class="c-name mono" :title="flagLabel(c)"><MatchText :text="c.name" :query /></span>
+        <button type="button" class="c-name c-open mono" :title="flagLabel(c)">
+          <MatchText :text="c.name" :query />
+        </button>
         <span class="c-value mono"><MatchText :text="c.value" :query /></span>
         <span class="c-domain" :title="t('cookies.reachHint')">
           <MatchText :text="domainLabel(c.domain, c.hostOnly)" :query /><span v-if="pathOf(c.path)" class="path">{{ pathOf(c.path) }}</span>
@@ -219,6 +218,11 @@ function openManager() {
   padding-inline-start: 0.5rem;
   padding-inline-end: 0.625rem;
   font-size: var(--text-13);
+}
+
+.c-open {
+  @apply border-0 bg-transparent text-start;
+  padding-block: 0;
 }
 
 .c-value {

@@ -4,6 +4,8 @@ package convert
 // the formats they know — this is only the dispatch, and the walk the counters need.
 
 import (
+	"bytes"
+
 	"schemo/internal/cloud"
 	"schemo/internal/convert/command"
 	"schemo/internal/convert/har"
@@ -16,6 +18,7 @@ import (
 
 // read hands the bytes to the reader of the format the source named.
 func read(format Format, data []byte) (domain.Document, error) {
+	data = bytes.TrimPrefix(data, utf8BOM)
 	switch format {
 	case FormatSchemo:
 		return schemofile.Read(data)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,8 +28,7 @@ var schemeNames = map[domain.AuthType]string{
 
 // Export writes a collection as an OpenAPI 3.1 document in YAML: paths and schemas, no scripts.
 // Servers are the collection's baseUrl, then each environment's, described by the environment's name.
-// The count is of the requests whose authorization the format has no shape for.
-func Export(collection domain.Collection, environments []domain.EnvironmentDraft) ([]byte, int, error) {
+func Export(collection domain.Collection, environments []domain.EnvironmentDraft) ([]byte, LeftOut, error) {
 	// The format requires a title and a version, and this side knows no version better than the one
 	// a document written by hand starts at.
 	w := &writer{doc: document{
@@ -40,9 +40,6 @@ func Export(collection domain.Collection, environments []domain.EnvironmentDraft
 		},
 		Paths: paths{},
 	}}
-	w.collectionAuth(collection.Auth)
-	w.walk(collection)
-
 	if address := serverAddress(collection.Variables); address != "" {
 		w.doc.Servers = append(w.doc.Servers, server{URL: address})
 	}
@@ -51,6 +48,9 @@ func Export(collection domain.Collection, environments []domain.EnvironmentDraft
 			w.doc.Servers = append(w.doc.Servers, server{URL: address, Description: environment.Name})
 		}
 	}
+	w.collectionAuth(collection.Auth)
+	w.walk(collection)
+	w.shareServer()
 	if len(w.doc.Tags) > 0 {
 		w.doc.FolderTags = "slash"
 	}
@@ -63,9 +63,16 @@ func Export(collection domain.Collection, environments []domain.EnvironmentDraft
 		}
 	}
 	if err != nil {
-		return nil, 0, fmt.Errorf("collection %q could not be written: %w", collection.Name, err)
+		return nil, LeftOut{}, fmt.Errorf("collection %q could not be written: %w", collection.Name, err)
 	}
-	return data, w.authLeftOut, nil
+	return data, w.leftOut, nil
+}
+
+// LeftOut counts what a document could not carry: requests whose authorization the format has no
+// shape for, and requests it has no place for at all.
+type LeftOut struct {
+	Auth     int
+	Requests int
 }
 
 // serverAddress is the address every request is written against: the value of the collection's own
@@ -84,7 +91,7 @@ func serverAddress(variables []domain.Variable) string {
 type writer struct {
 	doc          document
 	documentAuth *domain.Auth
-	authLeftOut  int
+	leftOut      LeftOut
 }
 
 // collectionAuth writes the scheme the whole document asks for. One with no shape here is left out
@@ -122,7 +129,14 @@ func (w *writer) walk(collection domain.Collection) {
 // operation writes one request as the operation of its path: the name as the summary, the address
 // as the path, and what it carries and asks for beside them.
 func (w *writer) operation(node domain.CollectionNode, folder string, auth *domain.Auth) {
-	path, parameters := pathOf(node)
+	origin, path, parameters := w.pathOf(node)
+	item := w.doc.Paths[path]
+	// A path and a method name one operation, so a second request on the same pair has no place.
+	slot := item.slot(node.Method)
+	if slot == nil || *slot != nil {
+		w.leftOut.Requests++
+		return
+	}
 	op := &operation{
 		Summary:     node.Name,
 		Description: strings.TrimSpace(node.Description),
@@ -137,11 +151,38 @@ func (w *writer) operation(node domain.CollectionNode, folder string, auth *doma
 	if folder != "" {
 		op.Tags = []string{folder}
 	}
-	// A path and a method name one operation, and a second request on the same pair is the later
-	// one, rather than an error nobody could act on.
-	item := w.doc.Paths[path]
-	*item.slot(node.Method) = op
+	if origin != "" {
+		op.Servers = []server{{URL: origin}}
+	}
+	*slot = op
 	w.doc.Paths[path] = item
+}
+
+// shareServer moves the server every operation names to the document, where it has none of its own.
+// An address with a variable in it stays, since a document's server is read as a plain one.
+func (w *writer) shareServer() {
+	if len(w.doc.Servers) > 0 {
+		return
+	}
+	var all []*operation
+	for _, item := range w.doc.Paths {
+		for _, one := range item.operations() {
+			all = append(all, one.op)
+		}
+	}
+	if len(all) == 0 || len(all[0].Servers) == 0 || strings.Contains(all[0].Servers[0].URL, "{") {
+		return
+	}
+	shared := all[0].Servers[0].URL
+	if slices.ContainsFunc(all, func(op *operation) bool {
+		return len(op.Servers) == 0 || op.Servers[0].URL != shared
+	}) {
+		return
+	}
+	w.doc.Servers = []server{{URL: shared}}
+	for _, op := range all {
+		op.Servers = nil
+	}
 }
 
 // writtenResponses declares one response per example, keyed by status with the body verbatim; no
@@ -168,15 +209,28 @@ func writtenResponses(node domain.CollectionNode) map[string]response {
 	return out
 }
 
+// literalOrigin is the scheme and host an address is written with when it does not start with a
+// variable.
+var literalOrigin = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.\-]*://[^/?#]+`)
+
 // pathOf strips the server variable, turns `:name` into `{name}` with a parameter, and leaves the query
-// to the rows; `{{name}}` stays.
-func pathOf(node domain.CollectionNode) (string, []parameter) {
-	path := strings.TrimPrefix(node.URL, baseVariable)
+// to the rows; `{{name}}` stays. An address on a server the document does not list answers with its
+// origin, which the operation then names.
+func (w *writer) pathOf(node domain.CollectionNode) (origin, path string, parameters []parameter) {
+	path = strings.TrimPrefix(node.URL, baseVariable)
 	// A query string is a URL's rows, not part of a path, and the rows are written as parameters.
-	if at := strings.IndexByte(path, '?'); at >= 0 {
+	if at := strings.IndexAny(path, "?#"); at >= 0 {
 		path = path[:at]
 	}
-	parameters := []parameter{}
+	if origin = literalOrigin.FindString(path); origin != "" {
+		if rest, ok := w.onServer(path); ok {
+			origin, path = "", rest
+		} else {
+			path = path[len(origin):]
+		}
+	}
+	path = cmp.Or(path, "/")
+	parameters = []parameter{}
 	declared := map[string]bool{}
 	path = domain.ReplacePathParams(path, func(name string) string {
 		if !declared[name] {
@@ -192,7 +246,16 @@ func pathOf(node domain.CollectionNode) (string, []parameter) {
 		}
 		return "{" + name + "}"
 	})
-	return path, parameters
+	return origin, path, parameters
+}
+
+// onServer is the path of an address that stands on the document's main server.
+func (w *writer) onServer(address string) (string, bool) {
+	if len(w.doc.Servers) == 0 {
+		return "", false
+	}
+	rest, ok := strings.CutPrefix(address, strings.TrimSuffix(w.doc.Servers[0].URL, "/"))
+	return rest, ok && (rest == "" || rest[0] == '/')
 }
 
 // headerElsewhere are headers OpenAPI states elsewhere; their rows are dropped, so pasted tokens stay out.
@@ -315,7 +378,7 @@ func (w *writer) nodeSecurity(auth *domain.Auth) []requirement {
 	name := w.schemeName(*auth)
 	switch {
 	case name == "":
-		w.authLeftOut++
+		w.leftOut.Auth++
 		if len(w.doc.Security) == 0 {
 			return nil
 		}

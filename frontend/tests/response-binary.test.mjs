@@ -20,6 +20,15 @@ test('a body fetched later says whether it is binary', () => {
   assert.equal(view.responseBinary, true)
 })
 
+test('an answer in another charset is read again as text', async () => {
+  const { readMissingBodies } = await load('/src/lib/requestRecord.ts')
+  const read = async () => ({ size: 12, inline: 'Привет' })
+  const windows = { ...record({ size: 6, binary: true }), contentType: 'text/html; charset=windows-1251' }
+  assert.equal(recordView(windows, await readMissingBodies(windows, read)).responseBody, 'Привет')
+  const image = { ...record({ size: 6, binary: true }), contentType: 'image/png' }
+  assert.equal(recordView(image, await readMissingBodies(image, read)).responseBinary, true)
+})
+
 test('a text answer still reads as text, and one left out is fetched', () => {
   assert.equal(bodyMissing({ size: 12 }), true)
   const view = recordView(record({ size: 11, inline: '{"data":[]}' }))

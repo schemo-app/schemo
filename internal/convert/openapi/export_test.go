@@ -397,8 +397,8 @@ func TestExportNeverClaimsTheDocumentsSchemeForAnother(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if leftOut != 2 {
-		t.Errorf("left out = %d, want the AWS request and the token in the address", leftOut)
+	if leftOut.Auth != 2 {
+		t.Errorf("left out = %+v, want the AWS request and the token in the address", leftOut)
 	}
 
 	back := reimport(t, collection)
@@ -428,8 +428,8 @@ func TestExportCountsTheRequestsUnderASchemeWithNoShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if leftOut != 2 {
-		t.Errorf("left out = %d, want 2", leftOut)
+	if leftOut.Auth != 2 || leftOut.Requests != 0 {
+		t.Errorf("left out = %+v, want 2 authorizations", leftOut)
 	}
 }
 
@@ -500,5 +500,106 @@ func TestExportRoundTripsBodies(t *testing.T) {
 	}
 	if form.BodyKind != domain.BodyForm || !reflect.DeepEqual(form.Form, want) {
 		t.Errorf("form = %+v, want %+v", form.Form, want)
+	}
+}
+
+// A path holds one operation per method and only the methods the format knows, so what has no place
+// is counted rather than written over another request or as a GET.
+func TestExportCountsTheRequestsItHasNoPlaceFor(t *testing.T) {
+	collection := domain.Collection{
+		Name: "Storefront",
+		Items: []domain.CollectionNode{
+			{Name: "First", Method: "GET", URL: "{{baseUrl}}/users"},
+			{Name: "Second", Method: "GET", URL: "{{baseUrl}}/users?page=2"},
+			{Name: "Create", Method: "POST", URL: "{{baseUrl}}/users"},
+			{Name: "Properties", Method: "PROPFIND", URL: "{{baseUrl}}/files"},
+		},
+	}
+	_, leftOut, err := Export(collection, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leftOut.Requests != 2 || leftOut.Auth != 0 {
+		t.Errorf("left out = %+v, want the second GET and the PROPFIND", leftOut)
+	}
+	back := reimport(t, collection)
+	if len(back.Items) != 2 {
+		t.Fatalf("requests = %+v, want two", back.Items)
+	}
+	node(t, back, "First")
+	node(t, back, "Create")
+}
+
+// An address written out in full is a server and a path: a path that is a whole address is not a
+// key the format allows.
+func TestExportSplitsALiteralAddress(t *testing.T) {
+	base := []domain.Variable{{Name: domain.BaseURLVariable, Value: "https://api.test/v1/", Enabled: true}}
+	for _, tc := range []struct {
+		name      string
+		variables []domain.Variable
+		urls      []string
+		servers   []server
+		paths     map[string]string
+		back      []string
+	}{
+		{
+			name:    "one server for the whole document",
+			urls:    []string{"https://x.test/users?page=1", "https://x.test"},
+			servers: []server{{URL: "https://x.test"}},
+			paths:   map[string]string{"/users": "", "/": ""},
+			back:    []string{"{{baseUrl}}/users", "{{baseUrl}}/"},
+		},
+		{
+			name:  "a server per operation",
+			urls:  []string{"https://x.test/users/:id", "http://y.test:8080/items", "{{baseUrl}}/open"},
+			paths: map[string]string{"/users/{id}": "https://x.test", "/items": "http://y.test:8080", "/open": ""},
+			back:  []string{"https://x.test/users/:id", "http://y.test:8080/items", "{{baseUrl}}/open"},
+		},
+		{
+			name:      "beside the collection's own server",
+			variables: base,
+			urls:      []string{"https://api.test/v1/users", "https://api.test/v10/users"},
+			servers:   []server{{URL: "https://api.test/v1/"}},
+			paths:     map[string]string{"/users": "", "/v10/users": "https://api.test"},
+			back:      []string{"{{baseUrl}}/users", "https://api.test/v10/users"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			collection := domain.Collection{Name: "Storefront", Variables: tc.variables}
+			for _, address := range tc.urls {
+				collection.Items = append(collection.Items, domain.CollectionNode{Name: address, Method: "GET", URL: address})
+			}
+			data, leftOut, err := Export(collection, nil)
+			if err != nil || leftOut != (LeftOut{}) {
+				t.Fatalf("Export = %+v, %v, want nothing left out", leftOut, err)
+			}
+			source, err := asJSON(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc document
+			if !decode(source, &doc) {
+				t.Fatalf("the document does not read back: %s", data)
+			}
+			if !reflect.DeepEqual(doc.Servers, tc.servers) {
+				t.Errorf("servers = %+v, want %+v", doc.Servers, tc.servers)
+			}
+			got := map[string]string{}
+			for path, item := range doc.Paths {
+				got[path] = ""
+				if len(item.Get.Servers) > 0 {
+					got[path] = item.Get.Servers[0].URL
+				}
+			}
+			if !reflect.DeepEqual(got, tc.paths) {
+				t.Errorf("paths = %v, want %v", got, tc.paths)
+			}
+			back := reimport(t, collection)
+			for index, want := range tc.back {
+				if one := node(t, back, tc.urls[index]); one.URL != want {
+					t.Errorf("%s came back as %q, want %q", tc.urls[index], one.URL, want)
+				}
+			}
+		})
 	}
 }

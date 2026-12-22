@@ -8,6 +8,7 @@ import {
   type SearchHit,
 } from '../../bindings/schemo/internal/domain'
 import { System } from '../../bindings/schemo/internal/app'
+import { History } from '../../bindings/schemo/internal/request'
 import { Search } from '../../bindings/schemo/internal/workspace'
 import type { IconName } from '../components/ui/Icon.vue'
 import { kindLabel } from '../lib/searchKinds'
@@ -123,7 +124,14 @@ export const useSearchStore = defineStore('search', () => {
     void ask()
   }
 
-  async function ask() {
+  let latest = Promise.resolve()
+
+  function ask() {
+    latest = find()
+    return latest
+  }
+
+  async function find() {
     const myTurn = ++generation
     const result = await callOrToast(Search.Find({ text: query.value, kind: kind.value }), 'search.failed')
     if (myTurn !== generation || result === undefined) return
@@ -135,6 +143,16 @@ export const useSearchStore = defineStore('search', () => {
   function move(step: number) {
     const count = rows.value.length
     if (count > 0) activeIndex.value = (activeIndex.value + step + count) % count
+  }
+
+  /** Opens what the typed query finds first or the arrows picked, waiting for an answer on its way. */
+  async function activateCurrent(background = false) {
+    if (wait.isPending.value) {
+      wait.stop()
+      void ask()
+    }
+    await latest
+    if (open.value) await activate(active.value, background)
   }
 
   async function activate(row: PaletteRow | null, background = false) {
@@ -163,7 +181,8 @@ export const useSearchStore = defineStore('search', () => {
         useEnvironmentsStore().openSheet({ envId: hit.open.scope || null, varName: hit.title })
         break
       case SearchTarget.TargetHistory: {
-        if (!records.records.some((record) => record.id === hit.open.id)) break
+        // Older than the list on screen is still in the history; one deleted since is not.
+        if (!(await callOrToast(History.Record(hit.open.id), 'response.openFailed'))) break
         await records.selectRecord(hit.open.id, keep, background)
         break
       }
@@ -209,6 +228,7 @@ export const useSearchStore = defineStore('search', () => {
     ask,
     move,
     activate,
+    activateCurrent,
     run,
   }
 })

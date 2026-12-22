@@ -215,7 +215,7 @@ async function save() {
 @reference "../../style.css";
 
 .no-places {
-  margin: 0;
+  margin: 0.25rem 0 0.5rem;
   color: var(--text-secondary);
   font-size: var(--text-12);
 }

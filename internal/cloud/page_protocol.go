@@ -131,7 +131,7 @@ func (p *page) path(address string, protocol domain.Protocol) (string, error) {
 		return "", domain.Refuse(domain.CodeURLTooLong, domain.ErrNotAllowed,
 			domain.Args{"max": strconv.Itoa(maxTextRunes)})
 	}
-	return maskText(path, p.hidden), nil
+	return maskText(p.withoutCredentials(path, blankQuery), p.hidden), nil
 }
 
 func webSocketBase(base string) string {

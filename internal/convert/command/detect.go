@@ -20,7 +20,8 @@ var curlFlags = map[string]bool{
 	"-C": true, "--continue-at": true, "-D": true, "--dump-header": true, "-E": true,
 	"-r": true, "--range": true, "-U": true, "--proxy-user": true, "-z": true, "--time-cond": true,
 	"-Y": true, "-y": true, "-P": true, "-Q": true, "-t": true, "--max-redirs": true,
-	"--retry-delay": true, "--retry-max-time": true, "--max-filesize": true,
+	"--retry-delay": true, "--retry-max-time": true, "--max-filesize": true, "--url-query": true,
+	"--aws-sigv4": true,
 }
 
 var (

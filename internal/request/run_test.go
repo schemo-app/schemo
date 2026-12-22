@@ -371,9 +371,29 @@ func TestRunKeepsItsWorkspaceAndEnvironment(t *testing.T) {
 	})
 	scope := &switchingScope{workspace: personal}
 	r.scope = scope
-	r.sender.onSend = func(Request) { scope.workspace = "elsewhere" }
+	other, err := envs.Create(ctx, "Production", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, host := range map[string]string{local: "local.test", other: "production.test"} {
+		if _, err := envs.SetInScope(ctx, domain.EnvScope{Environment: id}, "host", host, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.request(collection, domain.CollectionNode{Name: "Addressed", Method: "DELETE", URL: "https://{{host}}/a"})
+	r.sender.reply("https://local.test/a", 200)
+	r.sender.reply("https://production.test/a", 200)
+	r.sender.onSend = func(Request) {
+		scope.workspace = "elsewhere"
+		if err := envs.Activate(ctx, other); err != nil {
+			t.Error(err)
+		}
+	}
 
 	run := r.run(collection, "")
+	if urls := r.sender.urls(); urls[len(urls)-1] != "https://local.test/a" {
+		t.Errorf("sent %q, want the environment the run began in", urls)
+	}
 	sent := r.sender.requests()
 	for _, req := range sent {
 		if req.Workspace != personal {

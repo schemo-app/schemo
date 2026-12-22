@@ -1,3 +1,5 @@
+import { isJsonNumber } from './jsonNumber'
+
 /** What a JSON value is, in the words the lens uses — the tree and the inspector agree by this. */
 export type JsonKind = 'object' | 'array' | 'string' | 'number' | 'boolean' | 'null'
 
@@ -15,9 +17,10 @@ export interface JsonNode {
 function jsonKindOf(value: unknown): JsonKind {
   if (value === null) return 'null'
   if (Array.isArray(value)) return 'array'
+  if (isJsonNumber(value)) return 'number'
   const kind = typeof value
   if (kind === 'object') return 'object'
-  if (kind === 'string' || kind === 'number' || kind === 'boolean') return kind
+  if (kind === 'string' || kind === 'boolean') return kind
   return 'null'
 }
 

@@ -56,7 +56,11 @@ export const DEFAULTS = {
     "defaultPort": 3128,
     "user": "",
     "hasPassword": false,
-    "bypass": []
+    "bypass": [
+      "localhost",
+      "127.0.0.1",
+      "::1"
+    ]
   },
   "certificates": {
     "verify": true,

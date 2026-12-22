@@ -1,6 +1,8 @@
 package convert
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -56,7 +58,11 @@ func readHAR(path string) (domain.Document, error) {
 		return domain.Document{}, platform.ReadError(path, err)
 	}
 	defer file.Close()
-	return har.Read(file)
+	source := bufio.NewReader(file)
+	if start, _ := source.Peek(len(utf8BOM)); bytes.Equal(start, utf8BOM) {
+		_, _ = source.Discard(len(utf8BOM))
+	}
+	return har.Read(source)
 }
 
 func (s *Transfer) readFolder(ctx context.Context, format Format, path, pattern string) (domain.Document, int, error) {

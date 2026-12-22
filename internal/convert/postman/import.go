@@ -265,13 +265,16 @@ func applyBody(node *domain.CollectionNode, from *body) {
 	case "formdata":
 		node.BodyKind = domain.BodyForm
 		for _, row := range from.FormData {
-			node.Form = append(node.Form, domain.FormRow{
-				Name:    row.Key,
-				Value:   row.Value,
-				Src:     row.Src,
-				File:    row.Src != "",
-				Enabled: !row.Disabled,
-			})
+			one := domain.FormRow{Name: row.Key, Value: row.Value, File: row.isFile(), Enabled: !row.Disabled}
+			if !one.File || len(row.Src) == 0 {
+				node.Form = append(node.Form, one)
+				continue
+			}
+			// A row here takes one file, and a repeated name is how a form carries several.
+			for _, path := range row.Src {
+				one.Src = path
+				node.Form = append(node.Form, one)
+			}
 		}
 	case "graphql":
 		if from.GraphQL != nil {

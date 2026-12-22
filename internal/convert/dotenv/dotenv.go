@@ -12,6 +12,9 @@ type Entry struct {
 	Secret bool   `json:"secret"`
 }
 
+// trailingComment is what a line says after its value; a `#` inside a word belongs to the value.
+var trailingComment = regexp.MustCompile(`\s+#.*$`)
+
 var secretHint = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|KEY|AUTH)`)
 
 // secretName guesses from a name whether what it holds is a secret: a .env file does not say.
@@ -40,17 +43,32 @@ func Parse(text string) []Entry {
 			continue
 		}
 
-		value := strings.TrimSpace(after)
-
-		if len(value) >= 2 {
-			first, last := value[0], value[len(value)-1]
-			if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
-				value = value[1 : len(value)-1]
-			}
+		value, quoted := quotedValue(strings.TrimSpace(after))
+		if !quoted {
+			value = strings.TrimSpace(trailingComment.ReplaceAllString(after, ""))
 		}
 
 		out = append(out, Entry{Name: name, Value: value, Secret: secretName(name)})
 	}
 
 	return out
+}
+
+// quotedValue is what the quotes around a value hold. The closing quote is the first with nothing
+// but a comment after it, so an unescaped quote inside the value stays part of it.
+func quotedValue(text string) (string, bool) {
+	if text == "" || (text[0] != '"' && text[0] != '\'') {
+		return "", false
+	}
+	for at := 1; at < len(text); at++ {
+		if text[at] != text[0] {
+			continue
+		}
+		rest := text[at+1:]
+		escaped := text[0] == '"' && text[at-1] == '\\'
+		if rest == "" || (!escaped && trailingComment.FindString(rest) == rest) {
+			return text[1:at], true
+		}
+	}
+	return "", false
 }

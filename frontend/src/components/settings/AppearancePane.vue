@@ -91,9 +91,16 @@ onMounted(() => {
         >
           <template #default="{ option, on }">
             <span class="theme">
-              <span class="preview" :data-theme="option.value">
-                <span class="preview-side"><i></i><i></i><i></i></span>
-                <span class="preview-body"><i class="lead"></i><i></i><i></i></span>
+              <span class="preview">
+                <span
+                  v-for="shade in option.value === Theme.ThemeSystem ? [Theme.ThemeLight, Theme.ThemeDark] : [option.value]"
+                  :key="shade"
+                  class="preview-window"
+                  :data-theme="shade"
+                >
+                  <span class="preview-side"><i></i><i></i><i></i></span>
+                  <span class="preview-body"><i class="lead"></i><i></i><i></i></span>
+                </span>
               </span>
               <span class="pick">
                 <RadioMark :on />
@@ -169,8 +176,17 @@ onMounted(() => {
 }
 
 .preview {
-  @apply flex h-20 rounded-md overflow-hidden;
+  @apply relative h-20 rounded-md overflow-hidden;
   border: 1px solid var(--border);
+}
+
+.preview-window {
+  @apply absolute inset-0 flex;
+}
+
+/* The system theme is the light window with the right half of the dark one over it. */
+.preview-window + .preview-window {
+  clip-path: inset(0 0 0 50%);
 }
 
 .preview-side {
@@ -210,31 +226,22 @@ onMounted(() => {
   width: 60%;
 }
 
-.preview[data-theme='light'] {
+.preview-window[data-theme='light'] {
   --preview-bar: #e3e4e8;
   background: #ffffff;
 }
 
-.preview[data-theme='light'] .preview-side {
+.preview-window[data-theme='light'] .preview-side {
   background: #f4f4f7;
 }
 
-.preview[data-theme='dark'] {
+.preview-window[data-theme='dark'] {
   --preview-bar: #3a3c42;
   background: #1c1d21;
 }
 
-.preview[data-theme='dark'] .preview-side {
+.preview-window[data-theme='dark'] .preview-side {
   background: #26272b;
-}
-
-.preview[data-theme='system'] {
-  --preview-bar: #b8bac2;
-  background: linear-gradient(90deg, #ffffff 50%, #1c1d21 50%) border-box;
-}
-
-.preview[data-theme='system'] .preview-side {
-  background: linear-gradient(90deg, #f4f4f7 50%, #26272b 50%);
 }
 
 .pick {

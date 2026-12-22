@@ -174,6 +174,9 @@ export function bodyMissing(ref: BodyRef | null | undefined): boolean {
   return !!ref && ref.size > 0 && !ref.inline && !ref.binary
 }
 
+// Go reads the text of an answer in another charset; until then it is only bytes.
+const otherCharset = /;\s*charset\s*=\s*"?(?!utf-?8\b|us-ascii\b)[\w-]/i
+
 /** A record's bodies, reading each side it came without; `read` answering undefined keeps the
  *  reference the record carried. */
 export async function readMissingBodies(
@@ -184,6 +187,6 @@ export async function readMissingBodies(
   const response = record.responseBody ?? undefined
   return {
     request: bodyMissing(request) ? (await read(BodySide.SideRequest)) ?? request : request,
-    response: bodyMissing(response) ? (await read(BodySide.SideResponse)) ?? response : response,
+    response: bodyMissing(response) || (response?.size && otherCharset.test(record.contentType ?? '')) ? (await read(BodySide.SideResponse)) ?? response : response,
   }
 }

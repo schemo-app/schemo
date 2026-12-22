@@ -26,8 +26,13 @@ const canInherit = computed(() => (trailOf(collections.tree, levelId)?.ancestors
 
 const draft = ref<Auth>(stored.value)
 
+// What is typed and not saved yet: an answer to an earlier save, or any other change of the tree,
+// leaves it in its field.
+let typed: Auth['fields'] = {}
+
+watch(() => levelId, () => (typed = {}), { flush: 'sync' })
 watch([() => levelId, () => stored.value.type, () => stored.value.fields], () => {
-  draft.value = { type: stored.value.type, fields: { ...(stored.value.fields ?? {}) } }
+  draft.value = { type: stored.value.type, fields: { ...stored.value.fields, ...typed } }
 })
 
 const scheme = computed(() => schemeOf(draft.value.type))
@@ -41,6 +46,7 @@ const label = computed(() => nameOf(draft.value.type))
 const followed = computed(() => Boolean(scheme.value?.fields?.length || scheme.value?.note))
 
 async function save() {
+  typed = {}
   await collections.saveAuth(levelId, draft.value)
 }
 
@@ -50,6 +56,7 @@ function choose(type: string) {
 }
 
 function onField(key: string, value: string) {
+  typed = { ...typed, [key]: value }
   draft.value = { ...draft.value, fields: { ...draft.value.fields, [key]: value } }
 }
 </script>

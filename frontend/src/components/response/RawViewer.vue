@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useTemplateRef, watch } from 'vue'
-import { EditorState, RangeSetBuilder, StateEffect, StateField, type Text } from '@codemirror/state'
-import { Decoration, EditorView, keymap, type DecorationSet } from '@codemirror/view'
+import { EditorState, StateEffect, StateField } from '@codemirror/state'
+import { Decoration, EditorView, keymap, ViewPlugin } from '@codemirror/view'
 import { codeFolding, foldGutter, foldKeymap } from '@codemirror/language'
 import type { ViewerLanguage } from '../../lib/viewerLanguage'
+import { findAll, type Match } from '../../lib/textSearch'
 import { editorLook } from '../../lib/editorLook'
 import { useEditorView, type ReaderLook } from '../../composables/useEditorView'
 import { t } from '../../i18n'
@@ -41,26 +42,6 @@ const folding = codeFolding({
 // Search is hand-written rather than @codemirror/search: that extension highlights
 // only while its own panel is open, and the search UI here lives in the app toolbar.
 
-interface Match {
-  from: number
-  to: number
-}
-
-function findMatches(doc: Text, query: string): Match[] {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return []
-  const hay = doc.toString().toLowerCase()
-  const out: Match[] = []
-  let i = hay.indexOf(needle)
-  // A 2 MB body can hold tens of thousands of matches, and decorating them all costs more than it
-  // tells anyone.
-  while (i !== -1 && out.length < 2000) {
-    out.push({ from: i, to: i + needle.length })
-    i = hay.indexOf(needle, i + needle.length)
-  }
-  return out
-}
-
 const setQuery = StateEffect.define<string>()
 
 const queryField = StateField.define<string>({
@@ -73,25 +54,38 @@ const queryField = StateField.define<string>({
 
 const matchMark = Decoration.mark({ class: 'cm-searchMatch' })
 
-const matchField = StateField.define<DecorationSet>({
-  create: () => Decoration.none,
-  update(deco, tr) {
-    // Recompute only on query/doc change — scrolling must not rebuild a set per match.
+const matchField = StateField.define<Match[]>({
+  create: () => [],
+  update(found, tr) {
     const touched = tr.docChanged || tr.effects.some((effect) => effect.is(setQuery))
-    if (!touched) return deco.map(tr.changes)
-    const builder = new RangeSetBuilder<Decoration>()
-    for (const match of findMatches(tr.state.doc, tr.state.field(queryField))) {
-      builder.add(match.from, match.to, matchMark)
-    }
-    return builder.finish()
+    return touched ? findAll(tr.state.doc.toString(), tr.state.field(queryField).trim()) : found
   },
-  provide: (field) => EditorView.decorations.from(field),
 })
 
+// A large body can hold tens of thousands of matches; only the ones on screen are marked.
+function markVisible(editorView: EditorView) {
+  const { from, to } = editorView.viewport
+  return Decoration.set(
+    editorView.state.field(matchField)
+      .filter((match) => match.to > from && match.from < to)
+      .map((match) => matchMark.range(match.from, match.to))
+  )
+}
+
+const matchMarks = ViewPlugin.define(
+  (editorView) => ({
+    decorations: markVisible(editorView),
+    update(update) {
+      if (update.viewportChanged || update.startState.field(matchField) !== update.state.field(matchField)) {
+        this.decorations = markVisible(update.view)
+      }
+    },
+  }),
+  { decorations: (plugin) => plugin.decorations }
+)
+
 function foundMatches(): Match[] {
-  const editorView = view.value
-  if (!editorView) return []
-  return findMatches(editorView.state.doc, editorView.state.field(queryField))
+  return view.value?.state.field(matchField) ?? []
 }
 
 function matchStats(): { count: number; index: number } {
@@ -154,6 +148,7 @@ function buildState(doc: string, look: ReaderLook): EditorState {
       EditorView.editable.of(false),
       queryField,
       matchField,
+      matchMarks,
       readerTheme,
       EditorView.updateListener.of((update) => {
         if (update.selectionSet || update.docChanged) emitMatchStats()

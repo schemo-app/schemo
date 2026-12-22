@@ -71,6 +71,7 @@ const {
   collapsed,
   bodyInfo,
   toggleNode,
+  revealNode,
   expandAll,
   tabLabels,
   tabs: availableTabs,
@@ -141,7 +142,7 @@ const tabItems = computed(() =>
 )
 
 // The readings and the search line are drawn by their own components: the search steps through
-// the text reading's matches, focuses its own field, and the copy offers the map's exports.
+// the reading's matches, focuses its own field, and the copy offers the map's exports.
 const readers = useTemplateRef<InstanceType<typeof ResponseReaders>>('readers')
 const search = useTemplateRef<InstanceType<typeof ResponseSearch>>('search')
 const exportFormats = computed(() => readers.value?.schemaMap?.exportFormats ?? [])
@@ -161,7 +162,7 @@ const {
 } = useResponseFinder({
   record: () => record,
   view,
-  textViewer: () => readers.value?.textViewer,
+  stepper: () => readers.value?.stepper,
   field: () => search.value?.input,
 })
 
@@ -329,6 +330,7 @@ useEventListener(window, 'keydown', onWindowKeydown)
             :hint="hintText"
             @inspect="pickNode"
             @toggle="toggleNode"
+            @reveal="revealNode"
             @highlight="highlightResource"
             @open-resource="openResourceInBody"
             @follow="follow"

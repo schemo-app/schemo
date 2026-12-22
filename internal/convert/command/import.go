@@ -31,6 +31,9 @@ func Import(data []byte) (domain.Document, error) {
 			doc.LeftOut(domain.CodeSkippedCommand, 1)
 			continue
 		}
+		if reading.authLeftOut {
+			doc.LeftOut(domain.CodeSkippedAuthScheme, 1)
+		}
 		nodes = append(nodes, nodeOf(reading.Request, commentAbove(text, at[0]), len(nodes)))
 	}
 	if len(nodes) == 0 {

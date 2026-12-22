@@ -544,6 +544,33 @@ func TestARedirectCarriesTheJarsAnswerForItsOwnAddress(t *testing.T) {
 	}
 }
 
+func TestATypedCookieStaysOnItsHostThroughARedirect(t *testing.T) {
+	var hops []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hops = append(hops, r.Header.Get("Cookie"))
+		if r.URL.Path == "/a" {
+			w.Header().Add("Set-Cookie", "session=new; Path=/")
+			http.Redirect(w, r, "/b", http.StatusFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	engine, jar := newJarEngine(t)
+	if err := jar.Save(t.Context(), domain.JarCookie{Domain: "127.0.0.1", Name: "stale", Value: "jar"}); err != nil {
+		t.Fatal(err)
+	}
+
+	res := engine.Do(t.Context(), Request{
+		Method: http.MethodGet, URL: server.URL + "/a", Workspace: personal,
+		Headers: []domain.HeaderPair{{Name: "Cookie", Value: "sid=1; session=old"}},
+	})
+	if res.Error != "" {
+		t.Fatalf("send: %s", res.Error)
+	}
+	if want := []string{"sid=1; session=old", "sid=1; session=new"}; !slices.Equal(hops, want) {
+		t.Errorf("hops carried %q, want %q", hops, want)
+	}
+}
+
 func TestEveryAnswerOfARedirectGoesIntoTheJar(t *testing.T) {
 	var hops []string
 	start, next := redirectPair(t, &hops)
@@ -855,6 +882,30 @@ func TestProxyBypassGoesDirect(t *testing.T) {
 		direct, err := decide(httptest.NewRequest(http.MethodGet, address, nil))
 		if err != nil || direct != nil {
 			t.Errorf("%s went to %v (%v), want no proxy at all", address, direct, err)
+		}
+	}
+}
+
+// A debugging proxy is there to see what is sent to this machine, so only the list keeps it out.
+func TestALocalAddressPassesTheProxyOnlyWhenListed(t *testing.T) {
+	for _, held := range []struct {
+		bypass  []string
+		address string
+		direct  bool
+	}{
+		{nil, "http://localhost:3000/a", false},
+		{nil, "http://127.0.0.1/a", false},
+		{[]string{"localhost"}, "http://localhost:3000/a", true},
+		{[]string{"localhost"}, "http://127.0.0.1:3000/a", false},
+		{[]string{"localhost:3000"}, "http://localhost:4000/a", false},
+		{[]string{"127.0.0.0/8"}, "http://127.0.0.1:3000/a", true},
+		{[]string{"::1"}, "http://[::1]:3000/a", true},
+		{[]string{"*"}, "http://localhost/a", true},
+	} {
+		proxy := domain.ProxySettings{Mode: domain.ProxyManual, Host: "proxy.corp", Port: 8080, Bypass: held.bypass}
+		through, err := proxyOf(proxy)(httptest.NewRequest(http.MethodGet, held.address, nil))
+		if err != nil || (through == nil) != held.direct {
+			t.Errorf("%s with %q went to %v (%v), want direct = %v", held.address, held.bypass, through, err, held.direct)
 		}
 	}
 }

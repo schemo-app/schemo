@@ -145,6 +145,8 @@
     "inviteRefused": "{email} — {reason}",
     "roleDefault": "組織のデフォルト",
     "removeMember": "ワークスペースから削除",
+    "removeMemberTitle": "{name} をワークスペースから削除しますか？",
+    "removeMemberText": "コレクションと環境へのアクセスが失われます。再度招待すると元に戻せます。",
     "revokeInvite": "招待を取り消す",
     "manage": "管理",
     "look": "表示",
@@ -448,7 +450,8 @@
       "variable": "変数 {name} に値がないため、記述どおりに残しました",
       "token": "トークンが取得されておらず、コピーではサインインしません",
       "digest": "Digest の認証情報は書き出されません",
-      "upload": "アップロード {name} は書き出されません"
+      "upload": "アップロード {name} は書き出されません",
+      "body": "このツールはこのメソッドで本文を送信しません"
     },
     "saveDirtyTitle": "変更を保存",
     "saveCleanTitle": "変更なし",
@@ -602,7 +605,9 @@
       "makeTextField": "テキストフィールドにする",
       "makeFileField": "ファイルフィールドにする",
       "prePlaceholder": "// リクエスト前に実行",
-      "postPlaceholder": "// レスポンスを検証"
+      "preNote": "リクエストの送信前に実行されます",
+      "postPlaceholder": "// レスポンスを検証",
+      "postNote": "レスポンスの受信後に実行されます"
     },
     "createVar": "追加",
     "createVarAll": "すべて追加（{n}）",
@@ -1807,6 +1812,7 @@
     "savedSecrets": "保存しました：{file} · シークレットを含む",
     "copiedAs": "コピーしました：{name} · {format}",
     "authLeftOut": "認証は引き継がれませんでした: {n}",
+    "requestsLeftOut": "ファイルに含まれないもの: {n}",
     "copiedCurl": "コピーしました：cURL {n} 件",
     "source": {
       "ws": "別のワークスペース",
@@ -2242,6 +2248,9 @@
       "server": "サーバー",
       "address": "アドレス",
       "addressNote": "アドレス全体を貼り付けることもできます（http://user@proxy:3128）。",
+      "host": "プロキシのホスト",
+      "port": "プロキシのポート",
+      "protocol": "プロキシのプロトコル",
       "auth": "認証",
       "authNote": "ユーザー名とパスワードを求めるプロキシ用",
       "user": "ユーザー名",
@@ -2400,6 +2409,7 @@
     "sizeMedium": "中",
     "sizeLarge": "大",
     "retention": "リクエスト履歴の保存期間",
+    "retentionNote": "送信済み {n} 件、キャプチャ {n} 件まで",
     "retentionWeek": "7 日",
     "retentionMonth": "30 日",
     "retentionForever": "無期限",

@@ -168,7 +168,9 @@ func (s *Transfer) Export(
 	if err := os.WriteFile(path, out.Data, 0o644); err != nil {
 		return Exported{}, fmt.Errorf("file %s: %w", path, err)
 	}
-	return Exported{File: filepath.Base(path), AuthLeftOut: out.AuthLeftOut}, nil
+	return Exported{
+		File: filepath.Base(path), AuthLeftOut: out.AuthLeftOut, RequestsLeftOut: out.RequestsLeftOut,
+	}, nil
 }
 
 // ExportText is the same export as the text the window copies: a collection somebody is handed in a
@@ -187,7 +189,9 @@ func (s *Transfer) ExportText(
 	if err != nil {
 		return Exported{}, err
 	}
-	return Exported{Text: string(out.Data), AuthLeftOut: out.AuthLeftOut}, nil
+	return Exported{
+		Text: string(out.Data), AuthLeftOut: out.AuthLeftOut, RequestsLeftOut: out.RequestsLeftOut,
+	}, nil
 }
 
 type fileKind struct {

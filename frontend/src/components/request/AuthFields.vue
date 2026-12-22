@@ -153,7 +153,7 @@ function choose(field: Field, value: string) {
 .choice {
   @apply relative flex items-center;
   margin: 0.25rem 0;
-  width: calc(100% + 1rem);
+  width: 100%;
 }
 
 .veiled input,

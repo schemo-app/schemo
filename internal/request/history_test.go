@@ -929,9 +929,9 @@ func TestListGetAndBody(t *testing.T) {
 	}
 }
 
-func TestListDefaultsToWhatHistoryKeeps(t *testing.T) {
-	if got := orDefaultLimit(0); got != domain.HistoryKeepCount {
-		t.Errorf("limit = %d, want %d", got, domain.HistoryKeepCount)
+func TestListDefaultsToTheHistoryWindow(t *testing.T) {
+	if got := orDefaultLimit(0); got != domain.HistoryWindow {
+		t.Errorf("limit = %d, want %d", got, domain.HistoryWindow)
 	}
 	if got := orDefaultLimit(3); got != 3 {
 		t.Errorf("limit = %d, want the one asked for", got)

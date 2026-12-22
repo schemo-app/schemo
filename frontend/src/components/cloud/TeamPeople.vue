@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
+import Confirm from '../ui/Confirm.vue'
 import DropdownMenuItem from '../ui/DropdownMenuItem.vue'
 import SearchField from '../ui/SearchField.vue'
 import InviteLine from './InviteLine.vue'
@@ -43,6 +44,14 @@ const known = computed(() => [
 
 const loading = computed(() => asking.value && !team.value)
 const nobody = computed(() => !!team.value && !!needle.value && !members.value.length && !invites.value.length)
+
+const leaving = ref<{ userId: string; name: string } | null>(null)
+
+function removeLeaving() {
+  const one = leaving.value
+  leaving.value = null
+  if (one) void drop(one.userId)
+}
 
 async function send(emails: string[], roleId: string, already: number) {
   const sent = await invite(emails, roleId)
@@ -88,7 +97,7 @@ async function send(emails: string[], roleId: string, already: number) {
           @pick="give(one.userId, $event)"
         >
           <template #actions>
-            <DropdownMenuItem class="danger" @select="drop(one.userId)">{{ t('workspaces.removeMember') }}</DropdownMenuItem>
+            <DropdownMenuItem class="danger" @select="leaving = { userId: one.userId, name: one.name || one.email }">{{ t('workspaces.removeMember') }}</DropdownMenuItem>
           </template>
         </RoleMenu>
         <RoleMenu v-else :role-id="one.roleId" :role-name="one.roleName" />
@@ -126,6 +135,15 @@ async function send(emails: string[], roleId: string, already: number) {
     </PeopleList>
 
     <p v-if="failure" class="note">{{ failure }}</p>
+
+    <Confirm
+      v-if="leaving"
+      :title="t('workspaces.removeMemberTitle', { name: leaving.name })"
+      :description="t('workspaces.removeMemberText')"
+      :action="t('workspaces.removeMember')"
+      @close="leaving = null"
+      @confirm="removeLeaving"
+    />
   </div>
 </template>
 

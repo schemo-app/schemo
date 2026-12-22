@@ -323,6 +323,29 @@ func TestPruneByCountAndAge(t *testing.T) {
 	}
 }
 
+// A busy page being captured must not push out what the person sent.
+func TestPruneCountsEverySourceApart(t *testing.T) {
+	store := newMigratedStore(t)
+	for i := range 4 {
+		for source, id := range map[domain.RecordSource]string{domain.SourceManual: "sent-", domain.SourceBrowser: "seen-"} {
+			rec := sampleRecord(id+string(rune('a'+i)), source)
+			rec.StartedAt = time.Now().Add(-time.Duration(i) * time.Hour).UnixMilli()
+			if source == domain.SourceManual {
+				rec.StartedAt -= time.Hour.Milliseconds() * 24
+			}
+			if err := store.SaveRecord(t.Context(), ws, rec); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if removed, err := store.Prune(t.Context(), ws, domain.PruneOptions{MaxCount: 3}); err != nil || removed != 2 {
+		t.Fatalf("pruned %d, %v; want the oldest of each source", removed, err)
+	}
+	if kept, err := store.Records(t.Context(), ws, domain.SourceManual, 0); err != nil || len(kept) != 3 {
+		t.Errorf("sent = %d, %v; want three", len(kept), err)
+	}
+}
+
 // TestPruneTakesOnlyItsOwnWorkspace verifies that pruning is scoped to the target workspace.
 func TestPruneTakesOnlyItsOwnWorkspace(t *testing.T) {
 	store := newMigratedStore(t)

@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, onScopeDispose, ref } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { useWorkspaceSnapshot } from '../composables/useWorkspaceSnapshot'
 import { useChangedEvent } from '../composables/useWailsEvent'
 import { findCollection, holderOf, trailOf, walkTree } from '../lib/collectionTree'
@@ -114,7 +114,7 @@ export const useCollectionsStore = defineStore('collections', () => {
   // What a workspace switch leaves behind: everything that names something of the workspace being left.
   function reset() {
     snapshot.reset()
-    runSnapshot.reset()
+    lastRuns.value = {}
     expanded.value = {}
     running.value = null
     filter.value = ''
@@ -135,13 +135,14 @@ export const useCollectionsStore = defineStore('collections', () => {
     if (!signal.aborted) pendingRename.value = created.id
   }
 
-  async function createNode(collection: string, name: string, method = 'GET') {
+  async function createNode(collection: string, name: string, method = 'GET'): Promise<boolean> {
     const signal = snapshot.signal()
     const created = await write(Collections.CreateNode(collection, name, method))
-    if (!created || signal.aborted) return
+    if (!created || signal.aborted) return false
     expanded.value[collection] = true
     // A new request opens straight away: it was made to be filled in.
     await select(created.id)
+    return true
   }
 
   // A collection or request dropped somewhere; an empty parent is the top level.
@@ -224,7 +225,6 @@ export const useCollectionsStore = defineStore('collections', () => {
   async function select(id: string, keep = false, background = false): Promise<boolean> {
     if (id === selectedId.value && !keep && !background) return true
     if (findCollection(tree.value, id)) {
-      void loadLastRun(id)
       await tabs.openCollection(id, keep, background)
     } else {
       await tabs.openNode(id, keep, background)
@@ -240,12 +240,22 @@ export const useCollectionsStore = defineStore('collections', () => {
   }
 
   const running = ref<{ done: number; total: number; name: string } | null>(null)
-  // The last run of a level, live while it goes: the page draws its rows under the requests it ran.
-  const runSnapshot = useWorkspaceSnapshot<CollectionRun | null>(null)
-  const lastRun = runSnapshot.state
+  // The last whole run of each collection whose page was shown, live while it goes: the page draws its
+  // rows under the requests it ran.
+  const lastRuns = shallowRef<Record<string, CollectionRun | null>>({})
+
+  function keepRun(run: CollectionRun) {
+    if (!run.nodeId) lastRuns.value = { ...lastRuns.value, [run.collectionId]: run }
+  }
 
   async function loadLastRun(id: string) {
-    await callOrToast(runSnapshot.take(Runs.Last(id, '')), 'collections.readFailed')
+    const held = lastRuns.value[id]
+    if (running.value && held && !held.finishedAt) return
+    const signal = snapshot.signal()
+    const run = await callOrToast(Runs.Last(id, '').cancelOn(signal), 'collections.readFailed')
+    // A run that went on meanwhile is newer than the one read.
+    if (run === undefined || signal.aborted || lastRuns.value[id] !== held) return
+    lastRuns.value = { ...lastRuns.value, [id]: run }
   }
 
   async function run(nodeId: string, name: string) {
@@ -261,7 +271,8 @@ export const useCollectionsStore = defineStore('collections', () => {
       running.value = null
       return
     }
-    runSnapshot.reset(startedRun(id, collection, nodeId))
+    // Its first answers may have come before its id.
+    if (lastRuns.value[collection]?.id !== id) keepRun(startedRun(id, collection, nodeId))
   }
 
   function startedRun(id: string, collectionId: string, nodeId: string): CollectionRun {
@@ -289,10 +300,11 @@ export const useCollectionsStore = defineStore('collections', () => {
     if (!running.value || !findCollection(tree.value, progress.collectionId)) return
     running.value = { ...running.value, done: progress.done, total: progress.total }
 
-    const current = lastRun.value?.id === progress.runId
-      ? lastRun.value
+    const held = lastRuns.value[progress.collectionId]
+    const current = held?.id === progress.runId
+      ? held
       : startedRun(progress.runId, progress.collectionId, progress.nodeId)
-    runSnapshot.reset({
+    keepRun({
       ...current,
       environment: progress.environment ?? '',
       results: [...(current.results ?? []), progress.result],
@@ -302,7 +314,7 @@ export const useCollectionsStore = defineStore('collections', () => {
   function applyRunFinished(finished: CollectionRun) {
     if (!findCollection(tree.value, finished.collectionId)) return
     running.value = null
-    runSnapshot.reset(finished)
+    keepRun(finished)
   }
 
   // A row of a run, or of a request's history, opens the request with the answer it got; one that
@@ -357,7 +369,7 @@ export const useCollectionsStore = defineStore('collections', () => {
     select,
     // Runs.
     running,
-    lastRun,
+    lastRuns,
     loadLastRun,
     run,
     stop,

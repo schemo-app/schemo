@@ -42,6 +42,26 @@ func TestABinaryAnswerTravelsAsAFlagAndIsKeptWhole(t *testing.T) {
 	}
 }
 
+func TestAnAnswerIsReadByTheCharsetItNames(t *testing.T) {
+	history, _, executor, notifier := newHistory(t)
+	executor.response = domain.Response{
+		Status: 200, ContentType: "text/html; charset=windows-1251", Body: "\xcf\xf0\xe8\xe2\xe5\xf2",
+	}
+	if _, err := sendNow(t.Context(), history, input()); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	finished := notifier.waitFor(t, TopicRequestFinished).(RequestFinished)
+	body, err := history.Body(t.Context(), finished.ID, domain.SideResponse)
+	if err != nil || body.Binary || body.Inline != "Привет" {
+		t.Errorf("body = %+v, %v; want the text", body, err)
+	}
+	for _, contentType := range []string{"text/html", "text/html; charset=nonsense", "image/png"} {
+		if got := decodedText(contentType, "\xcf\x00"); got != "\xcf\x00" {
+			t.Errorf("%s: %q, want the bytes left alone", contentType, got)
+		}
+	}
+}
+
 func TestResponsePreviewUsesStoredBytes(t *testing.T) {
 	png := "\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"
 	video := "\x00\x00\x00\x18ftypisom\x00\x00\x00\x00isommp42" + strings.Repeat("\xff", 300)

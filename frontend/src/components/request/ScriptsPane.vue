@@ -49,6 +49,7 @@ watch(
 <template>
   <div class="fields">
     <ScriptsEditor
+      own-request
       v-model:pre="pre"
       v-model:post="post"
       :pre-placeholder="inherited('pre') || t('request.body.prePlaceholder')"

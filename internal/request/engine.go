@@ -329,7 +329,7 @@ func (e *Engine) hops(ctx context.Context, spec Request, cfg EngineConfig) *hopJ
 	if e.jar == nil || spec.Workspace == "" || !cfg.Requests.Cookies {
 		return nil
 	}
-	return &hopJar{jar: e.jar, workspace: spec.Workspace, ctx: ctx}
+	return newHopJar(ctx, e.jar, spec)
 }
 
 // readBody finishes a response with its body, cut at the size limit.

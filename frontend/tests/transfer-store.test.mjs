@@ -98,12 +98,12 @@ test('an export that lost an authorization is announced as a warning', async () 
   assert.equal(await transfer.exportSave('id', 'openapi', false), true)
   globalThis.transferService.Export = async () => ({ file: 'shop.yaml', authLeftOut: 2 })
   assert.equal(await transfer.exportSave('id', 'openapi', false), true)
-  await transfer.copy('text', 'copied', 1)
+  await transfer.copy('text', 'copied', { authLeftOut: 1, requestsLeftOut: 2 })
 
   assert.deepEqual(globalThis.toasts, [
     ['transfer.saved'],
     ['transfer.saved · transfer.authLeftOut', 'error'],
-    ['copied · transfer.authLeftOut', 'error'],
+    ['copied · transfer.requestsLeftOut · transfer.authLeftOut', 'error'],
   ])
 })
 

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { prettyJson } from '../../lib/json'
+import { isJsonNumber } from '../../lib/jsonNumber'
 import { childPath } from '../../lib/jsonTree'
 import type { InlineReadings } from '../../lib/reading'
 import { resourceKey, resourceLabel, type Resource, type Relationship } from '../../lib/jsonapi'
@@ -59,7 +60,7 @@ const relationships = computed<[string, Relationship][]>(() =>
 function valueClass(v: unknown): string {
   if (v === null) return 'null'
   if (typeof v === 'string') return 'str'
-  if (typeof v === 'number') return 'num'
+  if (isJsonNumber(v)) return 'num'
   if (typeof v === 'boolean') return 'bool'
   return ''
 }

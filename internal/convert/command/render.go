@@ -104,6 +104,17 @@ func (in commandInput) uploadsOmitted() []Omission {
 	return out
 }
 
+// bodyOmitted is what a notation says that sends no body with the request's method.
+func (in commandInput) bodyOmitted() []Omission {
+	if in.isUpload() {
+		return in.uploadsOmitted()
+	}
+	if in.text != "" {
+		return []Omission{{Kind: OmissionBody}}
+	}
+	return nil
+}
+
 // Render writes a request out as a command, and says what the notation could not carry. An
 // upload is the one thing it names rather than dropping in silence.
 func Render(format Format, seed Request) (string, []Omission) {

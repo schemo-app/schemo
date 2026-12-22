@@ -2058,9 +2058,9 @@ func TestADeviceThatNeverReadTheHistoryReadsASnapshotOfItsWindow(t *testing.T) {
 		t.Fatalf("round: %v", err)
 	}
 
-	if len(server.listed) != 1 || server.listed[0].limit != domain.HistoryKeepCount ||
+	if len(server.listed) != 1 || server.listed[0].limit != domain.HistoryWindow ||
 		server.listed[0].from != 1_000_000_000_000-7*24*3600*1000 {
-		t.Errorf("read %+v, want one page of the window: as many as it keeps, as far back as it goes",
+		t.Errorf("read %+v, want one page of the window: as many as it reads at once, as far back as it goes",
 			server.listed)
 	}
 	// The log is asked once, for how far it stands, and not replayed.

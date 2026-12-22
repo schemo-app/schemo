@@ -1,3 +1,4 @@
+import { isJsonNumber } from './jsonNumber'
 import type { JsonNode } from './jsonTree'
 
 export interface TableColumn {
@@ -11,7 +12,7 @@ export interface TableSort {
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !isJsonNumber(value)
 }
 
 /** Keys are collected from every item, including fields absent from the first object. */
@@ -69,7 +70,7 @@ function compareValues(left: unknown, right: unknown): number {
     const leftEmpty = left === undefined || left === null
     const rightEmpty = right === undefined || right === null
     if (leftEmpty || rightEmpty) return Number(leftEmpty) - Number(rightEmpty)
-    if (typeof left === 'number' && typeof right === 'number') return left - right
+    if (isJsonNumber(left) && isJsonNumber(right)) return Number(left) - Number(right)
     if (typeof left === 'boolean' && typeof right === 'boolean') return Number(left) - Number(right)
     return cellText(left).localeCompare(cellText(right), undefined, { numeric: true })
 }

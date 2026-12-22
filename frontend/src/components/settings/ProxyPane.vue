@@ -95,7 +95,7 @@ const { probing, probe, destination, test, probeLine } = useProxyProbe()
       <div class="card-block">
         <span class="address">
           <span class="protocol">
-            <select :value="protocol" @change="pickProtocol(($event.target as HTMLSelectElement).value)">
+            <select :value="protocol" :aria-label="t('settings.proxy.protocol')" @change="pickProtocol(($event.target as HTMLSelectElement).value)">
               <option v-for="one in protocols" :key="one" :value="one">{{ one }}</option>
             </select>
             <Icon name="ChevronDown" :size="9" :stroke-width="2.6" />
@@ -107,6 +107,7 @@ const { probing, probe, destination, test, probeLine } = useProxyProbe()
             autocorrect="off"
             autocapitalize="off"
             placeholder="proxy.example.com"
+            :aria-label="t('settings.proxy.host')"
             @keydown.enter="!isComposing($event) && commitHost()"
             @blur="commitHost"
           />
@@ -118,6 +119,7 @@ const { probing, probe, destination, test, probeLine } = useProxyProbe()
             autocorrect="off"
             autocapitalize="off"
             :placeholder="String(proxy.defaultPort)"
+            :aria-label="t('settings.proxy.port')"
             @keydown.enter="!isComposing($event) && commitPort()"
             @blur="commitPort"
           />

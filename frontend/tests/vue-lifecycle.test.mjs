@@ -851,7 +851,7 @@ test('a node saved while its tab closes is not adopted by the closed tab', async
 
 test('collection changes cancel old reads instead of rendering their rows', async (context) => {
   const older = deferred()
-  ports.collections = reactive({ collectionId: 'old', tree: [{ id: 'old' }, { id: 'new' }], lastRun: null })
+  ports.collections = reactive({ collectionId: 'old', tree: [{ id: 'old' }, { id: 'new' }], lastRuns: {}, loadLastRun() {} })
   ports.publications = { mark() {}, markOf: () => null }
   ports.transfer = {}
   ports.workspaces = {}
@@ -869,7 +869,10 @@ test('collection changes cancel old reads instead of rendering their rows', asyn
 test('collection overview opens before the run history binding is needed', async (context) => {
   const lastRun = { id: 'latest', collectionId: 'catalogue', finishedAt: 1 }
   const requested = []
-  ports.collections = reactive({ collectionId: 'catalogue', tree: [{ id: 'catalogue' }], lastRun })
+  const asked = []
+  ports.collections = reactive({
+    collectionId: 'catalogue', tree: [{ id: 'catalogue' }], lastRuns: { catalogue: lastRun }, loadLastRun: id => asked.push(id),
+  })
   ports.publications = { mark() {}, markOf: () => null }
   ports.transfer = {}
   ports.workspaces = {}
@@ -889,13 +892,14 @@ test('collection overview opens before the run history binding is needed', async
   await settle()
   assert.deepEqual(requested, ['catalogue'])
   assert.equal(rendered(root, 'CollectionRuns').props.run.id, lastRun.id)
+  assert.deepEqual(asked, ['catalogue'])
   assert.deepEqual(ports.notices, [])
 })
 
 test('an inherited publication notice opens the parent settings and follows publication state', async (context) => {
   const publication = ref(null)
   let opened = 0
-  ports.collections = reactive({collectionId: 'folder', tree: [{id: 'folder', parentId: 'catalog'}]})
+  ports.collections = reactive({collectionId: 'folder', tree: [{id: 'folder', parentId: 'catalog'}], lastRuns: {}, loadLastRun() {}})
   ports.publications = {
     mark() {},
     markOf: () => publication.value,

@@ -3,6 +3,7 @@ package postman
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"schemo/internal/domain"
@@ -138,11 +139,47 @@ type request struct {
 // field is a key and a value, as Postman writes headers, query parameters and form rows. A row the
 // file marks disabled is kept disabled: it is a thing about the request, not a comment.
 type field struct {
-	Key         string `json:"key"`
-	Value       string `json:"value,omitempty"`
-	Disabled    bool   `json:"disabled,omitzero"`
-	Src         string `json:"src,omitempty"`
-	Description *text  `json:"description,omitempty"`
+	Key         string  `json:"key"`
+	Value       string  `json:"value,omitempty"`
+	Type        string  `json:"type,omitempty"`
+	Disabled    bool    `json:"disabled,omitzero"`
+	Src         sources `json:"src,omitempty"`
+	Description *text   `json:"description,omitempty"`
+}
+
+// The types of a form row. Files assembled by hand leave the type out and are told by their path.
+const (
+	rowText = "text"
+	rowFile = "file"
+)
+
+func (f field) isFile() bool {
+	return f.Type == rowFile || (f.Type == "" && len(f.Src) > 0)
+}
+
+// sources are the paths of a form row: one string, a list when the row takes several files, and
+// null or an empty list when none was chosen.
+type sources []string
+
+func (s *sources) UnmarshalJSON(data []byte) error {
+	var paths []string
+	if len(data) > 0 && data[0] == '"' {
+		paths = make([]string, 1)
+		if err := json.Unmarshal(data, &paths[0]); err != nil {
+			return err
+		}
+	} else if err := json.Unmarshal(data, &paths); err != nil {
+		return err
+	}
+	*s = slices.DeleteFunc(paths, func(path string) bool { return path == "" })
+	return nil
+}
+
+func (s sources) MarshalJSON() ([]byte, error) {
+	if len(s) == 1 {
+		return json.Marshal(s[0])
+	}
+	return json.Marshal([]string(s))
 }
 
 // url is a string in some files and an object in others, which is why it reads itself: Postman

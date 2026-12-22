@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"schemo/frontend/src/i18n"
 	"schemo/internal/domain"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -876,5 +877,90 @@ func TestLocalizedDescriptionHeadings(t *testing.T) {
 				t.Errorf("prose = %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+// A key written out in a request is as public on a page as one kept in a variable.
+func TestAPageLeavesOutCredentialsWrittenInRequests(t *testing.T) {
+	tree := published()
+	tree.Items = []domain.CollectionNode{
+		{ID: "query", Name: "Query", Method: "GET", URL: "{{baseUrl}}/a?page=2&api_key=LIVE1#access_token=LIVE2",
+			Params: []domain.Row{{Name: "page", Value: "2", Enabled: true}, {Name: "api_key", Value: "LIVE1", Enabled: true}}},
+		{ID: "form", Name: "Form", Method: "POST", URL: "{{baseUrl}}/b", BodyKind: domain.BodyForm,
+			Form: []domain.FormRow{{Name: "user", Value: "ann", Enabled: true}, {Name: "password", Value: "LIVE3", Enabled: true}}},
+		{ID: "json", Name: "JSON", Method: "POST", URL: "{{baseUrl}}/c", BodyKind: domain.BodyJSON,
+			Body:      `{"user": {{id}}, "deep": [{"clientSecret": "LIVE\"4"}], "credentials": {"a": ["LIVE5"]}, "monkey": "kept"}`,
+			Responses: []domain.ResponseExample{{Status: 200, Name: "OK", Body: "{\n  \"token\": \"LIVE6\",\n  \"id\": 7\n}"}}},
+		{ID: "text", Name: "Text", Method: "POST", URL: "{{baseUrl}}/d", BodyKind: domain.BodyRaw, Body: "user=ann&pwd=LIVE7"},
+	}
+	snapshot, report := treeWith(t, tree)
+	document, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(document, []byte("LIVE")) {
+		t.Fatalf("the page carries a credential: %s", document)
+	}
+
+	endpoints := snapshot.Collection.Groups[0].Endpoints
+	for index, want := range []string{"", "user=ann&password=",
+		`{"user": {{id}}, "deep": [{"clientSecret": ""}], "credentials": "", "monkey": "kept"}`, "user=ann&pwd="} {
+		if body := endpoints[index].Body; body != nil && body.Example != want {
+			t.Errorf("example %d = %q, want %q", index, body.Example, want)
+		}
+	}
+	if !strings.HasSuffix(endpoints[0].Path, "/a?page=2&api_key=#access_token=") {
+		t.Errorf("path = %q, want its other parts kept", endpoints[0].Path)
+	}
+	if want := "{\n  \"token\": \"\",\n  \"id\": 7\n}"; endpoints[2].Responses[0].Body != want {
+		t.Errorf("response = %q, want %q", endpoints[2].Responses[0].Body, want)
+	}
+
+	var named []string
+	for _, hidden := range report.Hidden {
+		named = append(named, hidden.Name)
+	}
+	for _, name := range []string{"api_key", "access_token", "password", "clientSecret", "credentials", "token", "pwd"} {
+		if !slices.Contains(named, name) {
+			t.Errorf("the report names %q, want %q among them", named, name)
+		}
+	}
+}
+
+func TestAFormOfAPageComesBackAsAForm(t *testing.T) {
+	tree := published()
+	tree.Items = []domain.CollectionNode{
+		{ID: "form", Name: "Form", Method: "POST", URL: "{{baseUrl}}/a", BodyKind: domain.BodyForm,
+			Form: []domain.FormRow{{Name: "user name", Value: "a&b", Enabled: true}, {Name: "note", Value: "x=y", Enabled: true}}},
+		{ID: "json", Name: "JSON", Method: "POST", URL: "{{baseUrl}}/b", BodyKind: domain.BodyJSON, Body: `{"a=b": 1}`},
+	}
+	snapshot, _ := treeWith(t, tree)
+	document, err := AsDocument(shipped(t, snapshot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	form, body := document.Collections[0].Items[0], document.Collections[0].Items[1]
+	if form.BodyKind != domain.BodyForm || len(form.Form) != 2 || form.Form[0].Name != "user name" ||
+		form.Form[0].Value != "a&b" || form.Form[1].Value != "x=y" {
+		t.Errorf("form = %s %+v, want its rows", form.BodyKind, form.Form)
+	}
+	if body.BodyKind != domain.BodyJSON {
+		t.Errorf("a JSON body came back as %s", body.BodyKind)
+	}
+}
+
+// The parameter list is every row there is; the address says which of them a request goes out with.
+func TestASwitchedOffRowOfAPageComesBackSwitchedOff(t *testing.T) {
+	tree := published()
+	tree.Items = []domain.CollectionNode{{ID: "a", Name: "A", Method: "GET", URL: "{{baseUrl}}/a?on=1",
+		Params: []domain.Row{{Name: "on", Value: "1", Enabled: true}, {Name: "off", Value: "2"}}}}
+	snapshot, _ := treeWith(t, tree)
+	document, err := AsDocument(shipped(t, snapshot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := document.Collections[0].Items[0].Params
+	if len(rows) != 2 || !rows[0].Enabled || rows[1].Enabled {
+		t.Errorf("rows = %+v, want the second one off", rows)
 	}
 }

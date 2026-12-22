@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -74,7 +75,7 @@ func socksDial(proxy domain.ProxySettings) func(context.Context, string, string)
 	proxied := socksThrough(proxy.Address(), proxy.User, proxy.Password)
 	kept := bypassOf(proxy)
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if kept(addr) {
+		if kept(&url.URL{Scheme: "https", Host: addr}) {
 			return direct.DialContext(ctx, network, addr)
 		}
 		conn, err := proxied(ctx, network, addr)
@@ -100,16 +101,32 @@ func socksAuth(user, password string) *xproxy.Auth {
 	return &xproxy.Auth{User: user, Password: password}
 }
 
-func bypassOf(proxy domain.ProxySettings) func(addr string) bool {
+// bypassOf is whether an address goes straight out past a proxy set by hand: only one on its list does.
+func bypassOf(proxy domain.ProxySettings) func(target *url.URL) bool {
 	byURL := (&httpproxy.Config{
-		HTTPProxy:  "socks5://" + proxy.Address(),
-		HTTPSProxy: "socks5://" + proxy.Address(),
+		HTTPProxy:  "http://proxy",
+		HTTPSProxy: "http://proxy",
 		NoProxy:    strings.Join(proxy.Bypass, ","),
 	}).ProxyFunc()
-	return func(addr string) bool {
-		held, err := byURL(&url.URL{Scheme: "https", Host: addr})
+	return func(target *url.URL) bool {
+		if domain.LoopbackHost(target.Hostname()) {
+			return listsLoopback(proxy.Bypass, target)
+		}
+		held, err := byURL(target)
 		return err == nil && held == nil
 	}
+}
+
+// listsLoopback reads the list for a local address itself: httpproxy sends every one of them straight
+// out without looking, and a debugging proxy is there to see just those requests.
+func listsLoopback(bypass []string, target *url.URL) bool {
+	name := target.Hostname()
+	return slices.ContainsFunc(bypass, func(entry string) bool {
+		if _, subnet, err := net.ParseCIDR(entry); err == nil {
+			return subnet.Contains(net.ParseIP(name))
+		}
+		return entry == "*" || strings.EqualFold(entry, target.Host) || strings.EqualFold(strings.Trim(entry, "[]"), name)
+	})
 }
 
 func (c EngineConfig) withDefaults() EngineConfig {
@@ -161,12 +178,17 @@ func proxyOf(proxy domain.ProxySettings) func(*http.Request) (*url.URL, error) {
 			// who has just switched to it and typed nothing means.
 			return nil
 		}
-		byURL := (&httpproxy.Config{
-			HTTPProxy:  address,
-			HTTPSProxy: address,
-			NoProxy:    strings.Join(proxy.Bypass, ","),
-		}).ProxyFunc()
-		return func(req *http.Request) (*url.URL, error) { return byURL(req.URL) }
+		through, err := url.Parse(address)
+		if err != nil {
+			return func(*http.Request) (*url.URL, error) { return nil, err }
+		}
+		bypassed := bypassOf(proxy)
+		return func(req *http.Request) (*url.URL, error) {
+			if bypassed(req.URL) {
+				return nil, nil
+			}
+			return through, nil
+		}
 	}
 	return http.ProxyFromEnvironment
 }

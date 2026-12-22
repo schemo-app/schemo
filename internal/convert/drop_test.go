@@ -56,3 +56,27 @@ func TestPreviewPathRejectsUnreadableOrInvalidFiles(t *testing.T) {
 		})
 	}
 }
+
+// Editors on Windows put a byte order mark before the document, which JSON does not allow.
+func TestEveryFormatIsReadBehindAByteOrderMark(t *testing.T) {
+	for format, text := range map[string]string{
+		"schemo":  `{"schemo":"1.0","collections":[{"name":"Ledger","requests":[],"collections":[]}]}`,
+		"postman": postmanFile,
+		"openapi": "{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"Ledger\"},\n\t\"paths\":{\"/a\":{\"get\":{}}}}",
+		"insomnia": `{"_type":"export","__export_format":4,"resources":[
+			{"_id":"wrk_1","_type":"workspace","name":"Ledger"},
+			{"_id":"req_1","_type":"request","parentId":"wrk_1","name":"One","method":"GET","url":"https://api.example.com"}]}`,
+		"har": `{"log":{"version":"1.2","entries":[{"request":{"method":"GET","url":"https://api.example.com"}}]}}`,
+	} {
+		t.Run(format, func(t *testing.T) {
+			h := newHarness(t)
+			marked := string(utf8BOM) + text
+			if _, err := h.transfer.PreviewPath(t.Context(), format, h.file("marked.json", marked)); err != nil {
+				t.Errorf("PreviewPath = %v", err)
+			}
+			if _, err := h.transfer.PreviewText(t.Context(), format, marked, ""); err != nil {
+				t.Errorf("PreviewText = %v", err)
+			}
+		})
+	}
+}

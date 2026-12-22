@@ -19,7 +19,8 @@ import * as domain$0 from "../domain/models.js";
 import * as $models from "./models.js";
 
 /**
- * Body is a record body as the window reads it: the text, or only the flag for a binary one.
+ * Body is a record body as the window reads it: the text, or only the flag for a binary one. An answer
+ * that names its charset is read by it.
  */
 export function Body(id: string, side: domain$0.BodySide): $CancellablePromise<domain$0.BodyRef> {
     return $Call.ByID(1903354030, id, side);

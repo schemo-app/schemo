@@ -3,6 +3,7 @@ package har
 import (
 	"errors"
 	"os"
+	"slices"
 	"testing"
 
 	"schemo/internal/domain"
@@ -141,4 +142,63 @@ func TestImportNamesTheCollectionTheSameEveryTime(t *testing.T) {
 	if got := doc.Collections[0].Name; got != "Imported from HAR" {
 		t.Errorf("name = %q, want the constant", got)
 	}
+}
+
+// A multipart body recorded as text alone is read by its boundary, which is how this app's own
+// export writes one.
+func TestAMultipartBodyTravelsAsText(t *testing.T) {
+	entry := sample()
+	entry.Record.RequestHeaders = []domain.HeaderPair{
+		{Name: "Content-Type", Value: "multipart/form-data; boundary=XX"},
+	}
+	entry.RequestBody = "--XX\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nline one\r\nline two\r\n" +
+		"--XX\r\nContent-Disposition: form-data; name=\"logo\"; filename=\"logo.png\"\r\n" +
+		"Content-Type: image/png\r\n\r\n\r\n--XX--\r\n"
+	doc := reread(t, entry)
+
+	got := doc.Collections[0].Items[0]
+	want := []domain.FormRow{
+		{Name: "note", Value: "line one\r\nline two", Enabled: true},
+		{Name: "logo", File: true, Enabled: true},
+	}
+	if got.BodyKind != domain.BodyForm || got.Body != "" || !slices.Equal(got.Form, want) {
+		t.Errorf("request = %+v, want the form %+v", got, want)
+	}
+	if !slices.Contains(doc.Skipped, domain.Skip{Code: domain.CodeSkippedBinaryFile, Count: 1}) {
+		t.Errorf("skipped = %+v, want the file counted", doc.Skipped)
+	}
+}
+
+// A multipart text that does not come apart is kept as it was sent rather than read as an empty form.
+func TestAMultipartBodyThatDoesNotReadStaysText(t *testing.T) {
+	part := "--XX\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nhello"
+	for name, sent := range map[string]struct{ contentType, text string }{
+		"no boundary":   {"multipart/form-data", part + "\r\n--XX--\r\n"},
+		"cut short":     {"multipart/form-data; boundary=XX", part},
+		"another text":  {"multipart/form-data; boundary=XX", "hello"},
+		"unnamed parts": {"multipart/form-data; boundary=XX", "--XX\r\n\r\nhello\r\n--XX--\r\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			entry := sample()
+			entry.Record.RequestHeaders = []domain.HeaderPair{{Name: "Content-Type", Value: sent.contentType}}
+			entry.RequestBody = sent.text
+			got := reread(t, entry).Collections[0].Items[0]
+			if got.Body != sent.text || got.BodyKind != domain.BodyRaw || len(got.Form) != 0 {
+				t.Errorf("request = %+v, want the text as it was sent", got)
+			}
+		})
+	}
+}
+
+func reread(t *testing.T, entry Entry) domain.Document {
+	t.Helper()
+	data, err := Export("Schemo", "2.4.0", []Entry{entry})
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	doc, err := Import(data)
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	return doc
 }

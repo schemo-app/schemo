@@ -3,6 +3,7 @@ package command_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -253,6 +254,64 @@ func TestCurlIsToldToReadTheAddressAsWritten(t *testing.T) {
 		}
 		if back := command.Parse(text); back.Kind != command.KindOK || back.Request.URL != address {
 			t.Errorf("%q is read back as %+v", text, back)
+		}
+	}
+}
+
+func TestParseReadsTheEscapesOfAnAnsiString(t *testing.T) {
+	for written, want := range map[string]string{
+		`\x41\x7a!`:            "Az!",
+		`\xC3\xA9`:             "é",
+		`\101\60a`:             "A0a",
+		`\u00e9\u41 b`:         "éA b",
+		`\uD83D\uDE00`:         "\U0001F600",
+		`\U0001F600\U41 b`:     "\U0001F600A b",
+		`\uD83D!`:              "\uFFFD!",
+		`\uD83D\u0041`:         "\uFFFDA",
+		`\e[0m\'\"\\\?`:        "\x1b[0m'\"\\?",
+		`it\u0027s \u{ \x \ug`: "it's u{ x ug",
+	} {
+		got := command.Parse(`curl https://api.example.com/ --data-raw $'` + written + `'`)
+		if got.Kind != command.KindOK || got.Request.Body != want {
+			t.Errorf("%s is read as %q (%s), want %q", written, got.Request.Body, got.Kind, want)
+		}
+	}
+}
+
+func TestParseReadsTheFlagsThatShapeTheRequest(t *testing.T) {
+	const address = "https://sts.eu-west-1.amazonaws.com/a"
+	for _, tc := range []struct {
+		flags, url, header, value string
+	}{
+		{`--url-query 'q=x y' --url-query +b=%20`, address + "?q=x%20y&b=%20", "", ""},
+		{`-G -d a=1 --url-query b=2`, address + "?a=1&b=2", "", ""},
+		{`-e https://example.com/`, address, "Referer", "https://example.com/"},
+		{`--referer 'https://example.com/;auto'`, address, "Referer", "https://example.com/"},
+		{`-r 0-99`, address, "Range", "bytes=0-99"},
+		{`--range 0-99`, address, "Range", "bytes=0-99"},
+	} {
+		got := command.Parse("curl " + tc.flags + " " + address)
+		if got.Kind != command.KindOK || got.Request.URL != tc.url || got.Request.Method != "GET" ||
+			domain.HeaderValue(got.Request.Headers, tc.header) != tc.value {
+			t.Errorf("Parse(%s) = %+v, want %s with %s: %s", tc.flags, got, tc.url, tc.header, tc.value)
+		}
+	}
+}
+
+// The signature flag names the provider and maybe the region and the service; curl reads the rest
+// off the host, and the login is the key pair.
+func TestParseReadsAnAWSSignature(t *testing.T) {
+	for flags, want := range map[string]*domain.Auth{
+		"-u id:secret --aws-sigv4 aws:amz:us-east-1:s3": new(domain.NewAuth(domain.AuthAWS).
+			With("accessKeyId", "id").With("secretAccessKey", "secret").With("region", "us-east-1").With("service", "s3")),
+		"-u id:secret --aws-sigv4 aws:amz": new(domain.NewAuth(domain.AuthAWS).
+			With("accessKeyId", "id").With("secretAccessKey", "secret").With("region", "eu-west-1").With("service", "sts")),
+		"-u id:secret --aws-sigv4 osc": nil,
+		"--aws-sigv4 aws:amz":          nil,
+	} {
+		got := command.Parse("curl " + flags + " https://sts.eu-west-1.amazonaws.com/a")
+		if got.Kind != command.KindOK || !reflect.DeepEqual(got.Request.Auth, want) {
+			t.Errorf("Parse(%s) = %+v with %+v, want %+v", flags, got, got.Request.Auth, want)
 		}
 	}
 }

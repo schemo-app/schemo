@@ -13,7 +13,7 @@ import { History } from '../../../bindings/schemo/internal/request'
 import { System } from '../../../bindings/schemo/internal/app'
 import { useSetting, useSettings, type SettingsPatch } from '../../composables/useSettings'
 import { useSheetNotice } from '../../composables/useSheetNotice'
-import { formatBytes, t } from '../../i18n'
+import { formatBytes, formatNumber, t } from '../../i18n'
 import { isComposing } from '../../lib/keys'
 
 // How the app sends what a person asks and what it keeps of it. Every field is committed as it is
@@ -30,6 +30,9 @@ const retentions = computed(() => [
 ])
 
 const retention = useSetting('historyRetention')
+
+// What Go keeps whatever the term is: `domain.HistoryKeepCount`, for the sent and the captured apart.
+const KEPT_RECORDS = 2000
 
 const versions = computed(() => [
   { value: HTTPVersion.HTTPAuto, label: t('settings.httpAuto') },
@@ -61,16 +64,17 @@ async function setRequests(patch: SettingsPatch['requests']) {
   await write({ requests: patch })
 }
 
+// A text that is no number, or the number there already is, gives way to the stored one.
 function commitTimeout() {
-  const seconds = Number.parseInt(timeout.value.trim() || '0', 10)
-  if (!Number.isFinite(seconds) || seconds === sent.value.timeout) return
-  void setRequests({ timeout: seconds })
+  const seconds = Number(timeout.value.trim())
+  if (!Number.isInteger(seconds) || seconds === sent.value.timeout) syncNumbers()
+  else void setRequests({ timeout: seconds })
 }
 
 function commitHops() {
-  const wanted = Number.parseInt(hops.value.trim() || '0', 10)
-  if (!Number.isFinite(wanted) || wanted === sent.value.maxRedirects) return
-  void setRequests({ maxRedirects: wanted })
+  const wanted = Number(hops.value.trim())
+  if (!Number.isInteger(wanted) || wanted === sent.value.maxRedirects) syncNumbers()
+  else void setRequests({ maxRedirects: wanted })
 }
 
 // The name the app goes by when nobody has written another: Go's answer, shown as the field's own
@@ -204,7 +208,7 @@ onMounted(() => {
     </SettingsSection>
 
     <SettingsSection :label="t('settings.sec.history')" :note="t('settings.historyNote')">
-      <SettingsRow :title="t('settings.retention')">
+      <SettingsRow :title="t('settings.retention')" :note="t('settings.retentionNote', { n: formatNumber(KEPT_RECORDS, 0) })">
         <Segment size="sm"
           :grow="false" :options="retentions" :value="retention" @pick="changeRetention" />
       </SettingsRow>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import IconButton from '../ui/IconButton.vue'
 import Icon from '../ui/Icon.vue'
 import FileDrop from '../ui/FileDrop.vue'
@@ -19,6 +19,7 @@ import { BodyKind, RowKind, type FormRow, type SchemaField } from '../../../bind
 import { useIndent } from '../../composables/useIndent'
 import { fileName } from '../../lib/format'
 import { isComposing } from '../../lib/keys'
+import { findAll } from '../../lib/textSearch'
 
 // The body, as the pane draws it: the one section whose subject is a format rather than a list. Five
 // branches in one file, because they share every style below and are never used apart.
@@ -69,11 +70,11 @@ const findInput = useTemplateRef<HTMLInputElement>('findInput')
 
 // Selects a stretch of the text and scrolls to it. The editor is as tall as its text, so the
 // nearest scrolling ancestor moves.
-async function showSpan(span: BodySpan) {
+async function showSpan(span: BodySpan, focus = true) {
   await nextTick()
   const textarea = area.value
   if (!textarea) return
-  textarea.focus({ preventScroll: true })
+  if (focus) textarea.focus({ preventScroll: true })
   textarea.setSelectionRange(span.start, span.end)
 
   const line = textarea.value.slice(0, span.start).split('\n').length - 1
@@ -111,17 +112,48 @@ async function toggleFind() {
   findInput.value?.focus()
 }
 
-// A find that reports nothing is a find that did nothing: the selection stays where the caret was,
-// which is where the user will look for the text themselves.
-function find() {
+const found = computed(() => (findOpen.value ? findAll(source.body, findText.value) : []))
+const foundAt = ref(0)
+const foundLabel = computed(() => {
+  if (!findText.value) return ''
+  return found.value.length ? `${foundAt.value + 1} / ${found.value.length}` : t('response.text.noMatches')
+})
+
+// The caret stays in the search field, so Enter goes on to the next match and Shift+Enter back.
+function goTo(index: number) {
+  const count = found.value.length
+  foundAt.value = count ? (index + count) % count : 0
+  const match = found.value[foundAt.value]
+  if (match) void showSpan({ start: match.from, end: match.to }, false).then(showMark)
+}
+
+// A field without the focus draws no selection, so the match is marked under the text, which scrolls
+// sideways by itself.
+const mark = useTemplateRef<HTMLElement>('mark')
+const scrolled = ref(0)
+const marked = computed(() => {
+  const match = found.value[foundAt.value]
+  return match && { before: source.body.slice(0, match.from), text: source.body.slice(match.from, match.to) }
+})
+
+function showMark() {
   const textarea = area.value
-  const needle = findText.value
-  if (!textarea || needle === '') return
-  const from = textarea.selectionEnd ?? 0
-  const at = textarea.value.indexOf(needle, from) >= 0 ? textarea.value.indexOf(needle, from) : textarea.value.indexOf(needle)
-  if (at < 0) return
-  textarea.focus()
-  textarea.setSelectionRange(at, at + needle.length)
+  if (!textarea || !mark.value) return
+  const at = mark.value.offsetLeft
+  if (at < textarea.scrollLeft || at + mark.value.offsetWidth > textarea.scrollLeft + textarea.clientWidth) {
+    textarea.scrollLeft = at - textarea.clientWidth / 3
+  }
+}
+
+watch(findText, () => goTo(0))
+watch(found, (now) => {
+  if (foundAt.value >= now.length) foundAt.value = 0
+})
+
+function closeFind() {
+  const match = found.value[foundAt.value]
+  findOpen.value = false
+  if (match) void showSpan({ start: match.from, end: match.to })
 }
 
 function patch(id: string, patch: Record<string, unknown>) {
@@ -136,7 +168,7 @@ const formEl = useTemplateRef<HTMLElement>('formEl')
 
 // The fields of the form are dragged into their order the way the parameters are: the body is sent
 // in the order the rows stand.
-const { press, states } = useRowOrder({
+const { press, step, states } = useRowOrder({
   rows: () => source.form,
   table: formEl,
   move: (id, position) => source.moveRow(RowKind.RowForm, id, position),
@@ -190,12 +222,14 @@ async function pickBody() {
           v-model="findText"
           class="find-input"
           :placeholder="t('request.body.findInBody')"
+          :aria-label="t('request.body.findInBody')"
           spellcheck="false"
           autocorrect="off"
           autocapitalize="off"
-          @keydown.enter.prevent="!isComposing($event) && find()"
-          @keydown.esc="findOpen = false"
+          @keydown.enter.prevent="!isComposing($event) && goTo(foundAt + ($event.shiftKey ? -1 : 1))"
+          @keydown.esc="closeFind"
         />
+        <span v-if="findOpen && foundLabel" class="find-count" role="status">{{ foundLabel }}</span>
         <button v-if="canFormat" type="button" class="tool" @click="format">
           <Icon name="List" :size="14" />
           <span class="cap-line">{{ t('request.body.format') }}</span>
@@ -218,20 +252,24 @@ async function pickBody() {
       <div class="gutter mono" aria-hidden="true">
         <span v-for="n in lines" :key="n">{{ n }}</span>
       </div>
-      <textarea
-        ref="area"
-        :value="source.body"
-        class="editor mono"
-        :rows="Math.max(lines, 6)"
-        wrap="off"
-        :placeholder="kind === BodyKind.BodyRaw ? t('request.body.rawPlaceholder') : ''"
-        spellcheck="false"
-        autocorrect="off"
-        autocapitalize="off"
-        @keydown.tab.prevent="insert"
-        @input="onInput"
-        @blur="source.flush()"
-      ></textarea>
+      <div class="editor-box">
+        <div v-if="marked" class="editor-mark mono" :style="{ transform: `translateX(${-scrolled}px)` }" aria-hidden="true">{{ marked.before }}<mark ref="mark">{{ marked.text }}</mark></div>
+        <textarea
+          ref="area"
+          :value="source.body"
+          class="editor mono"
+          :rows="Math.max(lines, 6)"
+          wrap="off"
+          :placeholder="kind === BodyKind.BodyRaw ? t('request.body.rawPlaceholder') : ''"
+          spellcheck="false"
+          autocorrect="off"
+          autocapitalize="off"
+          @keydown.tab.prevent="insert"
+          @input="onInput"
+          @scroll="scrolled = ($event.target as HTMLTextAreaElement).scrollLeft"
+          @blur="source.flush()"
+        ></textarea>
+      </div>
     </div>
 
     <!-- The form is the same table as the parameters and headers: a row per field and an empty row
@@ -252,6 +290,7 @@ async function pickBody() {
         @rename="patch(row.id, { name: $event })"
         @remove="source.removeRow(RowKind.RowForm, row.id)"
         @grab="press($event, row.id, index)"
+        @step="step(row.id, $event)"
       >
         <FileDrop
           v-if="row.file"
@@ -368,6 +407,13 @@ async function pickBody() {
   font-size: var(--text-13);
 }
 
+.find-count {
+  @apply whitespace-nowrap text-text-tertiary;
+  margin-inline-end: 0.375rem;
+  font-size: var(--text-12);
+  font-variant-numeric: tabular-nums;
+}
+
 .find-input:focus {
   border-color: var(--accent);
 }
@@ -387,15 +433,34 @@ async function pickBody() {
   opacity: 0.7;
 }
 
-.editor {
-  @apply flex-1 min-w-0 border-0 outline-none resize-none p-0 bg-transparent;
+.editor-box {
+  @apply relative flex flex-1 min-w-0 overflow-hidden;
+}
+
+.editor,
+.editor-mark {
   font-family: var(--mono);
   font-size: var(--mono-size);
   line-height: 1.25rem;
-  color: var(--text);
   white-space: pre;
+}
+
+.editor {
+  @apply relative flex-1 min-w-0 border-0 outline-none resize-none p-0 bg-transparent;
+  color: var(--text);
   overflow-x: auto;
   overflow-y: hidden;
+}
+
+.editor-mark {
+  @apply absolute top-0 left-0 pointer-events-none;
+  color: transparent;
+}
+
+.editor-mark mark {
+  border-radius: 0.1875rem;
+  background: var(--hit);
+  color: transparent;
 }
 
 .editor::placeholder {

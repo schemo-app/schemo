@@ -144,6 +144,11 @@ function grab(event: PointerEvent, row: RailRow, index: number) {
   @apply bg-bg-hover;
 }
 
+/* The list clips what stands out of it, the first row's ring too. */
+.side-row:focus-visible {
+  outline-offset: -2px;
+}
+
 .side-row.row-carried {
   opacity: 0.6;
 }

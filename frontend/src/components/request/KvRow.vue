@@ -30,6 +30,8 @@ const emit = defineEmits<{
   rename: [value: string]
   remove: []
   grab: [event: PointerEvent]
+  /** The arrow keys on the handle: one place up or down. */
+  step: [by: number]
 }>()
 
 </script>
@@ -41,6 +43,9 @@ const emit = defineEmits<{
         type="button"
         class="kv-grip"
         :title="t('request.pane.reorder')"
+        :aria-label="t('request.pane.reorder')"
+        @keydown.up.prevent="emit('step', -1)"
+        @keydown.down.prevent="emit('step', 1)"
         @pointerdown="emit('grab', $event)"
       >
         <Icon name="GripVertical" :size="12" />

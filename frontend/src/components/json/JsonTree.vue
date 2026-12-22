@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, watchEffect } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import JsonRows from './JsonRows.vue'
 import JsonValueNote from './JsonValueNote.vue'
 import { isContainer, jsonValueView, type JsonNode } from '../../lib/jsonTree'
+import { useNodeSearch } from '../../composables/useNodeSearch'
 import type { InlineReadings } from '../../lib/reading'
 import { t, textOf } from '../../i18n'
 
@@ -23,6 +24,8 @@ const {
 const emit = defineEmits<{
   inspect: [path: string, event?: MouseEvent]
   toggle: [path: string]
+  reveal: [path: string]
+  stats: [stats: { count: number; index: number }]
 }>()
 
 const rows = computed(() => {
@@ -45,28 +48,23 @@ function view(node: JsonNode) {
   return jsonValueView(node, count)
 }
 
-const needle = computed(() => query.trim().toLowerCase())
+const list = useTemplateRef<{ show: (path: string) => Promise<void> }>('list')
 
-function matchesSearch(node: JsonNode): boolean {
-  const searched = needle.value
-  if (!searched) return false
-  if (String(node.key).toLowerCase().includes(searched)) return true
-  if (isContainer(node.kind)) return false
-  return String(node.value).toLowerCase().includes(searched)
-}
-
-/** How many rows the query found, counted over the whole document rather than its drawn part. */
-const found = computed(() => {
-  if (!needle.value) return 0
-  let count = 0
-  for (const node of nodes.values()) {
-    if (node.path !== '$' && matchesSearch(node)) count++
-  }
-  return count
+// The whole document is searched, not its drawn part: a match in a folded branch unfolds it.
+const { isHit, isCurrent, next, prev } = useNodeSearch({
+  nodes: () => nodes,
+  query: () => query,
+  matches: (node, needle) =>
+    String(node.key).toLowerCase().includes(needle) ||
+    (!isContainer(node.kind) && String(node.value).toLowerCase().includes(needle)),
+  show(node) {
+    emit('reveal', node.path)
+    void list.value?.show(node.path)
+  },
+  report: (stats) => emit('stats', stats),
 })
 
-const matches = defineModel<number>('matches', { default: 0 })
-watchEffect(() => (matches.value = found.value))
+defineExpose({ next, prev })
 
 function pick(node: JsonNode, event: MouseEvent) {
   if (event.detail > 1) return
@@ -87,10 +85,10 @@ const INK: Record<string, string> = {
 
 <template>
   <div class="json-tree">
-    <JsonRows :rows :row-height="1.75" :aria-label="textOf('response.views.tree')" v-slot="{ node }">
+    <JsonRows ref="list" :rows :row-height="1.75" :aria-label="textOf('response.views.tree')" v-slot="{ node }">
       <div
         class="tree-row"
-        :class="{ selected: node.path === selected, hit: matchesSearch(node) }"
+        :class="{ selected: node.path === selected, hit: isHit(node), current: isCurrent(node) }"
         :style="{ paddingInlineStart: `${0.75 + (node.depth - 1) * 1.125}rem`, '--guides': `${(node.depth - 1) * 1.125}rem` }"
         @click="pick(node, $event)"
         @dblclick="wantToggle(node)"
@@ -150,6 +148,10 @@ const INK: Record<string, string> = {
 
 .tree-row.hit {
   background-color: var(--hit);
+}
+
+.tree-row.current {
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .tree-caret {

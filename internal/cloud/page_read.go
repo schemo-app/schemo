@@ -132,6 +132,7 @@ func readEndpoint(from snapshotv1.Endpoint, position int64) domain.CollectionNod
 		Description: from.Description,
 		Deprecated:  deref(from.Deprecated),
 	}
+	sent := queryNames(from.Path)
 	for _, parameter := range from.Parameters {
 		name := strings.TrimSpace(parameter.Name)
 		if name == "" {
@@ -148,6 +149,8 @@ func readEndpoint(from snapshotv1.Endpoint, position int64) domain.CollectionNod
 			node.PathParams = append(node.PathParams, row)
 			continue
 		}
+		row.Enabled = sent[name] > 0
+		sent[name]--
 		node.Params = append(node.Params, row)
 	}
 	readBody(from.Body, &node)
@@ -165,6 +168,19 @@ func readEndpoint(from snapshotv1.Endpoint, position int64) domain.CollectionNod
 		})
 	}
 	return node
+}
+
+// queryNames counts the names in an address's query. A page lists every row of a request, and only the
+// address says which of them it goes out with.
+func queryNames(path string) map[string]int {
+	names := map[string]int{}
+	path, _, _ = strings.Cut(path, "#")
+	_, query, _ := strings.Cut(path, "?")
+	for pair := range strings.SplitSeq(query, "&") {
+		name, _, _ := strings.Cut(pair, "=")
+		names[strings.TrimSpace(unescaped(name))]++
+	}
+	return names
 }
 
 // addressOf prefixes the path with the base-address variable the imported environments define.
@@ -200,7 +216,7 @@ func formRows(from *snapshotv1.Body) []domain.FormRow {
 			files++
 		}
 	}
-	if files == 0 {
+	if files == 0 && !isFormText(from) {
 		return nil
 	}
 
@@ -222,6 +238,26 @@ func formRows(from *snapshotv1.Body) []domain.FormRow {
 		}
 	}
 	return rows
+}
+
+// isFormText is whether a body's example is the pairs of a form: they name the fields the page
+// declares, one after another. A JSON body declares its fields too, and never reads this way.
+func isFormText(from *snapshotv1.Body) bool {
+	declared := map[string]bool{}
+	for _, field := range from.Fields {
+		declared[field.Name] = true
+	}
+	example := strings.TrimSpace(from.Example)
+	if example == "" || len(declared) == 0 {
+		return false
+	}
+	for pair := range strings.SplitSeq(example, "&") {
+		name, _, paired := strings.Cut(pair, "=")
+		if !paired || !declared[unescaped(name)] {
+			return false
+		}
+	}
+	return true
 }
 
 func unescaped(text string) string {

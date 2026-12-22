@@ -427,10 +427,12 @@ test('finished collection runs supersede old reads and ignore other workspaces',
   store.applyRunFinished({ id: 'finished', collectionId: 'current', results: [] })
   old.resolve({ id: 'old', collectionId: 'current' })
   await loading
-  assert.equal(store.lastRun.id, 'finished')
+  assert.equal(store.lastRuns.current.id, 'finished')
+  store.applyRunFinished({ id: 'one', collectionId: 'current', nodeId: 'request', results: [] })
+  assert.equal(store.lastRuns.current.id, 'finished')
   store.reset()
   store.applyRunFinished({ id: 'late', collectionId: 'current' })
-  assert.equal(store.lastRun, null)
+  assert.deepEqual(store.lastRuns, {})
 })
 
 function setupRecords() {
@@ -1135,7 +1137,8 @@ test('a parameter edited as a row writes the address', async () => {
   assert.equal(draft.url.value, '/a?include=author,comments')
   draft.setUrl('/a?include=author,comments&w=1')
   assert.ok(draft.params.value.some(row => row.id === page.id && !row.enabled))
-  assert.equal(draft.params.value[0].id, include.id)
+  assert.deepEqual(draft.params.value.map(row => row.name), ['page[number]', 'include', 'w'])
+  assert.equal(draft.params.value[1].id, include.id)
 })
 
 test('sending sends the draft as it stands', async (context) => {

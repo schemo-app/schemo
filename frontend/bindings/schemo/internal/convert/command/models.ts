@@ -75,6 +75,11 @@ export enum OmissionKind {
      * OmissionUpload is a body a notation cannot write as a reference to a file.
      */
     OmissionUpload = "upload",
+
+    /**
+     * OmissionBody is a body the tool refuses to send with the request's method.
+     */
+    OmissionBody = "body",
 };
 
 /**
