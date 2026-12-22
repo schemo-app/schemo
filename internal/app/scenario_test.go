@@ -312,23 +312,17 @@ func TestAnAgentNeverSeesASecretValue(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	_ = listener.Close()
 	settings := domain.DefaultMCP()
-	settings.Enabled, settings.Port, settings.Token, settings.AllWorkspaces = true, port, "agent-token", true
+	settings.Enabled = true
 	device.MCP.Apply(settings)
 	t.Cleanup(func() { _ = device.MCP.ServiceShutdown() })
 
+	conn, err := net.Dial("unix", device.dir.MCPSocketPath())
+	if err != nil {
+		t.Fatal(err)
+	}
 	client := sdk.NewClient(&sdk.Implementation{Name: "agent", Version: "1"}, nil)
-	session, err := client.Connect(ctx, &sdk.StreamableClientTransport{
-		Endpoint:             fmt.Sprintf("http://127.0.0.1:%d/mcp", port),
-		HTTPClient:           &http.Client{Transport: bearer("agent-token")},
-		DisableStandaloneSSE: true,
-	}, nil)
+	session, err := client.Connect(ctx, &sdk.IOTransport{Reader: conn, Writer: conn}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,14 +341,6 @@ func TestAnAgentNeverSeesASecretValue(t *testing.T) {
 			t.Fatalf("%s answered %s", name, answer)
 		}
 	}
-}
-
-type bearer string
-
-func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
-	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+string(b))
-	return http.DefaultTransport.RoundTrip(r)
 }
 
 // A collection run goes out through the same draft and history as the window's own send: tokens

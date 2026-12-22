@@ -9,8 +9,8 @@ import (
 	"runtime"
 )
 
-// DataDir is the folder the app keeps its files in: the database, the socket the browser extension
-// talks to, the native messaging manifests and the web view's profile.
+// DataDir is the folder the app keeps its files in: the database, the sockets the browser
+// extension and the AI agents talk to, the native messaging manifests and the web view's profile.
 type DataDir string
 
 // NewDataDir is where those files live: the folder $SCHEMO_DATA_DIR names, or `.schemo` in the
@@ -49,6 +49,11 @@ func (d DataDir) DatabasePath() string {
 
 func (d DataDir) BridgeSocketPath() string {
 	return filepath.Join(string(d), "bridge.sock")
+}
+
+// MCPSocketPath is where the processes the AI agents start reach the app.
+func (d DataDir) MCPSocketPath() string {
+	return filepath.Join(string(d), "mcp.sock")
 }
 
 // NativeMessagingPath holds the manifests that tell the browsers where the extension's host is.

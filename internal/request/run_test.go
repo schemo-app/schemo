@@ -410,7 +410,7 @@ func TestSendOneRequestForAnAgent(t *testing.T) {
 
 	r.sender.reply("https://api.example/products/a%20b?v=v1", 200)
 
-	rec, err := r.Send(ctx, "b", node, "Claude Desktop")
+	rec, err := r.Send(ctx, "b", "", node, "Claude Desktop")
 	if err != nil || rec.Status != 200 || rec.Agent != "Claude Desktop" || rec.RunID != "" {
 		t.Fatalf("Send = %+v, %v", rec, err)
 	}
@@ -418,7 +418,7 @@ func TestSendOneRequestForAnAgent(t *testing.T) {
 	if sent.Workspace != "b" || sent.URL != "https://api.example/products/a%20b?v=v1" {
 		t.Errorf("sent = %+v", sent)
 	}
-	if _, err := r.Send(ctx, "b", "missing", ""); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := r.Send(ctx, "b", "", "missing", ""); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("missing request = %v, want ErrNotFound", err)
 	}
 }

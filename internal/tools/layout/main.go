@@ -44,8 +44,6 @@ func rendered() []byte {
 	look := domain.DefaultAppearance()
 	fmt.Fprintf(&b, "export const MONO = { default: %d, min: %d, max: %d } as const\n",
 		look.MonoSize, domain.MinMonoSize, domain.MaxMonoSize)
-	fmt.Fprintf(&b, "export const MCP = { port: %d, tokenPrefix: %q } as const\n",
-		domain.DefaultMCPPort, domain.MCPTokenPrefix)
 	fmt.Fprintf(&b, "export const PASSWORD = { min: %d, max: %d } as const\n",
 		domain.PasswordLeast, domain.PasswordMost)
 	fmt.Fprintf(&b, "export const SECRET_MASK = %q\n", domain.SecretMask)

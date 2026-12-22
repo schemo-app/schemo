@@ -1,5 +1,4 @@
 import { computed, ref } from 'vue'
-import { Settings } from '../../bindings/schemo/internal/workspace'
 import { MCP as MCPService, type ConfirmRequest, type MCPStatus } from '../../bindings/schemo/internal/agent'
 import { useWailsEvent } from './useWailsEvent'
 
@@ -15,28 +14,23 @@ useWailsEvent('mcp:confirm', (event) => {
 })
 
 const running = computed(() => status.value?.running === true)
-const busy = computed(() => status.value?.running !== true && status.value?.busy === true)
+const failed = computed(() => status.value?.failed === true)
 const agents = computed(() => status.value?.agents ?? [])
+const command = computed(() => status.value?.command ?? [])
 
 /** Composable for the MCP server's state and the two answers the window owes it. */
 export function useMcp() {
   return {
     status,
     running,
-    busy,
+    failed,
     agents,
+    command,
     question,
     loadMCP,
-    disconnectAgent,
+    scanAgents,
     answerSend,
-    revealToken,
   }
-}
-
-/** The token itself, for the eye beside it. Every answer carries `hasToken` instead: the value
-    arrives only when somebody asks for it, and it is held by whoever asked. */
-async function revealToken(): Promise<string> {
-  return await Settings.RevealMCPToken()
 }
 
 /** Reads the state once on open: the events arrive when something changes, and a window that opens
@@ -49,12 +43,12 @@ async function loadMCP(): Promise<void> {
   }
 }
 
-/** Ends one agent's sessions. The token stays: this is about the client speaking now. */
-async function disconnectAgent(id: string): Promise<void> {
+/** Looks for agents on this computer again: one may have been installed since the app started. */
+async function scanAgents(): Promise<void> {
   try {
-    await MCPService.Disconnect(id)
+    status.value = await MCPService.Scan()
   } catch {
-    // The row is redrawn from the next status, which the server publishes either way.
+    // The list stays as it was last read.
   }
 }
 

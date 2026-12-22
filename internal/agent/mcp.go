@@ -5,13 +5,10 @@ package agent
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net"
-	"net/http"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -21,51 +18,45 @@ import (
 	"schemo/internal/workspace"
 )
 
-// Event topics. One says the server's own state moved — running, busy on its port, who has called —
+// Event topics. One says the server's own state moved — running, failed to start, who has called —
 // and the other is a question the window has to answer before a send goes out.
 const (
 	TopicChanged = "mcp:changed"
 	TopicConfirm = "mcp:confirm"
 )
 
-// stopTimeout bounds the graceful stop: an agent's call in flight is given a moment to finish, and
-// a client that holds the socket open does not hold the app's exit.
-const stopTimeout = 2 * time.Second
-
-// sessionIdle is how long a client's session is kept after its last request. Long enough for a
-// conversation, short enough that closed laptops do not accumulate.
-const sessionIdle = 30 * time.Minute
-
-// MCPStatus is what the window draws: whether the server is listening and where, whether it was asked
-// to run and could not, and who has called.
+// MCPStatus is what the window draws: whether the server is running, whether it was asked to run and
+// could not, and the agents. Command is what an agent the app does not know has to run.
 type MCPStatus struct {
-	Agents  []Agent `json:"agents"`
-	Port    int     `json:"port"`
-	Running bool    `json:"running"`
-	Busy    bool    `json:"busy"`
+	Agents  []Agent  `json:"agents"`
+	Command []string `json:"command"`
+	Running bool     `json:"running"`
+	Failed  bool     `json:"failed"`
 }
 
-// MCP is the app's MCP server: a loopback listener, a token guard and the agent policy. Apply is the
-// only way its state changes.
+// MCP is the app's MCP server: a private socket the agents' relays speak through, the agents' configs
+// that start those relays, and the policy. Apply is the only way its state changes.
 type MCP struct {
 	app      appTools
 	notifier domain.Notifier
+	dir      platform.DataDir
+	machine  Machine
 
 	mcp      *sdk.Server
 	tools    []*tool
-	guard    *guard
-	agents   *agentRegistry
+	calls    *calls
 	confirms *confirmations
 
 	policy atomic.Pointer[domain.MCPSettings]
 
-	// mu covers what Apply changes as one: the listener, the offered tools and the policy.
-	mu   sync.Mutex
-	http *http.Server // nil while nothing listens
-	busy bool
+	// mu covers what Apply changes as one: the listener, the offered tools, the policy and the configs.
+	mu       sync.Mutex
+	listener net.Listener // nil while nothing listens
+	failed   bool
+	found    []Agent
 }
 
-// NewMCP is the server as an object: nothing listens until Apply says so.
+// NewMCP is the server as an object: nothing listens and no config is touched until Apply says so.
 func NewMCP(
 	workspaces *workspace.Workspaces,
 	collections *workspace.Collections,
@@ -74,81 +65,97 @@ func NewMCP(
 	history *request.History,
 	notifier domain.Notifier,
 	build platform.BuildInfo,
+	dir platform.DataDir,
+	machine Machine,
 ) *MCP {
 	s := &MCP{
 		app: appTools{
 			workspaces: workspaces, collections: collections, environments: environments, runs: runs, history: history,
 		},
 		notifier: notifier,
+		dir:      dir,
+		machine:  machine,
+		mcp:      newMCPServer(build),
 		confirms: newConfirmations(notifier),
-		agents:   newAgentRegistry(),
+		calls:    newCalls(),
 	}
-	s.mcp = sdk.NewServer(&sdk.Implementation{
+	s.tools = s.toolList()
+	return s
+}
+
+// newMCPServer is the server an agent meets: the app's own, and the relay that stands in for it.
+func newMCPServer(build platform.BuildInfo) *sdk.Server {
+	return sdk.NewServer(&sdk.Implementation{
 		Name:    build.Slug,
 		Title:   build.Name,
 		Version: build.Version,
 	}, &sdk.ServerOptions{
+		// Said even while there are no tools, so that an agent listens for them.
+		Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{ListChanged: true}},
 		Instructions: "Schemo is a desktop HTTP client. Discover workspace ids with workspaces. " +
 			"Read collections, requests, environments and history. Editing tools are offered only " +
 			"when enabled; they save data but do not send requests. Use {{variables}} instead of " +
 			"credentials and omit masked fields when editing. Sending uses stored authorization " +
 			"and variables, makes real network calls, and may require approval in the app.",
 	})
-	s.tools = s.toolList()
-
-	mux := http.NewServeMux()
-	mux.Handle("/mcp", sdk.NewStreamableHTTPHandler(
-		func(*http.Request) *sdk.Server { return s.mcp },
-		&sdk.StreamableHTTPOptions{
-			// Plain JSON answers rather than an event stream: this server never pushes anything of
-			// its own, and a response that arrives whole is one fewer thing to keep open.
-			JSONResponse:   true,
-			SessionTimeout: sessionIdle,
-		}))
-	s.guard = newGuard("", mux)
-	return s
 }
 
-// Apply sets the policy and the listener. A taken port is state the window shows, not an error.
+// Apply sets the policy, the listener and the agents' configs. What goes wrong is state the window
+// shows, not an error.
 //
 //wails:ignore
 func (s *MCP) Apply(settings domain.MCPSettings) {
 	s.mu.Lock()
-	held := s.policyNow()
 	s.policy.Store(&settings)
-	s.guard.set(settings.Token)
-	if held.Token != settings.Token {
-		// A new token ends every agent that was speaking through the old one.
-		s.agents.reset()
-	}
 	s.offerTools(settings)
-	if !settings.Enabled || s.http == nil || held.Port != settings.Port {
+	switch {
+	case !settings.Enabled:
 		s.stopLocked()
-		if settings.Enabled {
-			s.startLocked(settings.Port)
-		}
+	case s.listener == nil:
+		s.startLocked()
 	}
+	s.connectAgents(settings)
 	s.mu.Unlock()
 
 	// Told outside the lock, which Status takes to answer.
 	s.publishChanged()
 }
 
-// Disconnect ends one agent's sessions and forgets it. The token stays: the client is welcome back
-// with the same introduction, and its row returns when it calls again.
-func (s *MCP) Disconnect(id string) bool {
-	forgotten := s.agents.forget(id)
-	if forgotten {
-		s.publishChanged()
+// Scan looks for agents again, so that one installed since the start is connected too. While the
+// server is off it only names them.
+func (s *MCP) Scan() MCPStatus {
+	s.mu.Lock()
+	if policy := s.policyNow(); policy.Enabled {
+		s.connectAgents(policy)
+	} else {
+		s.found = []Agent{}
+		for _, agent := range s.machine.installed() {
+			s.found = append(s.found, Agent{ID: agent.id, Name: agent.name, Installed: true})
+		}
 	}
-	return forgotten
+	s.mu.Unlock()
+	return s.Status()
+}
+
+// connectAgents makes the configs say what the settings do. Callers hold s.mu.
+func (s *MCP) connectAgents(policy domain.MCPSettings) {
+	s.found = []Agent{}
+	for _, agent := range s.machine.installed() {
+		wanted := policy.Enabled && !policy.Skips(agent.id)
+		row := Agent{ID: agent.id, Name: agent.name, Installed: true, Connected: wanted}
+		if err := s.machine.connect(agent, wanted); err != nil {
+			log.Printf("[mcp] %s: %v", agent.name, err)
+			row.Connected, row.Failure = false, err.Error()
+		}
+		s.found = append(s.found, row)
+	}
 }
 
 // Answer delivers the window's decision on a send that is waiting for it.
 func (s *MCP) Answer(id string, allow bool) { s.confirms.answer(id, allow) }
 
-// ServiceShutdown is Wails' hook: it stops the listener and everything that was speaking through it. A
-// client holding a call open does not hold the app's exit.
+// ServiceShutdown is Wails' hook: it stops the listener and everything that was speaking through it.
+// The configs stay: the relays wait for the app to come back.
 func (s *MCP) ServiceShutdown() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -156,42 +163,46 @@ func (s *MCP) ServiceShutdown() error {
 	return nil
 }
 
-func (s *MCP) startLocked(port int) {
-	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+func (s *MCP) startLocked() {
+	listener, err := listenPrivate(s.dir, s.dir.MCPSocketPath())
+	s.failed = err != nil
 	if err != nil {
-		// The address is loopback by construction; the way this fails is a port that belongs to
-		// something else, and that is what the window is told.
-		s.busy = true
-		log.Printf("[mcp] cannot listen on 127.0.0.1:%d: %v", port, err)
+		log.Printf("[mcp] %v", err)
 		return
 	}
-	s.http = &http.Server{
-		Handler:           s.guard,
-		ReadHeaderTimeout: domain.LoopbackHeaderTimeout,
-		ErrorLog:          log.New(log.Writer(), "[mcp] ", log.LstdFlags),
-	}
-	log.Printf("[mcp] listening on 127.0.0.1:%d", port)
-	go func(server *http.Server) {
-		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("[mcp] serving: %v", err)
-		}
-	}(s.http)
+	s.listener = listener
+	go s.accept(listener)
 }
 
-// stopLocked ends the listener and the sessions. An agent's row does not outlive the connection it
-// was made through: a server that is off has nobody connected to it, and that is what it must say.
+func (s *MCP) accept(listener net.Listener) {
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			if !errors.Is(err, net.ErrClosed) {
+				log.Printf("[mcp] accepting: %v", err)
+			}
+			return
+		}
+		if _, err := s.mcp.Connect(context.Background(), &sdk.IOTransport{Reader: conn, Writer: conn}, nil); err != nil {
+			log.Printf("[mcp] connecting an agent: %v", err)
+			_ = conn.Close()
+		}
+	}
+}
+
+// stopLocked ends the listener and the sessions.
 func (s *MCP) stopLocked() {
-	s.busy = false
-	if s.http == nil {
+	s.failed = false
+	if s.listener == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
-	defer cancel()
-	if err := s.http.Shutdown(ctx); err != nil {
-		_ = s.http.Close()
+	_ = s.listener.Close()
+	s.listener = nil
+	for session := range s.mcp.Sessions() {
+		// Closing waits for calls in flight, which must not hold the app's exit.
+		go func() { _ = session.Close() }()
 	}
-	s.http = nil
-	s.agents.reset()
+	s.calls.reset()
 }
 
 // policyNow is the applied policy; the zero value denies everything.
@@ -207,11 +218,23 @@ func (s *MCP) Status() MCPStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return MCPStatus{
-		Running: s.http != nil, Port: s.policyNow().Port, Busy: s.busy, Agents: s.agents.list(),
+		Running: s.listener != nil, Failed: s.failed, Agents: s.calls.merged(s.found),
+		Command: []string{s.machine.Binary, RelayCommand},
 	}
 }
 
 func (s *MCP) publishChanged() { s.notifier.Publish(TopicChanged, s.Status()) }
+
+// caller names the agent behind a session the way the window lists it.
+func (s *MCP) caller(session *sdk.ServerSession) (id, name string) {
+	id, name = clientName(session)
+	for _, agent := range s.machine.agents() {
+		if agent.id == id {
+			return id, agent.name
+		}
+	}
+	return id, name
+}
 
 // Workspace is one workspace as an agent addresses it.
 type Workspace struct {

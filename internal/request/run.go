@@ -204,11 +204,13 @@ func (s *Runs) Read(ctx context.Context, collectionID, nodeID, id string) (*doma
 	return &run, nil
 }
 
-// Send sends one saved request of a named workspace on behalf of an agent and waits for its record.
+// Send sends one saved request of a named workspace on behalf of an agent and waits for its record. The
+// environment is the send's own, whichever one the person has selected.
 //
 //wails:ignore
-func (s *Runs) Send(ctx context.Context, workspace, nodeID, agent string) (domain.Record, error) {
-	collections := s.collections.InWorkspace(workspace)
+func (s *Runs) Send(ctx context.Context, workspaceID, environment, nodeID, agent string) (domain.Record, error) {
+	ctx = workspace.UsingEnvironment(ctx, environment)
+	collections := s.collections.InWorkspace(workspaceID)
 	node, err := collections.Node(ctx, nodeID)
 	if err != nil {
 		return domain.Record{}, err
@@ -220,7 +222,7 @@ func (s *Runs) Send(ctx context.Context, workspace, nodeID, agent string) (domai
 	if len(requests) != 1 {
 		return domain.Record{}, fmt.Errorf("node %s: %w", nodeID, domain.ErrNotFound)
 	}
-	return s.send(ctx, workspace, requests[0], "", agent)
+	return s.send(ctx, workspaceID, requests[0], "", agent)
 }
 
 func (s *Runs) execute(

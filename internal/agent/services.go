@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -178,10 +179,24 @@ func (t appTools) Response(ctx context.Context, recordID string) (Response, erro
 	return t.responseOf(ctx, rec)
 }
 
+// Environment is the environment a send goes out in: the one named, or the active one. Without either it
+// is empty.
+func (t appTools) Environment(ctx context.Context, workspaceID, id string) (domain.Environment, error) {
+	state, err := t.environments.InWorkspace(workspaceID).State(ctx)
+	if err != nil {
+		return domain.Environment{}, err
+	}
+	environment, found := state.Find(cmp.Or(id, state.ActiveID))
+	if id != "" && !found {
+		return domain.Environment{}, errors.New("that workspace has no environment with this id")
+	}
+	return environment, nil
+}
+
 // Send goes through the app's own send path: inheritance, the active environment and masking, with the
 // agent's name recorded in history.
-func (t appTools) Send(ctx context.Context, workspaceID, requestID, agent string) (Response, error) {
-	rec, err := t.runs.Send(ctx, workspaceID, requestID, agent)
+func (t appTools) Send(ctx context.Context, workspaceID, environment, requestID, agent string) (Response, error) {
+	rec, err := t.runs.Send(ctx, workspaceID, environment, requestID, agent)
 	if err != nil {
 		return Response{}, err
 	}

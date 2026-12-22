@@ -13,6 +13,8 @@ require (
 	github.com/icholy/digest v1.2.0
 	github.com/jhump/protoreflect/v2 v2.0.1
 	github.com/jinzhu/inflection v1.0.0
+	github.com/pelletier/go-toml/v2 v2.4.3
+	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
 	github.com/vektah/gqlparser/v2 v2.5.64
 	github.com/wailsapp/wails/v3 v3.1.0
 	github.com/yuin/goldmark v1.8.7

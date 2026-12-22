@@ -16,12 +16,14 @@ const confirmTimeout = 2 * time.Minute
 
 // ConfirmRequest is what the window is asked: an agent wants to send this, here, now.
 type ConfirmRequest struct {
-	ID        string `json:"id"`
-	Agent     string `json:"agent"`
-	Method    string `json:"method"`
-	URL       string `json:"url"`
-	Workspace string `json:"workspace"`
-	Name      string `json:"name"`
+	ID          string `json:"id"`
+	Agent       string `json:"agent"`
+	Method      string `json:"method"`
+	URL         string `json:"url"`
+	Workspace   string `json:"workspace"`
+	Name        string `json:"name"`
+	Environment string `json:"environment,omitempty"`
+	Color       string `json:"color,omitempty"`
 }
 
 // confirmations holds sends awaiting an answer: the question goes out as an event and the answer comes

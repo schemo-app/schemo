@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted } from 'vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingsStatus from './SettingsStatus.vue'
@@ -8,65 +8,49 @@ import Segment from '../ui/Segment.vue'
 import Button from '../ui/Button.vue'
 import Switch from '../ui/Switch.vue'
 import CheckMark from '../ui/CheckMark.vue'
-import Icon from '../ui/Icon.vue'
+import type { Agent } from '../../../bindings/schemo/internal/agent'
 import type { MCPMode } from '../../../bindings/schemo/internal/domain'
 import { useFailure } from '../../composables/useFailure'
 import { useSettings, type SettingsPatch } from '../../composables/useSettings'
 import { useMcp } from '../../composables/useMcp'
 import { useWorkspacesStore, workspaceName } from '../../stores/workspaces'
-import { useMcpToken } from '../../composables/useMcpToken'
+import { useCopyFeedback } from '../../composables/useCopyFeedback'
 import { formatAgo, t } from '../../i18n'
 import { metaLine } from '../../lib/format'
 import { tintOf } from '../../lib/workspacePalette'
-import { isComposing } from '../../lib/keys'
+import { prettyJson } from '../../lib/json'
 
 const settingsApi = useSettings()
 const { settings } = settingsApi
-const { running, busy, agents, loadMCP, disconnectAgent } = useMcp()
+const { running, failed, agents, command, scanAgents } = useMcp()
 const workspaces = useWorkspacesStore()
 
 const { failure, attempt } = useFailure()
-const portText = ref('')
+const { copied, copy } = useCopyFeedback()
 
-// The setting the section is drawn from, and the token beside it.
 const mcp = computed(() => settings.value?.mcp ?? null)
-const {
-  shown, rotated, tokenShown, config, copied,
-  rotate, toggle: toggleToken, copyToken, copyConfig,
-} = useMcpToken({
-  mcp: () => mcp.value,
-  attempt,
-  rotated: (saved) => (portText.value = String(saved.mcp.port)),
-})
-
 const all = computed(() => workspaces.list ?? [])
 const picked = computed(() => mcp.value?.workspaces ?? [])
 const canSend = computed(() => mcp.value?.mode === 'send')
 
 onMounted(() => {
-  void loadMCP()
+  void scanAgents()
   if (!all.value.length) void workspaces.load()
 })
 
-// The field follows the setting rather than starting empty: the port is drawn from the answer the
-// section is drawn from, and a save puts it back the way the server took it.
-watch(
-  () => mcp.value?.port,
-  (port) => {
-    if (port !== undefined) portText.value = String(port)
-  },
-  { immediate: true }
-)
-
 const title = computed(() => {
-  if (busy.value) return t('mcp.busyTitle')
-  if (mcp.value?.enabled) return t('mcp.running', { port: mcp.value.port })
+  if (failed.value) return t('mcp.failedTitle')
+  if (mcp.value?.enabled) return t('mcp.running')
   return t('mcp.off')
 })
 
 const note = computed(() => {
-  if (busy.value) return t('mcp.busyNote', { port: mcp.value?.port ?? '' })
-  if (!mcp.value?.enabled) return t('mcp.offNote')
+  if (failed.value) return t('mcp.failedNote')
+  if (!mcp.value?.enabled) {
+    // Turning the server on edits these agents' configs, so they are named before it does.
+    const found = agents.value.map((agent) => agent.name).join(', ')
+    return found ? t('mcp.offFound', { agents: found }) : t('mcp.offNote')
+  }
   return canSend.value ? t('mcp.onNote') : t('mcp.onNoteRead')
 })
 
@@ -75,24 +59,30 @@ const workspacesNote = computed(() => {
   return t('mcp.workspacesPickNote', { n: picked.value.length, m: all.value.length })
 })
 
-function agentNote(lastAt: number, today: number): string {
-  return metaLine(t('mcp.lastCall', { ago: formatAgo(lastAt) }), t('mcp.callsToday', { n: today }))
+function agentNote(agent: Agent): string {
+  if (agent.failure) return t('mcp.agentFailed', { error: agent.failure })
+  if (!agent.connected) return t('mcp.agentOff')
+  if (!agent.lastAt) return t('mcp.agentReady')
+  return metaLine(
+    t('mcp.lastCall', { ago: formatAgo(agent.lastAt) }),
+    t('mcp.callsToday', { n: agent.today })
+  )
+}
+
+function toggleAgent(id: string, connected: boolean): void {
+  const skipped = (mcp.value?.skipped ?? []).filter((held) => held !== id)
+  void save({ skipped: connected ? skipped : [...skipped, id] })
+}
+
+function copyConfig(): void {
+  const [binary, ...args] = command.value
+  void copy(prettyJson({ mcpServers: { schemo: { command: binary, args } } }))
 }
 
 // One edit, one save and one apply: a refusal lands under the rows it was about, worded by the
 // catalogue. The answering settings are the source of the rows, so what is drawn is what was saved.
 async function save(patch: SettingsPatch['mcp']): Promise<void> {
-  const saved = await attempt(() => settingsApi.save({ mcp: patch }))
-  if (saved) portText.value = String(saved.mcp.port)
-}
-
-function commitPort(): void {
-  const port = Number(portText.value.trim())
-  if (!Number.isInteger(port) || port === mcp.value?.port) {
-    portText.value = String(mcp.value?.port ?? '')
-    return
-  }
-  void save({ port })
+  await attempt(() => settingsApi.save({ mcp: patch }))
 }
 
 function setMode(value: string): void {
@@ -114,7 +104,7 @@ function toggleWorkspace(id: string): void {
 <template>
   <div v-if="mcp" class="pane">
     <!-- Where the server stands: a lamp, what it is, and the one switch that decides it. -->
-    <SettingsStatus :title :note :lamp="busy ? 'warn' : running ? 'live' : 'off'">
+    <SettingsStatus :title :note :lamp="failed ? 'warn' : running ? 'live' : 'off'">
       <Switch
         :model-value="mcp.enabled"
         :aria-label="t('mcp.toggleTitle')"
@@ -123,55 +113,26 @@ function toggleWorkspace(id: string): void {
     </SettingsStatus>
 
     <template v-if="mcp.enabled">
-      <SettingsSection :label="t('mcp.connection')">
-        <SettingsRow :title="t('mcp.port')" :note="t('mcp.portNote')">
-          <input
-            v-model="portText"
-            class="port"
-            inputmode="numeric"
-            spellcheck="false"
-            autocorrect="off"
-            autocapitalize="off"
-            @keydown.enter="!isComposing($event) && ($event.target as HTMLInputElement).blur()"
-            @blur="commitPort"
+      <SettingsSection :label="t('mcp.agents')">
+        <template v-for="agent in agents" :key="agent.id">
+          <SettingsSwitch
+            v-if="agent.installed"
+            :title="agent.name"
+            :note="agentNote(agent)"
+            :alarm="!!agent.failure"
+            :model-value="!mcp.skipped?.includes(agent.id)"
+            @update:model-value="toggleAgent(agent.id, $event)"
           />
-        </SettingsRow>
-        <SettingsRow
-          :title="t('mcp.token')"
-          :note="rotated ? t('mcp.tokenRotated') : t('mcp.tokenNote')"
-        >
-          <Button variant="outline" size="field" @click="rotate">{{ t('mcp.rotate') }}</Button>
-        </SettingsRow>
-        <div class="card-block">
-          <span class="veiled">
-            <span class="token">{{ tokenShown }}</span>
-            <button
-              type="button"
-              class="icon-button"
-              :title="shown ? t('mcp.hide') : t('mcp.show')"
-              @click="toggleToken"
-            >
-              <Icon :name="shown ? 'EyeOff' : 'Eye'" :size="12" />
-            </button>
-            <button
-              type="button"
-              class="icon-button"
-              :title="copied === 'token' ? t('mcp.copiedToken') : t('mcp.copy')"
-              :aria-label="copied === 'token' ? t('mcp.copiedToken') : t('mcp.copy')"
-              @click="copyToken"
-            >
-              <Icon :name="copied === 'token' ? 'Check' : 'Copy'" :size="12" />
-            </button>
-          </span>
+          <SettingsRow v-else :title="agent.name" :note="agentNote(agent)" />
+        </template>
+        <div v-if="!agents.length" class="card-block">
+          <p class="empty">{{ t('mcp.agentsEmpty') }}</p>
         </div>
         <SettingsRow :title="t('mcp.agentConfig')" :note="t('mcp.agentConfigNote')">
           <Button variant="outline" size="field" @click="copyConfig">
-            {{ copied === 'config' ? t('mcp.copiedConfig') : t('mcp.copy') }}
+            {{ copied ? t('mcp.copied') : t('mcp.copy') }}
           </Button>
         </SettingsRow>
-        <div class="card-block">
-          <pre class="config">{{ config }}</pre>
-        </div>
       </SettingsSection>
 
       <SettingsSection :label="t('mcp.allowed')">
@@ -235,24 +196,6 @@ function toggleWorkspace(id: string): void {
           <span class="chip-static">{{ t('mcp.secretsAlways') }}</span>
         </SettingsRow>
       </SettingsSection>
-
-      <SettingsSection :label="t('mcp.agents')">
-        <template v-if="agents.length">
-          <SettingsRow
-            v-for="agent in agents"
-            :key="agent.id"
-            :title="agent.name"
-            :note="agentNote(agent.lastAt, agent.today)"
-          >
-            <Button variant="outline" size="field" @click="disconnectAgent(agent.id)">
-              {{ t('mcp.disconnect') }}
-            </Button>
-          </SettingsRow>
-        </template>
-        <div v-else class="card-block">
-          <p class="empty">{{ t('mcp.agentsEmpty') }}</p>
-        </div>
-      </SettingsSection>
     </template>
 
     <p v-if="failure" class="bad">{{ failure }}</p>
@@ -271,58 +214,8 @@ function toggleWorkspace(id: string): void {
   @apply m-0 text-13 text-red;
 }
 
-.port {
-  @apply text-13 rounded-[0.4375rem] outline-none;
-  width: 5rem;
-  height: 1.875rem;
-  padding: 0 0.625rem;
-  font-family: var(--mono);
-  color: var(--text);
-  background: var(--bg-inset);
-  border: 1px solid var(--border-strong);
-}
-
 .card-block {
   padding: 0.75rem 1rem 0.875rem;
-}
-
-.veiled {
-  @apply relative flex items-center h-8 rounded-[0.4375rem] overflow-hidden;
-  background: var(--bg-inset);
-  border: 1px solid var(--border-strong);
-}
-
-.token {
-  @apply flex-1 min-w-0 text-12;
-  padding: 0 0.625rem;
-  font-family: var(--mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.icon-button {
-  @apply inline-flex items-center justify-center w-7.5 h-7.5 cursor-pointer
-         text-text-tertiary;
-  flex: none;
-  background: transparent;
-  border: 0;
-  padding: 0;
-}
-
-.icon-button:hover {
-  @apply text-text;
-}
-
-.config {
-  @apply m-0 text-12 rounded-lg;
-  padding: 0.625rem 0.75rem;
-  font-family: var(--mono);
-  line-height: 1.6;
-  color: var(--text-secondary);
-  background: var(--bg-sidebar);
-  white-space: pre;
-  overflow-x: auto;
 }
 
 .chips {

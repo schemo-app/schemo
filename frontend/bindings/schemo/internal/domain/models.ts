@@ -238,7 +238,6 @@ export enum Code {
     CodeUnknownRetention = "unknownRetention",
     CodeUnknownChannel = "unknownUpdateChannel",
     CodeUnknownShortcut = "unknownShortcut",
-    CodeUnknownPort = "unknownPort",
     CodeUnknownProxyMode = "unknownProxyMode",
     CodeUnknownHTTPVersion = "unknownHttpVersion",
     CodeUnknownProxyProtocol = "unknownProxyProtocol",
@@ -782,17 +781,14 @@ export enum MCPMode {
 };
 
 /**
- * MCPSettings is read on every call, so changes apply to the next one. The token is revealed only on
- * request; windows get HasToken.
+ * MCPSettings is read on every call, so changes apply to the next one. Agents found on the computer are
+ * connected while the server is on, except the ones in Skipped.
  */
 export interface MCPSettings {
-    "token"?: string;
-    "tokenTail"?: string;
     "mode": MCPMode;
     "workspaces"?: string[] | null;
-    "port": number;
+    "skipped"?: string[] | null;
     "enabled": boolean;
-    "hasToken": boolean;
     "ask": boolean;
     "write": boolean;
     "allWorkspaces": boolean;

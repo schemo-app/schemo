@@ -11,7 +11,6 @@ import (
 	"net"
 	"os"
 	"sync"
-	"time"
 
 	"schemo/internal/platform"
 )
@@ -56,29 +55,14 @@ func NewExtension(capture Capture, dir platform.DataDir, build platform.BuildInf
 	return &Extension{capture: capture, dir: dir, build: build, clients: make(map[*client]struct{})}
 }
 
-// Start refuses a socket another running copy still answers on, and clears one left by a crash.
+// Start opens the socket the relays connect to.
 //
 //wails:ignore
 func (s *Extension) Start() error {
 	path := s.dir.BridgeSocketPath()
-
-	if conn, err := net.DialTimeout("unix", path, time.Second); err == nil {
-		_ = conn.Close()
-		return fmt.Errorf("another copy of the app is listening on %s", path)
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("clearing %s: %w", path, err)
-	}
-	if err := s.dir.Create(); err != nil {
-		return err
-	}
-
-	listener, err := net.Listen("unix", path)
+	listener, err := listenPrivate(s.dir, path)
 	if err != nil {
-		return fmt.Errorf("listening on %s: %w", path, err)
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		log.Printf("[extension] %s could not be made private: %v", path, err)
+		return err
 	}
 
 	s.mu.Lock()

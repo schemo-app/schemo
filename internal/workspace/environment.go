@@ -33,6 +33,15 @@ func (s *Environments) InWorkspace(workspace string) *Environments {
 	return NewEnvironments(s.store, domain.WorkspaceScope(workspace), s.ids)
 }
 
+type usedEnvironment struct{}
+
+// UsingEnvironment makes everything done under the context work in one environment, as if it were the
+// active one: what a request is filled from and what its scripts and captures read and write. The
+// environment the person has selected stays selected. An empty id is no environment.
+func UsingEnvironment(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, usedEnvironment{}, id)
+}
+
 // EnvironmentPatch changes metadata without reading or resending variables.
 type EnvironmentPatch struct {
 	Name     *string `json:"name,omitempty"`
@@ -541,8 +550,24 @@ func (s *Environments) load(ctx context.Context) (string, domain.EnvState, error
 	if err != nil {
 		return "", domain.EnvState{}, err
 	}
-	state, err := s.store.EnvState(ctx, workspace)
+	state, err := s.stateOf(ctx, workspace)
 	return workspace, state, err
+}
+
+// stateOf reads a workspace's environments with the one the context works in as the active one. One
+// that is gone is an error: the request must not go out on other values.
+func (s *Environments) stateOf(ctx context.Context, workspace string) (domain.EnvState, error) {
+	state, err := s.store.EnvState(ctx, workspace)
+	if err != nil {
+		return domain.EnvState{}, err
+	}
+	if id, ok := ctx.Value(usedEnvironment{}).(string); ok {
+		if _, found := state.Find(id); id != "" && !found {
+			return domain.EnvState{}, environmentNotFound(id)
+		}
+		state.ActiveID = id
+	}
+	return state, nil
 }
 
 // writable refuses a scope whose environment is missing or closed by a person. The globals and a

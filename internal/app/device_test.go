@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"schemo/internal/agent"
 	"schemo/internal/cloud"
 	"schemo/internal/desktop"
 	"schemo/internal/domain"
@@ -17,6 +18,7 @@ import (
 // database, an in-memory keyring and a browser that approves every sign-in. Scenario tests drive
 // the same services the window binds.
 type device struct {
+	dir platform.DataDir
 	*Services
 	keyring *memoryKeyring
 	events  *published
@@ -27,13 +29,15 @@ type device struct {
 func newDevice(t testing.TB) *device {
 	t.Helper()
 	keyring, events := &memoryKeyring{values: map[string]string{}}, &published{}
+	dir := platform.DataDir(t.TempDir())
 	s, err := Assemble(Config{
-		Dir:      platform.DataDir(t.TempDir()),
+		Dir:      dir,
 		Info:     platform.NewBuildInfo(),
 		Host:     desktop.NewHost(),
 		Keyring:  keyring,
 		Browser:  browser{},
 		Notifier: events,
+		Machine:  &agent.Machine{Home: t.TempDir(), Env: func(string) string { return "" }},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +59,7 @@ func newDevice(t testing.TB) *device {
 	if err := s.Workspaces.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return &device{Services: s, keyring: keyring, events: events, t: t}
+	return &device{Services: s, dir: dir, keyring: keyring, events: events, t: t}
 }
 
 // signIn signs the device in to the cloud as user, through the same device flow a person uses.

@@ -2,8 +2,8 @@
 
 ## Local data
 
-Everything lives in `~/.schemo` (or `$SCHEMO_DATA_DIR`): the SQLite database `app.db`, the browser
-extension socket, and on Windows the native-messaging manifests and the web view profile.
+Everything lives in `~/.schemo` (or `$SCHEMO_DATA_DIR`): the SQLite database `app.db`, the sockets
+for the browser extension and AI agents, and on Windows the native-messaging manifests and the web view profile.
 
 SQLite is **not encrypted**. It holds request content, inline credentials and cookies in plaintext,
 with restrictive file permissions where the platform has them; a copied database is readable.

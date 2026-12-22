@@ -43,13 +43,6 @@ export function ProxyEnvironment(): $CancellablePromise<domain$0.EnvEntry[] | nu
 }
 
 /**
- * RevealMCPToken is the token itself, for the eye in the MCP section and the agent config.
- */
-export function RevealMCPToken(): $CancellablePromise<string> {
-    return $Call.ByID(695655457);
-}
-
-/**
  * RevealProxyPassword is the proxy password itself, for the eye beside the field.
  */
 export function RevealProxyPassword(): $CancellablePromise<string> {
@@ -57,15 +50,8 @@ export function RevealProxyPassword(): $CancellablePromise<string> {
 }
 
 /**
- * RotateMCPToken replaces the MCP token. The MCP watcher drops the agents that held the old one.
- */
-export function RotateMCPToken(): $CancellablePromise<domain$0.Settings> {
-    return $Call.ByID(2420797987);
-}
-
-/**
  * Save applies a JSON merge patch (RFC 7386), so two windows sending changes do not undo each other.
- * The MCP token and has* /tail fields are ignored.
+ * The has* fields are ignored.
  */
 export function Save(patch: { [_ in string]?: any } | null): $CancellablePromise<domain$0.Settings> {
     return $Call.ByID(2391951896, patch);

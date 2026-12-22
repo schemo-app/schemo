@@ -89,7 +89,7 @@ func TestADamagedDocumentFallsBackFieldByField(t *testing.T) {
 	f := newFixture(t)
 	if err := f.db.SaveSetting(t.Context(), domain.SettingPreferences, `{
 		"theme": "purple", "language": "not a tag", "sideWidth": 9999, "requestHeight": 3,
-		"listSide": "up", "historyRetention": "30", "mcp": {"enabled": true, "port": 80, "mode": "x"},
+		"listSide": "up", "historyRetention": "30", "mcp": {"skipped": ["cursor", " cursor "], "mode": "x"},
 		"shortcuts": {"palette": "mod+K", "broken": "nonsense+"}, "appearance": {"accent": "plaid", "monoSize": 99},
 		"onboarding": {"done": ["send", "send", "unknown"]}
 	}`); err != nil {
@@ -109,8 +109,8 @@ func TestADamagedDocumentFallsBackFieldByField(t *testing.T) {
 	if got.HistoryRetention != domain.RetainMonth {
 		t.Errorf("a valid value was lost: retention %q", got.HistoryRetention)
 	}
-	if got.MCP.Enabled || got.MCP.Port != domain.DefaultMCPPort || got.MCP.Mode != domain.MCPSend {
-		t.Errorf("an MCP server without a token or with a bad port reads as on: %+v", got.MCP)
+	if got.MCP.Enabled || got.MCP.Mode != domain.MCPSend || !reflect.DeepEqual(got.MCP.Skipped, []string{"cursor"}) {
+		t.Errorf("mcp = %+v", got.MCP)
 	}
 	if !reflect.DeepEqual(got.Shortcuts, map[string]string{"palette": "mod+K"}) {
 		t.Errorf("shortcuts = %v, want only the valid one", got.Shortcuts)
@@ -198,7 +198,6 @@ func TestSaveRefusesAChoiceTheAppDoesNotHave(t *testing.T) {
 		`{"historyRetention": "1"}`:                    domain.CodeUnknownRetention,
 		`{"updateChannel": "nightly"}`:                 domain.CodeUnknownChannel,
 		`{"indent": "three"}`:                          domain.CodeUnknownField,
-		`{"mcp": {"port": 80}}`:                        domain.CodeUnknownPort,
 		`{"mcp": {"mode": "admin"}}`:                   domain.CodeUnknownField,
 		`{"shortcuts": {"palette": "k+"}}`:             domain.CodeUnknownShortcut,
 		`{"proxy": {"mode": "manual", "host": "a b"}}`: domain.CodeBadProxyAddress,
@@ -254,29 +253,6 @@ func TestTheDefaultProxyPortFollowsTheProtocol(t *testing.T) {
 	got = f.mustSave(t, `{"proxy": {"protocol": "https", "defaultPort": 1}}`)
 	if got.Proxy.DefaultPort != 3128 {
 		t.Errorf("https offers %d, want 3128 whatever a patch says", got.Proxy.DefaultPort)
-	}
-}
-
-func TestTurningTheMCPOnMintsATokenOnlyGoKnows(t *testing.T) {
-	f := newFixture(t)
-	got := f.mustSave(t, `{"mcp": {"enabled": true, "token": "chosen-by-the-window"}}`)
-	token, _ := f.RevealMCPToken(t.Context())
-	if !strings.HasPrefix(token, domain.MCPTokenPrefix) || len(token) != len(domain.MCPTokenPrefix)+28 {
-		t.Fatalf("token = %q", token)
-	}
-	if got.MCP.Token != "" || !got.MCP.HasToken || got.MCP.TokenTail != token[len(token)-4:] {
-		t.Errorf("answer = %+v", got.MCP)
-	}
-
-	f.mustSave(t, `{"mcp": {"enabled": false}}`)
-	if kept, _ := f.RevealMCPToken(t.Context()); kept != token {
-		t.Errorf("switching off changed the token")
-	}
-	if _, err := f.RotateMCPToken(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if rotated, _ := f.RevealMCPToken(t.Context()); rotated == token || rotated == "" {
-		t.Errorf("rotation kept %q", rotated)
 	}
 }
 

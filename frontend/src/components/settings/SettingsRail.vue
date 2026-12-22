@@ -29,7 +29,7 @@ const emit = defineEmits<{
 const { phase, latest } = useUpdateCheck()
 const { state: accountState, serverDown } = useAccount()
 const { settings, loadSettings } = useSettings()
-const { running: serverRunning, busy: serverBusy, loadMCP } = useMcp()
+const { running: serverRunning, failed: serverFailed, loadMCP } = useMcp()
 const { name: appName, version, build } = useAppInfo()
 
 const searching = computed(() => query.trim().length > 0)
@@ -70,13 +70,13 @@ function line(category: (typeof CATEGORIES)[number]): string {
       ? t('shortcuts.railChanged', { n: changed })
       : t('shortcuts.railCount', { n: COMMANDS.length })
   }
-  // The MCP server says whether it is up: a port is either listened on or not, and that is the
+  // The MCP server says whether it is up: it either answers agents or not, and that is the
   // line a person opens the section for.
   if (category.id === 'mcp') {
     const mcp = settings.value?.mcp
     if (!mcp?.enabled) return t('mcp.railOff')
-    if (serverBusy.value) return t('mcp.railBusy')
-    if (serverRunning.value) return t('mcp.railRunning', { port: mcp.port })
+    if (serverFailed.value) return t('mcp.railFailed')
+    if (serverRunning.value) return t('mcp.railRunning')
   }
   return t(metaKey(category))
 }

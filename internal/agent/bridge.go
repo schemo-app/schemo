@@ -90,12 +90,21 @@ func (s *Extension) ServiceShutdown() error {
 }
 
 func registerHost(dir platform.DataDir) error {
-	exe, err := os.Executable()
+	host, err := hostBinary()
 	if err != nil {
 		return err
+	}
+	return Register(host, dir)
+}
+
+// hostBinary is this program as browsers and agents start it.
+func hostBinary() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
 	}
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
-	return Register(exe, dir)
+	return exe, nil
 }

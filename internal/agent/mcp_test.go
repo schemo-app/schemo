@@ -2,11 +2,8 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -45,47 +42,37 @@ func (r *recorder) any(topic string) bool {
 	return slices.Contains(r.topics, topic)
 }
 
-// freePort is a port nothing is listening on at the moment it is asked.
-func freePort(t *testing.T) int {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("finding a free port: %v", err)
-	}
-	defer listener.Close()
-	return listener.Addr().(*net.TCPAddr).Port
-}
-
-// bearer is how a client sends the token: the same header the config the person copies carries.
-type bearer struct {
-	token string
-}
-
-func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
-	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+b.token)
-	return http.DefaultTransport.RoundTrip(r)
-}
-
+// start is a server on a computer with no agents and a data folder of its own.
 func start(t *testing.T, app *app, held domain.MCPSettings, bus *recorder) *MCP {
+	t.Helper()
+	return startOn(t, app, held, bus, Machine{Home: t.TempDir(), Env: func(string) string { return "" }})
+}
+
+func startOn(t *testing.T, app *app, held domain.MCPSettings, bus *recorder, machine Machine) *MCP {
 	t.Helper()
 	tools := app.tools
 	server := NewMCP(tools.workspaces, tools.collections, tools.environments, tools.runs, tools.history, bus,
-		platform.BuildInfo{Name: "Schemo", Slug: "schemo", Version: "0.0-test"})
+		testBuild, shortDir(t), machine)
 	t.Cleanup(func() { _ = server.ServiceShutdown() })
 	server.Apply(held)
 	return server
 }
 
-// dial connects a real MCP client — the protocol as an agent speaks it — through the token.
-func dial(t *testing.T, port int, token, name string) *sdk.ClientSession {
+var testBuild = platform.BuildInfo{Name: "Schemo", Slug: "schemo", Version: "0.0-test"}
+
+// dial connects a real MCP client to the app's socket.
+func dial(t *testing.T, server *MCP, name string) *sdk.ClientSession {
 	t.Helper()
-	client := sdk.NewClient(&sdk.Implementation{Name: name, Title: name, Version: "1"}, nil)
-	transport := &sdk.StreamableClientTransport{
-		Endpoint:             fmt.Sprintf("http://127.0.0.1:%d/mcp", port),
-		HTTPClient:           &http.Client{Transport: bearer{token: token}},
-		DisableStandaloneSSE: true,
+	conn, err := net.Dial("unix", server.dir.MCPSocketPath())
+	if err != nil {
+		t.Fatalf("connecting %s: %v", name, err)
 	}
+	return speak(t, name, &sdk.IOTransport{Reader: conn, Writer: conn}, nil)
+}
+
+func speak(t *testing.T, name string, transport sdk.Transport, options *sdk.ClientOptions) *sdk.ClientSession {
+	t.Helper()
+	client := sdk.NewClient(&sdk.Implementation{Name: name, Title: name, Version: "1"}, options)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	session, err := client.Connect(ctx, transport, nil)
@@ -96,12 +83,9 @@ func dial(t *testing.T, port int, token, name string) *sdk.ClientSession {
 	return session
 }
 
-// on is a server turned on with the settings a test is about, running on a port of its own.
-func on(port int) domain.MCPSettings {
-	return domain.MCPSettings{
-		Enabled: true, Port: port, Token: "sk-sch-testtoken", Mode: domain.MCPSend,
-		AllWorkspaces: true, Workspaces: []string{},
-	}
+// on is a server turned on with everything but editing allowed.
+func on() domain.MCPSettings {
+	return domain.MCPSettings{Enabled: true, Mode: domain.MCPSend, AllWorkspaces: true, Workspaces: []string{}}
 }
 
 func call(t *testing.T, session *sdk.ClientSession, name string, args any) *sdk.CallToolResult {
@@ -115,150 +99,18 @@ func call(t *testing.T, session *sdk.ClientSession, name string, args any) *sdk.
 	return result
 }
 
-func TestARightTokenIsTheOnlyWayIn(t *testing.T) {
-	port := freePort(t)
-	start(t, newApp(t), on(port), newRecorder())
-
-	post := func(token string) int {
-		body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
-			`{"protocolVersion":"2025-06-18","capabilities":{},` +
-			`"clientInfo":{"name":"probe","version":"1"}}}`
-		req, err := http.NewRequest(http.MethodPost,
-			fmt.Sprintf("http://127.0.0.1:%d/mcp", port), strings.NewReader(body))
-		if err != nil {
-			t.Fatalf("building the request: %v", err)
-		}
-		req.Header.Set("Content-Type", "application/json")
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("posting: %v", err)
-		}
-		defer resp.Body.Close()
-		return resp.StatusCode
-	}
-
-	if code := post(""); code != http.StatusUnauthorized {
-		t.Errorf("without a token the answer was %d, want 401", code)
-	}
-	if code := post("sk-sch-wrong"); code != http.StatusUnauthorized {
-		t.Errorf("with a wrong token the answer was %d, want 401", code)
-	}
-	if code := post("sk-sch-testtoken"); code == http.StatusUnauthorized {
-		t.Error("the right token was refused")
-	}
-}
-
-// The scheme of an Authorization header is case-insensitive, so a client that writes `bearer` is
-// let in as one that writes `Bearer` is (RFC 9110 §11.1).
-func TestTheBearerSchemeIsReadWhateverItsCase(t *testing.T) {
-	port := freePort(t)
-	start(t, newApp(t), on(port), newRecorder())
-
-	post := func(header string) int {
-		req, err := http.NewRequest(http.MethodPost,
-			fmt.Sprintf("http://127.0.0.1:%d/mcp", port), strings.NewReader(`{}`))
-		if err != nil {
-			t.Fatalf("building the request: %v", err)
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", header)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("posting: %v", err)
-		}
-		defer resp.Body.Close()
-		return resp.StatusCode
-	}
-	for _, header := range []string{"bearer sk-sch-testtoken", "BEARER sk-sch-testtoken", "Bearer   sk-sch-testtoken"} {
-		if code := post(header); code == http.StatusUnauthorized {
-			t.Errorf("%q was refused", header)
-		}
-	}
-	for _, header := range []string{"Basic sk-sch-testtoken", "sk-sch-testtoken", "Bearer"} {
-		if code := post(header); code != http.StatusUnauthorized {
-			t.Errorf("%q was answered %d, want 401", header, code)
-		}
-	}
-}
-
-// The question a refused client reads says where the token comes from: "wrong token" alone leaves
-// somebody configuring a client with nowhere to look.
-func TestARefusalSaysWhereTheTokenIs(t *testing.T) {
-	port := freePort(t)
-	start(t, newApp(t), on(port), newRecorder())
-
-	resp, err := http.Post(fmt.Sprintf("http://127.0.0.1:%d/mcp", port),
-		"application/json", strings.NewReader(`{}`))
-	if err != nil {
-		t.Fatalf("posting: %v", err)
-	}
-	defer resp.Body.Close()
-
-	var refusal struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&refusal); err != nil {
-		t.Fatalf("reading the refusal: %v", err)
-	}
-	if !strings.Contains(refusal.Error.Message, "Settings") {
-		t.Errorf("the refusal reads %q, want it to name where the token is", refusal.Error.Message)
-	}
-}
-
-// The token can be reissued while the app runs: the old one stops working at once, and the new one
-// works without a restart.
-func TestAReissuedTokenReplacesTheOldOneAtOnce(t *testing.T) {
-	port := freePort(t)
-	server := start(t, newApp(t), on(port), newRecorder())
-
-	session := dial(t, port, "sk-sch-testtoken", "Claude Desktop")
-	call(t, session, "workspaces", map[string]any{})
-
-	reissued := on(port)
-	reissued.Token = "sk-sch-second"
-	server.Apply(reissued)
-	if agents := server.Status().Agents; len(agents) != 0 {
-		t.Errorf("agents after the reissue = %+v, want nobody", agents)
-	}
-
-	post := func(token string) int {
-		req, _ := http.NewRequest(http.MethodPost,
-			fmt.Sprintf("http://127.0.0.1:%d/mcp", port), strings.NewReader(`{}`))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+token)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("posting: %v", err)
-		}
-		defer resp.Body.Close()
-		return resp.StatusCode
-	}
-	if code := post("sk-sch-testtoken"); code != http.StatusUnauthorized {
-		t.Errorf("the old token was answered %d, want 401", code)
-	}
-	if code := post("sk-sch-second"); code == http.StatusUnauthorized {
-		t.Error("the new token was refused")
-	}
-}
-
 // A call is what introduces an agent: the window promises a row after the first call, and a
 // connection that only opened the door is not somebody the person needs to hear about.
 func TestAnAgentAppearsAfterItsFirstCall(t *testing.T) {
-	port := freePort(t)
 	bus := newRecorder()
-	server := start(t, newApp(t), on(port), bus)
+	server := start(t, newApp(t), on(), bus)
 
-	dial(t, port, "sk-sch-testtoken", "Claude Desktop")
+	dial(t, server, "Claude Desktop")
 	if agents := server.Status().Agents; len(agents) != 0 {
 		t.Fatalf("agents before any call = %+v, want nobody", agents)
 	}
 
-	session := dial(t, port, "sk-sch-testtoken", "Cursor")
+	session := dial(t, server, "Cursor")
 	call(t, session, "workspaces", map[string]any{})
 
 	agents := server.Status().Agents
@@ -275,35 +127,30 @@ func TestAnAgentAppearsAfterItsFirstCall(t *testing.T) {
 	}
 }
 
-func TestDisconnectingAnAgentForgetsIt(t *testing.T) {
-	port := freePort(t)
-	server := start(t, newApp(t), on(port), newRecorder())
-
-	session := dial(t, port, "sk-sch-testtoken", "Cursor")
+// An agent the person disconnected may still be running with the tools it was given: its calls are
+// refused.
+func TestADisconnectedAgentIsRefused(t *testing.T) {
+	server := start(t, newApp(t), on(), newRecorder())
+	session := dial(t, server, "cursor")
 	call(t, session, "workspaces", map[string]any{})
 
-	agents := server.Status().Agents
-	if len(agents) != 1 {
-		t.Fatalf("agents = %+v, want one", agents)
-	}
-	if !server.Disconnect(agents[0].ID) {
-		t.Fatal("Disconnect answered that there was nobody")
-	}
-	if left := server.Status().Agents; len(left) != 0 {
-		t.Errorf("agents after disconnecting = %+v, want nobody", left)
+	held := on()
+	held.Skipped = []string{"cursor"}
+	server.Apply(held)
+	if result := call(t, session, "workspaces", map[string]any{}); !result.IsError {
+		t.Error("a disconnected agent was answered")
 	}
 }
 
 // In "reading only" the send tool is not offered at all — an agent is not handed a tool it may not
 // use — and a direct call is refused as well.
 func TestReadingOnlyOffersNoSending(t *testing.T) {
-	port := freePort(t)
-	held := on(port)
+	held := on()
 	held.Mode = domain.MCPRead
 	app := newApp(t)
 	server := start(t, app, held, newRecorder())
 
-	session := dial(t, port, "sk-sch-testtoken", "Cursor")
+	session := dial(t, server, "Cursor")
 	for tool, err := range session.Tools(context.Background(), nil) {
 		if err != nil {
 			t.Fatalf("listing the tools: %v", err)
@@ -334,14 +181,13 @@ func TestReadingOnlyOffersNoSending(t *testing.T) {
 // Workspaces the person kept the agent out of are out of the listing, out of a by-id read and out of a
 // send — one policy, applied everywhere.
 func TestWorkspacesThePersonKeptHomeAreNotReachable(t *testing.T) {
-	port := freePort(t)
-	held := on(port)
+	held := on()
 	held.AllWorkspaces = false
 	held.Workspaces = []string{personal}
 	app := newApp(t)
 	server := start(t, app, held, newRecorder())
 
-	session := dial(t, port, "sk-sch-testtoken", "Cursor")
+	session := dial(t, server, "Cursor")
 
 	result := call(t, session, "workspaces", map[string]any{})
 	if !strings.Contains(structured(t, result), `"id":"personal"`) ||
@@ -372,14 +218,13 @@ func TestWorkspacesThePersonKeptHomeAreNotReachable(t *testing.T) {
 // With "ask before sending" on, a send waits for the window: nothing goes out until the person
 // allows it, and a no leaves the request unsent.
 func TestASendWaitsForThePersonWhenTheyAskedToBeAsked(t *testing.T) {
-	port := freePort(t)
 	app := newApp(t)
 	bus := newRecorder()
-	held := on(port)
+	held := on()
 	held.Ask = true
 	server := start(t, app, held, bus)
 
-	session := dial(t, port, "sk-sch-testtoken", "Claude Desktop")
+	session := dial(t, server, "Claude Desktop")
 
 	type outcome struct {
 		result *sdk.CallToolResult
@@ -433,14 +278,13 @@ func TestASendWaitsForThePersonWhenTheyAskedToBeAsked(t *testing.T) {
 }
 
 func TestASendThePersonRefusedDoesNotGoOut(t *testing.T) {
-	port := freePort(t)
 	app := newApp(t)
 	bus := newRecorder()
-	held := on(port)
+	held := on()
 	held.Ask = true
 	server := start(t, app, held, bus)
 
-	session := dial(t, port, "sk-sch-testtoken", "Cursor")
+	session := dial(t, server, "Cursor")
 
 	done := make(chan error, 1)
 	go func() {
@@ -476,52 +320,48 @@ func TestASendThePersonRefusedDoesNotGoOut(t *testing.T) {
 	}
 }
 
-// A server that is off opens nothing: the port is not even bound.
 func TestAServerThatIsOffListensToNothing(t *testing.T) {
-	port := freePort(t)
-	held := on(port)
-	held.Enabled = false
-	server := start(t, newApp(t), held, newRecorder())
+	server := start(t, newApp(t), on(), newRecorder())
+	session := dial(t, server, "cursor")
 
-	if status := server.Status(); status.Running || status.Busy {
+	held := on()
+	held.Enabled = false
+	server.Apply(held)
+	if status := server.Status(); status.Running || status.Failed {
 		t.Errorf("status = %+v, want a server that is off", status)
 	}
-	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-	if err != nil {
-		t.Fatalf("the port was already taken: %v", err)
+	if conn, err := net.Dial("unix", server.dir.MCPSocketPath()); err == nil {
+		_ = conn.Close()
+		t.Error("a server that is off still accepts agents")
 	}
-	_ = listener.Close()
+	if err := session.Wait(); err != nil && !errors.Is(err, sdk.ErrConnectionClosed) {
+		t.Logf("the session ended with %v", err)
+	}
 }
 
-// A port that belongs to something else is a state, not a failure: the settings are kept, the
-// window is told, and nothing of the app's is broken.
-func TestAPortThatIsTakenIsDrawnRatherThanRefused(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("occupying a port: %v", err)
-	}
-	defer listener.Close()
-	port := listener.Addr().(*net.TCPAddr).Port
-
-	server := start(t, newApp(t), on(port), newRecorder())
-	status := server.Status()
-	if status.Running || !status.Busy {
-		t.Fatalf("status = %+v, want it drawn as busy", status)
+// A socket that belongs to another copy of the app is a state, not a failure: the settings are kept
+// and the window is told.
+func TestASocketThatIsTakenIsDrawnRatherThanRefused(t *testing.T) {
+	first := start(t, newApp(t), on(), newRecorder())
+	second := start(t, newApp(t), domain.MCPSettings{}, newRecorder())
+	second.dir = first.dir
+	second.Apply(on())
+	if status := second.Status(); status.Running || !status.Failed {
+		t.Fatalf("status = %+v, want it drawn as failed", status)
 	}
 
-	// The port becomes free: the next apply takes it.
-	_ = listener.Close()
-	server.Apply(on(port))
-	if status := server.Status(); !status.Running || status.Busy {
+	_ = first.ServiceShutdown()
+	second.Apply(on())
+	if status := second.Status(); !status.Running || status.Failed {
 		t.Errorf("status = %+v, want it running", status)
 	}
 }
 
 // The reads an agent is offered are masked before they leave the app.
 func TestAReadCarriesTheMaskAndNotTheValue(t *testing.T) {
-	port, app := freePort(t), newApp(t)
-	start(t, app, on(port), newRecorder())
-	session := dial(t, port, "sk-sch-testtoken", "Cursor")
+	app := newApp(t)
+	server := start(t, app, on(), newRecorder())
+	session := dial(t, server, "Cursor")
 
 	for _, args := range []map[string]any{{"collection": app.users}, {"request": app.list}} {
 		read := structured(t, call(t, session, "requests", args))

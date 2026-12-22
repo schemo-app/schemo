@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,9 +13,9 @@ import (
 )
 
 func TestAllWorkspacesDoesNotExposeAnotherAccountsCachedIDs(t *testing.T) {
-	port, app := freePort(t), newApp(t)
-	held := on(port)
-	if _, err := app.tools.Send(t.Context(), team, app.order, ""); err != nil {
+	app := newApp(t)
+	held := on()
+	if _, err := app.tools.Send(t.Context(), team, "", app.order, ""); err != nil {
 		t.Fatal(err)
 	}
 	records, err := app.tools.history.WorkspaceRecords(t.Context(), team, 1)
@@ -22,8 +23,8 @@ func TestAllWorkspacesDoesNotExposeAnotherAccountsCachedIDs(t *testing.T) {
 		t.Fatalf("records = %+v, %v", records, err)
 	}
 	app.signIn(t, "bob")
-	start(t, app, held, newRecorder())
-	session := dial(t, port, held.Token, "Account agent")
+	server := start(t, app, held, newRecorder())
+	session := dial(t, server, "Account agent")
 	for _, test := range []struct {
 		tool string
 		args map[string]any
@@ -47,12 +48,12 @@ func TestAllWorkspacesDoesNotExposeAnotherAccountsCachedIDs(t *testing.T) {
 func TestApprovedSendRechecksAccountAndPermissions(t *testing.T) {
 	for _, change := range []string{"account", "sending", "scope"} {
 		t.Run(change, func(t *testing.T) {
-			port, app := freePort(t), newApp(t)
-			held := on(port)
+			app := newApp(t)
+			held := on()
 			held.Ask = true
 			bus := newRecorder()
 			server := start(t, app, held, bus)
-			session := dial(t, port, held.Token, "Approval agent")
+			session := dial(t, server, "Approval agent")
 			type outcome struct {
 				result *sdk.CallToolResult
 				err    error
@@ -95,11 +96,100 @@ func TestApprovedSendRechecksAccountAndPermissions(t *testing.T) {
 	}
 }
 
+// A send goes to the environment it was asked for: its values, what it captures and what the person is
+// shown, even when they select another one before they answer. Their own selection stays.
+func TestASendUsesTheEnvironmentItNames(t *testing.T) {
+	for _, test := range []struct{ name, environment, want string }{
+		{"named", "Production", "Production"}, {"left out", "", "Staging"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			app, ctx := newApp(t), t.Context()
+			environments := app.tools.environments.InWorkspace(personal)
+			ids := map[string]string{}
+			for _, name := range []string{"Local", "Production", "Staging"} {
+				id, err := environments.Create(ctx, name, "red")
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids[name] = id
+				if _, err := environments.SetInScope(ctx, domain.EnvScope{Environment: id}, "host", name+".example", false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := environments.Activate(ctx, ids["Staging"]); err != nil {
+				t.Fatal(err)
+			}
+			login := app.request(t, personal, app.users, domain.CollectionNode{Name: "Login", URL: "https://{{host}}/login"})
+			if err := app.store.SaveScripts(ctx, personal, login, &domain.Scripts{Captures: []domain.Capture{{
+				ID: "c", Name: "session", Source: domain.CaptureStatus, Scope: domain.ScopeEnvironment,
+			}}}); err != nil {
+				t.Fatal(err)
+			}
+			held, bus := on(), newRecorder()
+			held.Ask = true
+			server := start(t, app, held, bus)
+			session := dial(t, server, "Claude")
+
+			go func() {
+				ask := <-bus.confirms
+				if ask.Environment != test.want || ask.Color != "red" {
+					t.Errorf("the question names %q (%s), want %s", ask.Environment, ask.Color, test.want)
+				}
+				if err := environments.Activate(ctx, ids["Local"]); err != nil {
+					t.Error(err)
+				}
+				server.Answer(ask.ID, true)
+			}()
+			result := call(t, session, "send_request", map[string]any{"request": login, "environment": ids[test.environment]})
+			if result.IsError || !strings.Contains(structured(t, result), `"environment":"`+test.want+`"`) {
+				t.Fatalf("result = %s", structured(t, result))
+			}
+			if sent := app.wire.urls(); len(sent) != 1 || sent[0] != "https://"+test.want+".example/login" {
+				t.Errorf("sent = %v, want %s", sent, test.want)
+			}
+			state, err := environments.State(ctx)
+			if err != nil || state.ActiveID != ids["Local"] {
+				t.Errorf("active = %q, %v; want the person's own choice", state.ActiveID, err)
+			}
+			for name, id := range ids {
+				captured := slices.ContainsFunc(state.Variables(domain.EnvScope{Environment: id}),
+					func(v domain.Variable) bool { return v.Name == "session" })
+				if captured != (name == test.want) {
+					t.Errorf("captured into %s = %v, want it in %s alone", name, captured, test.want)
+				}
+			}
+		})
+	}
+}
+
+// A send that cannot go where it was asked to does not go anywhere else.
+func TestASendToAnUnknownEnvironmentDoesNotGoOut(t *testing.T) {
+	app := newApp(t)
+	other, err := app.tools.environments.InWorkspace(team).Create(t.Context(), "Theirs", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := dial(t, start(t, app, on(), newRecorder()), "Claude")
+	for _, environment := range []string{"missing", other} {
+		if result := call(t, session, "send_request",
+			map[string]any{"request": app.list, "environment": environment}); !result.IsError {
+			t.Errorf("a send in environment %q went out", environment)
+		}
+	}
+	// Deleted after it was settled, while the person was being asked.
+	if _, err := app.tools.Send(t.Context(), personal, "gone", app.list, "Claude"); err == nil {
+		t.Error("a send in a deleted environment went out")
+	}
+	if sent := app.wire.urls(); len(sent) != 0 {
+		t.Errorf("sent = %v, want nothing", sent)
+	}
+}
+
 func TestEditingToolsRequireOptInAndRecheckWorkspacePolicy(t *testing.T) {
-	port, app := freePort(t), newApp(t)
-	held := on(port)
+	app := newApp(t)
+	held := on()
 	server := start(t, app, held, newRecorder())
-	session := dial(t, port, held.Token, "Workspace agent")
+	session := dial(t, server, "Workspace agent")
 	created := func() int {
 		t.Helper()
 		n := 0

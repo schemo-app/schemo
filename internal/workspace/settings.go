@@ -2,13 +2,10 @@ package workspace
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
-	"fmt"
 	"net/url"
 	"path/filepath"
 	"strconv"
@@ -68,7 +65,7 @@ func (s *Settings) Get(ctx context.Context) (domain.Settings, error) {
 }
 
 // Save applies a JSON merge patch (RFC 7386), so two windows sending changes do not undo each other.
-// The MCP token and has*/tail fields are ignored.
+// The has* fields are ignored.
 func (s *Settings) Save(ctx context.Context, patch map[string]any) (domain.Settings, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -80,42 +77,14 @@ func (s *Settings) Save(ctx context.Context, patch map[string]any) (domain.Setti
 	if err != nil {
 		return domain.Settings{}, err
 	}
-	after.MCP.Token = before.MCP.Token
 	if after.ListSide != domain.ListSideHidden {
 		after.ListSideLast = after.ListSide
-	}
-	if after.MCP.Enabled && after.MCP.Token == "" {
-		// A server switched on gets its token at that moment: without one it accepts nobody.
-		if after.MCP.Token, err = mintToken(); err != nil {
-			return domain.Settings{}, err
-		}
 	}
 	if err := after.Check(); err != nil {
 		return domain.Settings{}, err
 	}
 	after.Normalize()
 	return s.commit(ctx, before, after)
-}
-
-// RotateMCPToken replaces the MCP token. The MCP watcher drops the agents that held the old one.
-func (s *Settings) RotateMCPToken(ctx context.Context) (domain.Settings, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	before, err := s.db.Preferences(ctx)
-	if err != nil {
-		return domain.Settings{}, err
-	}
-	after := before
-	if after.MCP.Token, err = mintToken(); err != nil {
-		return domain.Settings{}, err
-	}
-	return s.commit(ctx, before, after)
-}
-
-// RevealMCPToken is the token itself, for the eye in the MCP section and the agent config.
-func (s *Settings) RevealMCPToken(ctx context.Context) (string, error) {
-	settings, err := s.db.Preferences(ctx)
-	return settings.MCP.Token, err
 }
 
 // RevealProxyPassword is the proxy password itself, for the eye beside the field.
@@ -281,27 +250,11 @@ func merge(target, patch map[string]any) {
 	}
 }
 
-// visible strips the secrets and says instead whether they are set.
+// visible strips the proxy password and says instead whether it is set.
 func visible(settings domain.Settings) domain.Settings {
-	settings.MCP.HasToken = settings.MCP.Token != ""
-	settings.MCP.TokenTail = ""
-	if runes := []rune(settings.MCP.Token); len(runes) > 4 {
-		settings.MCP.TokenTail = string(runes[len(runes)-4:])
-	}
-	settings.MCP.Token = ""
 	settings.Proxy.HasPassword = settings.Proxy.Password != ""
 	settings.Proxy.Password = ""
 	return settings
-}
-
-// mintToken is 14 random bytes as hex behind the app's prefix: short enough to paste into a
-// client's config, far too long to guess.
-func mintToken() (string, error) {
-	raw := make([]byte, 14)
-	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("minting an MCP token: %w", err)
-	}
-	return domain.MCPTokenPrefix + hex.EncodeToString(raw), nil
 }
 
 // rootName is the subject of the first certificate in the PEM, or fallback when it has none.

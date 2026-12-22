@@ -1,25 +1,39 @@
 # MCP
 
-Schemo exposes its desktop data and request pipeline to MCP clients through a local Streamable HTTP server.
+Schemo exposes its desktop data and request pipeline to MCP clients through a local MCP server that agents start by themselves.
 
 ## Connect
 
-Enable the server in **Settings → MCP server** and copy the agent configuration. The default endpoint is `http://127.0.0.1:9300/mcp`.
+Turn on **Settings → MCP server**. Schemo finds the supported agents on this computer and adds itself to their user-level configs; an agent that is already open has to be restarted. A switch beside each agent disconnects it, and turning the server off removes the entries. The list is checked at startup and whenever the section is opened, so an agent installed later is connected too, and the entries follow the app when it moves.
 
-Every request requires `Authorization: Bearer sk-sch-…`. Clients without header support can use `?token=`. Reissuing the token invalidates existing sessions. The server listens only on loopback.
+An agent counts as installed when its program is on the computer and has been started once; a settings folder left by an uninstalled one does not. An app unpacked from an archive counts too, once it has registered itself with the system: on Windows and Linux by the links it opens, on macOS through Spotlight. **Claude** is one row for the desktop app and Claude Code: they read different files, and Schemo keeps both. Entries for single folders that point at the local address older versions served are removed, because Claude Code would prefer them to the new one; a project's own `.mcp.json` is not touched.
+
+Supported agents: Claude, Codex, Cursor, VS Code, Windsurf, Zed, Gemini CLI, Copilot CLI, OpenCode, Qwen Code and Kiro. For any other agent, **Another agent → Copy** gives the configuration to paste.
+
+The entry is always named `schemo` and starts the app's binary:
+
+```json
+{ "command": "/path/to/schemo", "args": ["mcp", "claude"] }
+```
+
+Edits keep the rest of the file, comments included. A config that cannot be read or edited safely is left as it is, and the agent's row says why.
+
+## How it works
+
+`schemo mcp [agent]` speaks MCP on stdio and passes calls to the running app through `mcp.sock` in the data folder, a socket only this user can open. There is no port and no access token. The process does not depend on the app being open: tools appear when Schemo starts, and calls made without it answer that Schemo has to be opened.
 
 ## Permissions
 
 - Reading is always available for the workspaces selected in settings.
-- Sending is optional and independent of editing. When enabled, `send_request` uses the normal request pipeline, environment, inherited authorization and history. Sends are attributed to the agent.
+- Sending is optional and independent of editing. When enabled, `send_request` uses the normal request pipeline, inherited authorization and history. It sends in the active environment, or in the one named by `environment`: variables are read from and captured into that environment, and the one selected in the app does not change. Sends are attributed to the agent.
 - **Edit saved data** is off by default. Enabling it allows creation, modification, movement and deletion in the selected workspaces.
-- **Ask before sending** requires confirmation in the application; unanswered sends expire after two minutes. This setting does not confirm edits.
+- **Ask before sending** requires confirmation in the application, which names the environment; the send goes to that environment even if another is selected before the answer. Unanswered sends expire after two minutes. This setting does not confirm edits.
 
 Permissions are checked on each call. Disabling an operation withdraws its tools. Workspace roles are still checked by the normal storage transactions, and the cloud enforces its own permissions and plan limits.
 
 “All workspaces” means local workspaces and cloud workspaces visible to the currently signed-in account. Cached ids from another account do not grant access. Pending send approvals recheck the account scope and permissions before execution.
 
-The MCP token belongs to this desktop installation, not to an individual cloud account. Switching accounts does not rotate it: connected agents follow the current account and the selected workspace policy. Reissue the token or disable MCP to disconnect them.
+Connections belong to this desktop installation, not to an individual cloud account: connected agents follow the current account and the selected workspace policy. Calls from an agent that was disconnected in settings are refused even while it is still running.
 
 ## Tools
 
@@ -55,4 +69,4 @@ Request edits are partial: omit a field to keep it unchanged. Scripts, files and
 
 The desktop refreshes affected workspace data after MCP edits. Normal storage writes enqueue changes for synchronization.
 
-Application account credentials, OS credential-store entries and the MCP access token are not exposed through tools. No token-reveal tools, local filesystem access, arbitrary script execution or remote MCP listener are provided.
+Application account credentials and OS credential-store entries are not exposed through tools. No local filesystem access, arbitrary script execution or remote MCP listener are provided.

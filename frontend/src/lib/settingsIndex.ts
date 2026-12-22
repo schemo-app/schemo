@@ -73,14 +73,12 @@ const INDEX: readonly Entry[] = [
   ['extension', 'extension.filters', 'extension.onlyJson', 'settings.find.onlyJson'],
 
   ['mcp', 'settings.cat.mcp', 'mcp.toggleTitle', 'settings.find.mcp'],
-  ['mcp', 'mcp.connection', 'mcp.port', 'settings.find.mcpPort'],
-  ['mcp', 'mcp.connection', 'mcp.token', 'settings.find.mcpToken'],
-  ['mcp', 'mcp.connection', 'mcp.agentConfig', 'settings.find.mcp'],
   ['mcp', 'mcp.allowed', 'mcp.mode', 'settings.find.mcpMode'],
   ['mcp', 'mcp.allowed', 'mcp.ask', 'settings.find.mcpAsk'],
   ['mcp', 'mcp.allowed', 'mcp.workspaces', 'settings.find.mcpWorkspaces'],
   ['mcp', 'mcp.allowed', 'mcp.secrets', 'settings.find.mcpSecrets'],
   ['mcp', 'mcp.agents', 'mcp.agents', 'settings.find.mcpAgents'],
+  ['mcp', 'mcp.agents', 'mcp.agentConfig', 'settings.find.mcp'],
 
   // Proxy.
   ['proxy', 'settings.proxy.modeGroup', 'settings.proxy.mode', 'settings.find.proxyMode'],

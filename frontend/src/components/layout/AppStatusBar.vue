@@ -69,7 +69,7 @@ onMounted(() => void loadMCP())
 
 const mcpText = computed(() => {
   if (!mcpRunning.value) return t('status.mcpOff')
-  return t('status.mcpAgents', { agents: t('status.mcpAgentCount', mcpAgents.value.length) })
+  return t('status.mcpAgents', { agents: t('status.mcpAgentCount', mcpAgents.value.filter((agent) => agent.connected).length) })
 })
 
 function openMcp() {

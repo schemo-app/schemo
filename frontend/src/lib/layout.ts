@@ -6,7 +6,6 @@ export const PANEL = { default: 300, min: 220, max: 720 } as const
 export const SIDEBAR = { default: 232, min: 200, max: 360 } as const
 export const REQUEST = { min: 72, max: 560 } as const
 export const MONO = { default: 13, min: 10, max: 20 } as const
-export const MCP = { port: 9300, tokenPrefix: "sk-sch-" } as const
 export const PASSWORD = { min: 8, max: 72 } as const
 export const SECRET_MASK = "••••••••••••"
 export const INDENT_UNIT = { two: "  ", four: "    ", tab: "\t" } as const
@@ -36,9 +35,7 @@ export const DEFAULTS = {
   },
   "mcp": {
     "mode": "send",
-    "port": 9300,
     "enabled": false,
-    "hasToken": false,
     "ask": true,
     "write": false,
     "allWorkspaces": true

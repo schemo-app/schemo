@@ -19,7 +19,7 @@ type Values struct {
 //
 //wails:ignore
 func (s *Environments) Values(ctx context.Context, workspace string, above domain.VarLevels) (Values, error) {
-	state, err := s.store.EnvState(ctx, workspace)
+	state, err := s.stateOf(ctx, workspace)
 	if err != nil {
 		return Values{}, err
 	}

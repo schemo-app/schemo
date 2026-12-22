@@ -20,7 +20,7 @@ import (
 
 // shortDir keeps the socket path under the ~104-byte limit a unix socket has: the folder a test is
 // handed gets long enough on macOS to cross it, and a socket over the limit fails to bind without
-// saying why. Windows has no /tmp and no such limit, so there the system's own temp root will do.
+// saying why. Windows has no /tmp, and its own temp root is short enough.
 func shortDir(t *testing.T) platform.DataDir {
 	t.Helper()
 	root := "/tmp"

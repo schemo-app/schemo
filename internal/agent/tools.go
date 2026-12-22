@@ -62,6 +62,7 @@ type tool struct {
 // caller is the agent behind a call and the policy the call runs under, read once so that one call
 // cannot see two answers.
 type caller struct {
+	id     string
 	agent  string
 	policy domain.MCPSettings
 }
@@ -84,9 +85,10 @@ func (s *MCP) toolList() []*tool {
 		define(s, reads, "history", "List the requests Schemo sent in a workspace, newest first, with what each of "+
 			"them answered. With a record id, read that record's response body.", s.history),
 
-		define(s, sends, "send_request", "Send one saved request with the person's environment: stored variables and "+
-			"authorization are filled in by the app, and the response is answered back. Real calls leave this "+
-			"machine — the tool is offered only when the person allows sending.", s.send),
+		define(s, sends, "send_request", "Send one saved request: stored variables and authorization are filled in by "+
+			"the app, and the response is answered back with the environment it was sent in. That is the active "+
+			"one unless another is named. Real calls leave this machine — the tool is offered only when the "+
+			"person allows sending.", s.send),
 
 		define(s, edits, "create_collection", "Create a collection or nested folder in a workspace.",
 			inWorkspace(s, app.CreateCollection)),
@@ -116,6 +118,9 @@ func (s *MCP) toolList() []*tool {
 			inWorkspace(s, app.DeleteVariable)),
 	}
 }
+
+// errDisconnected answers an agent that was started before the person disconnected it.
+var errDisconnected = errors.New("this agent was disconnected in Settings → MCP server")
 
 // offerTools shows the agents what the policy allows and withdraws the rest.
 func (s *MCP) offerTools(policy domain.MCPSettings) {
@@ -153,13 +158,17 @@ func define[I, O any](
 				return nil, none, err
 			}
 		}
-		agent := s.agents.track(req.Session)
-		s.publishChanged()
+		id, agent := s.caller(req.Session)
 		policy := s.policyNow()
+		if policy.Skips(id) {
+			return nil, none, errDisconnected
+		}
+		s.calls.count(id, agent)
+		s.publishChanged()
 		if !needs.granted(policy) {
 			return nil, none, errors.New(needs.refusal)
 		}
-		out, err := run(ctx, caller{agent: agent.Name, policy: policy}, in)
+		out, err := run(ctx, caller{id: id, agent: agent, policy: policy}, in)
 		if err != nil {
 			// What was read before the refusal stays here.
 			return nil, none, err
@@ -329,11 +338,13 @@ func (s *MCP) history(ctx context.Context, by caller, in historyIn) (historyOut,
 }
 
 type sendIn struct {
-	Request string `json:"request" jsonschema:"id of the saved request to send"`
+	Request     string `json:"request" jsonschema:"id of the saved request to send"`
+	Environment string `json:"environment,omitempty" jsonschema:"id from the environments tool to send in, for this send only; omit for the active environment"`
 }
 
 type sendOut struct {
-	Response Response `json:"response"`
+	Environment string   `json:"environment,omitempty"`
+	Response    Response `json:"response"`
 }
 
 func (s *MCP) send(ctx context.Context, by caller, in sendIn) (sendOut, error) {
@@ -341,9 +352,16 @@ func (s *MCP) send(ctx context.Context, by caller, in sendIn) (sendOut, error) {
 	if err != nil {
 		return sendOut{}, err
 	}
+	// Settled before the question: the send goes where the person was told, even if they select another
+	// environment meanwhile.
+	environment, err := s.app.Environment(ctx, one.Workspace, in.Environment)
+	if err != nil {
+		return sendOut{}, err
+	}
 	if by.policy.Ask {
 		allow, err := s.confirms.ask(ctx, ConfirmRequest{
 			Agent: by.agent, Method: one.Method, URL: one.URL, Workspace: one.Workspace, Name: one.Name,
+			Environment: environment.Name, Color: environment.Color,
 		})
 		if err != nil {
 			return sendOut{}, err
@@ -353,13 +371,13 @@ func (s *MCP) send(ctx context.Context, by caller, in sendIn) (sendOut, error) {
 		}
 		// Approval may outlive a logout, account switch or a change to MCP permissions.
 		current := s.policyNow()
-		if !current.Enabled || !sends.granted(current) {
+		if !current.Enabled || !sends.granted(current) || current.Skips(by.id) {
 			return sendOut{}, errors.New("sending access was revoked while awaiting approval")
 		}
 		if err := s.requireWorkspace(ctx, current, one.Workspace); err != nil {
 			return sendOut{}, err
 		}
 	}
-	response, err := s.app.Send(ctx, one.Workspace, one.ID, by.agent)
-	return sendOut{Response: response}, err
+	response, err := s.app.Send(ctx, one.Workspace, environment.ID, one.ID, by.agent)
+	return sendOut{Environment: environment.Name, Response: response}, err
 }

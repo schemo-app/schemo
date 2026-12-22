@@ -9,7 +9,7 @@ import { useChangedEvent } from './useWailsEvent'
 
 /**
  * Changed fields only: objects merge, lists replace, a null shortcut resets (null resets them all).
- * Secrets and the MCP token stay in Go and are never sent back.
+ * Secrets stay in Go and are never sent back.
  */
 export type SettingsPatch = {
   [K in keyof Settings]?: K extends 'shortcuts'
@@ -98,11 +98,6 @@ async function addRootCertificate(title: string): Promise<Settings> {
   return adopt(await SettingsService.AddRootCertificate(title))
 }
 
-/** Reissues the MCP token and ends every agent that was speaking through the old one. */
-async function rotateMCPToken(): Promise<Settings> {
-  return adopt(await SettingsService.RotateMCPToken())
-}
-
 export function useSettings() {
   return {
     settings,
@@ -112,7 +107,6 @@ export function useSettings() {
     write,
     setLayout,
     addRootCertificate,
-    rotateMCPToken,
     /** The proxy password itself, for the eye beside the field. */
     revealProxyPassword: () => SettingsService.RevealProxyPassword(),
   }

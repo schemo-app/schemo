@@ -13,8 +13,8 @@ import (
 	"golang.org/x/text/language"
 )
 
-// SettingPreferences is the key holding Settings as one JSON document. The secrets inside it (the
-// MCP token, the proxy password) never leave Go except through the explicit reveal calls.
+// SettingPreferences is the key holding Settings as one JSON document. The secret inside it, the
+// proxy password, never leaves Go except through the explicit reveal call.
 const SettingPreferences = "preferences"
 
 // SettingMainWindow is the key holding where the main window was left. It stays on this device:
@@ -277,12 +277,6 @@ func (s Settings) Check() error {
 		return Refuse(CodeUnknownChannel, ErrNotAllowed, Args{"channel": string(s.UpdateChannel)})
 	case !s.Indent.Valid():
 		return Refuse(CodeUnknownField, ErrNotAllowed, Args{"field": "indent"})
-	case !ValidMCPPort(s.MCP.Port):
-		return Refuse(CodeUnknownPort, ErrNotAllowed, Args{
-			"port": strconv.Itoa(s.MCP.Port),
-			"min":  strconv.Itoa(MinMCPPort),
-			"max":  strconv.Itoa(MaxMCPPort),
-		})
 	case !s.MCP.Mode.Valid():
 		return Refuse(CodeUnknownField, ErrNotAllowed, Args{"field": "mode"})
 	}
@@ -337,19 +331,9 @@ func (s *Settings) Normalize() {
 }
 
 func (m *MCPSettings) normalize() {
-	// HasToken and TokenTail say whether a secret is set; they are worked out for the window, never
-	// stored.
-	m.HasToken, m.TokenTail = false, ""
-	m.Token = strings.TrimSpace(m.Token)
 	m.Workspaces = cleanList(m.Workspaces, true)
-	if !ValidMCPPort(m.Port) {
-		m.Port = DefaultMCPPort
-	}
+	m.Skipped = cleanList(m.Skipped, true)
 	orDefault(&m.Mode, MCPSend)
-	if m.Enabled && m.Token == "" {
-		// Without a token the guard refuses every call, so the server is not really on.
-		m.Enabled = false
-	}
 }
 
 func (p *ProxySettings) normalize() {
@@ -707,16 +691,6 @@ type EnvEntry struct {
 	Value string `json:"value"`
 }
 
-// MCPTokenPrefix begins every access token this app hands out, so one found somewhere is recognised
-// as this app's.
-const MCPTokenPrefix = "sk-sch-"
-
-const (
-	DefaultMCPPort = 9300
-	MinMCPPort     = 1024
-	MaxMCPPort     = 65535
-)
-
 // MCPMode is how much an agent may do: read the workspaces, collections, requests and history, or read
 // and send — sending being real calls made with the person's environments.
 type MCPMode string
@@ -728,16 +702,13 @@ const (
 
 func (m MCPMode) Valid() bool { return m == MCPRead || m == MCPSend }
 
-// MCPSettings is read on every call, so changes apply to the next one. The token is revealed only on
-// request; windows get HasToken.
+// MCPSettings is read on every call, so changes apply to the next one. Agents found on the computer are
+// connected while the server is on, except the ones in Skipped.
 type MCPSettings struct {
-	Token         string   `json:"token,omitempty"`
-	TokenTail     string   `json:"tokenTail,omitempty"`
 	Mode          MCPMode  `json:"mode"`
 	Workspaces    []string `json:"workspaces,omitempty"`
-	Port          int      `json:"port"`
+	Skipped       []string `json:"skipped,omitempty"`
 	Enabled       bool     `json:"enabled"`
-	HasToken      bool     `json:"hasToken"`
 	Ask           bool     `json:"ask"`
 	Write         bool     `json:"write"`
 	AllWorkspaces bool     `json:"allWorkspaces"`
@@ -746,15 +717,16 @@ type MCPSettings struct {
 func DefaultMCP() MCPSettings {
 	return MCPSettings{
 		Enabled:       false,
-		Port:          DefaultMCPPort,
 		Mode:          MCPSend,
 		Ask:           true,
 		AllWorkspaces: true,
 		Workspaces:    []string{},
+		Skipped:       []string{},
 	}
 }
 
-func ValidMCPPort(port int) bool { return port >= MinMCPPort && port <= MaxMCPPort }
+// Skips is whether the person disconnected this agent.
+func (m MCPSettings) Skips(agent string) bool { return slices.Contains(m.Skipped, agent) }
 
 // Allows is whether a workspace is one the agent may reach. A workspace list without the flag is still a
 // list: the two answers are kept apart, and only "all" makes the list moot.

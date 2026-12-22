@@ -338,11 +338,10 @@ func TestMCPRequestBodies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := freePort(t)
-	settings := on(port)
+	settings := on()
 	settings.Write = true
-	start(t, &app{tools: tools}, settings, newRecorder())
-	session := dial(t, port, settings.Token, "JSON agent")
+	server := start(t, &app{tools: tools}, settings, newRecorder())
+	session := dial(t, server, "JSON agent")
 	created := call(t, session, "create_request", map[string]any{
 		"workspace": "other", "collection": collection.ID, "name": "Create role",
 		"method": "POST", "url": "https://example.test/roles", "bodyKind": "json",
@@ -412,11 +411,10 @@ func TestMCPFormAndBinaryBodies(t *testing.T) {
 	if _, err := tools.SetVariable(ctx, VariableInput{WorkspaceInput: scope, Name: "token", Value: "private-form-token", Secret: true}); err != nil {
 		t.Fatal(err)
 	}
-	port := freePort(t)
-	settings := on(port)
+	settings := on()
 	settings.Write = true
-	start(t, &app{tools: tools}, settings, newRecorder())
-	session := dial(t, port, settings.Token, "Form agent")
+	server := start(t, &app{tools: tools}, settings, newRecorder())
+	session := dial(t, server, "Form agent")
 	created := call(t, session, "create_request", map[string]any{
 		"workspace": "other", "collection": collection.ID, "name": "Form request",
 		"method": "POST", "url": "https://example.test/form", "bodyKind": "form",

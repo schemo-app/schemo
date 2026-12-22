@@ -45,7 +45,7 @@ while `go fix` still has something to modernize.
 
 - Refresh tokens live only in the OS credential store.
 - Secret variable values never appear in normal DTOs, logs, search or collection exports.
-- MCP masks secret values and never exposes account credentials, keyring entries or its own token.
+- MCP masks secret values and never exposes account credentials or keyring entries.
 
 ## Design
 

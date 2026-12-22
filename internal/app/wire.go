@@ -43,6 +43,7 @@ type Config struct {
 	Keyring  Keyring         // nil: the OS credential store
 	Browser  cloud.Browser   // nil: the host's
 	Notifier domain.Notifier // nil: broadcast to the windows
+	Machine  *agent.Machine  // nil: this computer, whose agents get their configs edited
 }
 
 // Services is every part of the app that does not need a window.
@@ -76,6 +77,12 @@ func Assemble(cfg Config) (*Services, error) {
 	var browser cloud.Browser = host
 	if cfg.Browser != nil {
 		browser = cfg.Browser
+	}
+	var machine agent.Machine
+	if cfg.Machine != nil {
+		machine = *cfg.Machine
+	} else if machine, err = agent.ThisMachine(); err != nil {
+		return nil, fmt.Errorf("agents: %w", err)
 	}
 
 	cookies := request.NewCookies(store, store, ids)
@@ -117,7 +124,7 @@ func Assemble(cfg Config) (*Services, error) {
 		fetcher, commandCopies{drafts}, ids, host, specs)
 
 	extension := agent.NewExtension(agent.NewCapture(host, history, settings), dir, info)
-	mcp := agent.NewMCP(workspaces, collections, environments, runs, history, notifier, info)
+	mcp := agent.NewMCP(workspaces, collections, environments, runs, history, notifier, info, dir, machine)
 	watchSettings(settings, engine, host, mcp, extension, history)
 
 	store.SetWake(sync.WakeWorkspace)

@@ -77,7 +77,6 @@ const (
 	CodeUnknownRetention     Code = "unknownRetention"
 	CodeUnknownChannel       Code = "unknownUpdateChannel"
 	CodeUnknownShortcut      Code = "unknownShortcut"
-	CodeUnknownPort          Code = "unknownPort"
 	CodeUnknownProxyMode     Code = "unknownProxyMode"
 	CodeUnknownHTTPVersion   Code = "unknownHttpVersion"
 	CodeUnknownProxyProtocol Code = "unknownProxyProtocol"
