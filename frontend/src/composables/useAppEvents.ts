@@ -135,7 +135,7 @@ function useRecordEvents(
     const { id, failure = null } = event.data
     // The general refusal says nothing the raw error does not say better.
     const said = failure?.code === 'requestFailed' ? null : failureText(failure)
-    toast.show(said ?? tr('errors.requestFailed', { error: event.data.error }), 'error')
+    toast.showInTab(said ?? tr('errors.requestFailed', { error: event.data.error }))
     const owner = ownerOf(id)
     records.removeActive(id)
     if (owner) owner.draft.refuseSend(id, failure)

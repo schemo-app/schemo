@@ -6,6 +6,7 @@ import { useEnvironmentsStore } from '../stores/environments'
 import { useSearchStore } from '../stores/search'
 import { useTabsStore } from '../stores/tabs'
 import { useTransferStore } from '../stores/transfer'
+import { isCovered } from '../lib/layers'
 import { useCommands } from './useCommands'
 import { useSidebarToggle } from './useSidebarToggle'
 
@@ -38,6 +39,6 @@ export function useGlobalShortcuts(): void {
     const action = actions.find(([command]) => matches(command, event))
     if (!action) return
     event.preventDefault()
-    if (!event.repeat) action[1]()
+    if (!event.repeat && !isCovered()) action[1]()
   })
 }

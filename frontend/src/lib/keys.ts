@@ -12,3 +12,15 @@ export function isComposing(event: KeyboardEvent): boolean {
 export function isCommitEnter(event: KeyboardEvent): boolean {
   return event.key === 'Enter' && !isComposing(event)
 }
+
+/** Carries out Tab by hand for a field that is taken away once it is left: a dialog would otherwise answer
+ *  the field's removal by taking the focus itself. */
+export function passFocus(event: KeyboardEvent): void {
+  event.preventDefault()
+  const field = event.target as HTMLElement
+  const around = field.closest('[role="dialog"]') ?? document.body
+  const stops = Array.from(around.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]'))
+    .filter((one) => one === field || (one.tabIndex >= 0 && !one.matches(':disabled') && one.offsetParent !== null))
+  const at = stops.indexOf(field) + (event.shiftKey ? -1 : 1)
+  stops.at(at % stops.length)?.focus()
+}

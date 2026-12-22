@@ -53,6 +53,7 @@ const (
 	CodeHostNotFound         Code = "hostNotFound"
 	CodeTimedOut             Code = "timedOut"
 	CodeInvalidAddress       Code = "invalidAddress"
+	CodeGraphQLVariables     Code = "graphqlVariables"
 	CodeTooManyRedirects     Code = "tooManyRedirects"
 	CodeProxyFailed          Code = "proxyFailed"
 	CodeTLSFailed            Code = "tlsFailed"

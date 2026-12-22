@@ -34,6 +34,9 @@
   const equal = (a, b) => {
     if (a === b) return true;
     if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+    if (a instanceof Date || b instanceof Date) {
+      return a instanceof Date && b instanceof Date && a.getTime() === b.getTime();
+    }
     const aArray = Array.isArray(a);
     if (aArray !== Array.isArray(b)) return false;
     if (aArray) {

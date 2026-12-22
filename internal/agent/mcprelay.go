@@ -8,6 +8,7 @@ import (
 	"net"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -52,7 +53,8 @@ func RelayMCP(
 	if session := r.app.Load(); session != nil {
 		_ = session.Close()
 	}
-	if errors.Is(err, io.EOF) {
+	// An agent that closes its side while something is being written to it has ended the session too.
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, syscall.EPIPE) {
 		return nil
 	}
 	return err

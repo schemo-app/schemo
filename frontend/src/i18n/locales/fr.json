@@ -734,7 +734,7 @@
     "cookies": {
       "manager": "Tous les cookies",
       "none": "La réponse n’a défini aucun cookie.",
-      "saved": "La réponse a modifié {n} cookie(s) pour {host} : le tableau montre ce que la prochaine requête enverra.",
+      "saved": "La réponse a modifié {n} cookie pour {host} : le tableau montre ce que la prochaine requête enverra. | La réponse a modifié {n} cookies pour {host} : le tableau montre ce que la prochaine requête enverra.",
       "untouched": "La réponse n’a défini aucun cookie. Voici ce que le stockage contient pour cet hôte.",
       "keptOut": "Le stockage n’en a conservé aucun. Il n’enregistre que les cookies des requêtes envoyées par cette application, ignore les domaines qui n’appartiennent pas à la ligne, et l’enregistrement peut être désactivé pour ce domaine.",
       "name": "Nom",
@@ -1711,6 +1711,7 @@
       "certificateExpired": "Certificat expiré ou pas encore valide : {host}",
       "certificateWrongHost": "Certificat émis pour un autre hôte : {host}",
       "invalidAddress": "Adresse invalide",
+      "graphqlVariables": "Les variables GraphQL doivent être un objet JSON",
       "tooManyRedirects": "Trop de redirections ({count}) : {host}",
       "proxyFailed": "Échec du proxy : {proxy}",
       "notEventStream": "Pas un flux d’événements : {contentType}",

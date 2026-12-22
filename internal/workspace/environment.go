@@ -466,30 +466,27 @@ func (s *Environments) Reveal(ctx context.Context, id string) (string, error) {
 // Capture writes a response value into a variable of the active environment or the globals, adding
 // it when it is new. A secret stays secret when overwritten.
 func (s *Environments) Capture(ctx context.Context, scope domain.VarScope, name, value string, secret bool) error {
-	return s.write(ctx, scope, name, value, secret)
+	return s.SetVariable(ctx, scope, "", name, value, secret)
 }
 
 // Variable reads one enabled variable for a script. Unlike State it returns secrets, for the sandbox only.
 //
 //wails:ignore
-func (s *Environments) Variable(ctx context.Context, scope domain.VarScope, name string) (string, bool, error) {
+func (s *Environments) Variable(
+	ctx context.Context, scope domain.VarScope, collection, name string,
+) (string, bool, error) {
 	_, state, err := s.load(ctx)
 	if err != nil {
 		return "", false, err
 	}
-	var vars []domain.Variable
-	switch scope {
-	case domain.ScopeEnvironment:
-		env, ok := state.Find(state.ActiveID)
-		if !ok {
-			return "", false, nil
-		}
-		vars = env.Vars
-	case domain.ScopeGlobals:
-		vars = state.Globals
-	default:
-		return "", false, fmt.Errorf("scope %q: %w", scope, domain.ErrNotAllowed)
+	where, err := placeOf(state, scope, collection, name)
+	if domain.CodeOf(err) == domain.CodeNoEnvironment {
+		return "", false, nil
 	}
+	if err != nil {
+		return "", false, err
+	}
+	vars := state.Variables(where)
 	if at := indexOf(vars, name); at >= 0 && vars[at].Enabled {
 		return vars[at].Value, true, nil
 	}
@@ -500,11 +497,26 @@ func indexOf(vars []domain.Variable, name string) int {
 	return slices.IndexFunc(vars, func(v domain.Variable) bool { return v.Name == name })
 }
 
-// SetVariable writes a variable for a script, even into a closed environment.
-//
-//wails:ignore
-func (s *Environments) SetVariable(ctx context.Context, scope domain.VarScope, name, value string) error {
-	return s.write(ctx, scope, name, value, false)
+// placeOf is where a script's scope keeps a name: the values the active environment holds for the
+// collection of the request win over its own, as they do when the request is resolved.
+func placeOf(state domain.EnvState, scope domain.VarScope, collection, name string) (domain.EnvScope, error) {
+	switch scope {
+	case domain.ScopeGlobals:
+		return domain.EnvScope{}, nil
+	case domain.ScopeEnvironment:
+	default:
+		return domain.EnvScope{}, fmt.Errorf("scope %q: %w", scope, domain.ErrNotAllowed)
+	}
+	env, ok := state.Find(state.ActiveID)
+	if !ok {
+		return domain.EnvScope{}, domain.Refuse(domain.CodeNoEnvironment, domain.ErrNotAllowed, nil)
+	}
+	where := domain.EnvScope{Environment: env.ID}
+	block := env.Block(collection)
+	if at := indexOf(block, name); at >= 0 && block[at].Enabled {
+		where.Collection = collection
+	}
+	return where, nil
 }
 
 // SetInScope writes a variable for an agent, respecting closed environments, and returns its id.
@@ -518,18 +530,17 @@ func (s *Environments) SetInScope(ctx context.Context, scope domain.EnvScope, na
 	return id, err
 }
 
-func (s *Environments) write(ctx context.Context, scope domain.VarScope, name, value string, secret bool) error {
+// SetVariable writes a variable for a script, even into a closed environment. A secret stays secret when
+// overwritten.
+//
+//wails:ignore
+func (s *Environments) SetVariable(
+	ctx context.Context, scope domain.VarScope, collection, name, value string, secret bool,
+) error {
 	return s.edit(ctx, func(ctx context.Context, workspace string, state domain.EnvState) error {
-		where := domain.EnvScope{}
-		switch scope {
-		case domain.ScopeEnvironment:
-			if _, ok := state.Find(state.ActiveID); !ok {
-				return domain.Refuse(domain.CodeNoEnvironment, domain.ErrNotAllowed, nil)
-			}
-			where.Environment = state.ActiveID
-		case domain.ScopeGlobals:
-		default:
-			return fmt.Errorf("scope %q: %w", scope, domain.ErrNotAllowed)
+		where, err := placeOf(state, scope, collection, strings.TrimSpace(name))
+		if err != nil {
+			return err
 		}
 		return s.rewrite(ctx, workspace, where, func(vars []domain.Variable) ([]domain.Variable, error) {
 			vars, _, err := s.setByName(vars, name, value, secret)

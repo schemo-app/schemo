@@ -223,7 +223,8 @@ func (s shownRequest) changed(raw parts, left domain.ScriptRequest) parts {
 	untouched := slices.Clone(s.request.Headers)
 	raw.headers = nil
 	for _, header := range left.Headers {
-		switch at := slices.Index(untouched, header); {
+		same := func(was domain.HeaderPair) bool { return was.Name == header.Name && was.Value == header.Value }
+		switch at := slices.IndexFunc(untouched, same); {
 		case at < 0:
 			raw.headers = append(raw.headers, header)
 			raw.ownCookie = raw.ownCookie || strings.EqualFold(header.Name, "Cookie")

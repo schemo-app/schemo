@@ -66,6 +66,13 @@ func (h *hopJar) over(fromJar string) string {
 	return strings.Join(pairs, "; ")
 }
 
+// keep puts what an answer set into the jar, if the request has one.
+func (h *hopJar) keep(resp *http.Response) {
+	if h != nil {
+		h.write(resp.Request.URL.String(), headerPairs(resp.Header))
+	}
+}
+
 func (h *hopJar) write(rawURL string, headers []domain.HeaderPair) {
 	if len(headers) == 0 {
 		return

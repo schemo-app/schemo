@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dop251/goja"
@@ -327,8 +329,9 @@ func headerValues(pairs []domain.HeaderPair) []any {
 // counts it, so a script asserting on a slow response need not know this app keeps microseconds.
 func responseValue(response *domain.Response) map[string]any {
 	return map[string]any{
-		"code":         response.Status,
-		"status":       response.StatusText,
+		"code": response.Status,
+		// The reason alone: net/http writes the code before it.
+		"status":       strings.TrimPrefix(response.StatusText, strconv.Itoa(response.Status)+" "),
 		"responseTime": response.DurationUs / 1000,
 		"body":         response.Body,
 		"headers":      headerValues(response.Headers),

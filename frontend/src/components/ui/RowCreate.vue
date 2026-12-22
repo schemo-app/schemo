@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, reactive, ref } from 'vue'
-import { isComposing } from '../../lib/keys'
+import { isComposing, passFocus } from '../../lib/keys'
 
 const { create, namePlaceholder, valuePlaceholder, validateName, lead = true } = defineProps<{
   create: (name: string, value: string) => Promise<boolean>
@@ -57,7 +57,11 @@ async function submit() {
 }
 
 function next(event: KeyboardEvent) {
-  if (event.shiftKey) return
+  // Tab with nothing typed goes past the row.
+  if (event.key === 'Tab' && (event.shiftKey || (active.value === 'name' && !draft.name.trim()))) {
+    passFocus(event)
+    return
+  }
   event.preventDefault()
   if (!draft.name.trim()) start('name')
   else void submit()

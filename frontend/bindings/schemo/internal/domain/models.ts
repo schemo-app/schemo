@@ -251,6 +251,7 @@ export enum Code {
     CodeHostNotFound = "hostNotFound",
     CodeTimedOut = "timedOut",
     CodeInvalidAddress = "invalidAddress",
+    CodeGraphQLVariables = "graphqlVariables",
     CodeTooManyRedirects = "tooManyRedirects",
     CodeProxyFailed = "proxyFailed",
     CodeTLSFailed = "tlsFailed",
@@ -705,6 +706,7 @@ export enum HTTPVersion {
 export interface HeaderPair {
     "name": string;
     "value": string;
+    "fromJar"?: boolean;
 }
 
 /**

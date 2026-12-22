@@ -34,19 +34,19 @@ func (v scriptVariables) Lookup(scope domain.VarScope, name string) (string, boo
 		value, ok := v.owner.collectionVariable(v.levels, name)
 		return value, ok, nil
 	default:
-		return v.stored.Variable(v.ctx, scope, name)
+		return v.stored.Variable(v.ctx, scope, v.levels.Collection, name)
 	}
 	if value, ok := v.owner.runVariable(v.run, name); ok {
 		return value, true, nil
 	}
-	value, ok, err := v.stored.Variable(v.ctx, domain.ScopeEnvironment, name)
+	value, ok, err := v.stored.Variable(v.ctx, domain.ScopeEnvironment, v.levels.Collection, name)
 	if err != nil || ok {
 		return value, ok, err
 	}
 	if value, ok := v.owner.collectionVariable(v.levels, name); ok {
 		return value, true, nil
 	}
-	return v.stored.Variable(v.ctx, domain.ScopeGlobals, name)
+	return v.stored.Variable(v.ctx, domain.ScopeGlobals, "", name)
 }
 
 // Set writes to the scope given. Run-scope values last for the run only; the other scopes are stored.
@@ -60,7 +60,11 @@ func (v scriptVariables) Set(scope domain.VarScope, name string, value string) e
 		v.owner.setCollectionVariable(v.levels, name, value, true)
 		return nil
 	}
-	err := v.stored.SetVariable(v.ctx, scope, name, value)
+	return v.store(scope, name, value, false)
+}
+
+func (v scriptVariables) store(scope domain.VarScope, name, value string, secret bool) error {
+	err := v.stored.SetVariable(v.ctx, scope, v.levels.Collection, name, value, secret)
 	return v.owner.keptForTheRun(v.run, name, value, err)
 }
 
@@ -74,7 +78,7 @@ func (v scriptVariables) Unset(scope domain.VarScope, name string) error {
 		v.owner.setCollectionVariable(v.levels, name, "", false)
 		return nil
 	}
-	err := v.stored.UnsetVariable(v.ctx, scope, name)
+	err := v.stored.UnsetVariable(v.ctx, scope, v.levels.Collection, name)
 	if domain.CodeOf(err) == domain.CodeWorkspaceReadOnly {
 		// What a script set there was kept for the run.
 		v.owner.unsetRunVariable(v.run, name)

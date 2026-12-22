@@ -129,9 +129,9 @@ export function activate(s: StripState, id: string): Change {
 }
 
 /** Closes the matching tabs, keeping the shown one when it survives. The last tab may go. */
-export function close(s: StripState, named: string, closes: (tab: Tab, at: number) => boolean): Change {
+export function close(s: StripState, named: string, closes: (tab: Tab) => boolean): Change {
   if (indexOf(s.tabs, named) < 0) return same(s)
-  const kept = s.tabs.filter((tab, at) => !closes(tab, at))
+  const kept = s.tabs.filter((tab) => !closes(tab))
   const dropped = draftsOf(s.tabs.filter((tab) => !kept.includes(tab)))
   if (kept.length === 0) return done([], '', dropped)
   if (indexOf(kept, s.active) >= 0) return done(kept, s.active, dropped)
@@ -145,10 +145,22 @@ export const closeOne = (s: StripState, id: string) => close(s, id, (tab) => tab
 /** Every tab but the named one and the pinned ones. */
 export const closeOthers = (s: StripState, id: string) => close(s, id, (tab) => tab.id !== id && !tab.pinned)
 
-/** Every unpinned tab after the named one. */
+/** A tab drawn as its icon alone. These stand first in the row. */
+export const isCompact = (tab: Tab) => tab.pinned || tab.kind === TabKind.TabKindCollections
+
+/** The tabs in the order the row draws them. */
+export const inRow = (tabs: Tab[]) => [...tabs.filter(isCompact), ...tabs.filter((tab) => !isCompact(tab))]
+
+/** The unpinned tabs drawn after the named one. */
+export function onTheRight(tabs: Tab[], id: string): Tab[] {
+  const row = inRow(tabs)
+  const at = indexOf(row, id)
+  return at < 0 ? [] : row.slice(at + 1).filter((tab) => !tab.pinned)
+}
+
 export function closeRight(s: StripState, id: string): Change {
-  const from = indexOf(s.tabs, id)
-  return close(s, id, (tab, at) => !tab.pinned && at > from)
+  const closing = new Set(onTheRight(s.tabs, id))
+  return close(s, id, (tab) => closing.has(tab))
 }
 
 function update(s: StripState, id: string, patch: Partial<Tab>): Change {

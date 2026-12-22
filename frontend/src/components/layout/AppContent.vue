@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, watch } from 'vue'
 import { Protocol, RecordSource, TabKind } from '../../../bindings/schemo/internal/domain'
 import { useTabsStore } from '../../stores/tabs'
 import { useTabView } from '../../composables/useTabView'
 import { t } from '../../i18n'
 import { useCommands } from '../../composables/useCommands'
+import { useToast } from '../../composables/useToast'
 import HistoryPage from '../history/HistoryPage.vue'
 import WelcomePage from '../onboarding/WelcomePage.vue'
 import CollectionPage from '../collections/CollectionPage.vue'
@@ -24,6 +25,8 @@ const PublicationsPage = defineAsyncComponent(() => import('../cloud/Publication
 
 const tabs = useTabsStore()
 const describeTab = useTabView()
+const { leaveTab } = useToast()
+watch(() => tabs.activeId, leaveTab, { flush: 'sync' })
 
 // The history and a request draw no title of their own: the heading the page is read by is the
 // tab's name, as the strip shows it, and is there for assistive technology only.

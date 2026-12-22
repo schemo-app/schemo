@@ -19,6 +19,7 @@ export function useDraftSend(opts: {
   let closed = false
 
   const loading = ref(false)
+  const startedAt = ref(0)
   const pendingSendId = ref<string | null>(null)
   const sentIds = ref<string[]>([])
   const stopping = ref(false)
@@ -43,6 +44,7 @@ export function useDraftSend(opts: {
   async function start(protocol: Protocol, call: () => Promise<string>, draft: Draft | null = null): Promise<boolean> {
     if (loading.value || closed) return false
     attemptProtocol = protocol
+    startedAt.value = Date.now()
     loading.value = true
     refusal.value = null
     let sent: string
@@ -128,5 +130,5 @@ export function useDraftSend(opts: {
     if (loading.value && isLiveProtocol(attemptProtocol)) void cancel()
   }
 
-  return { loading, stopping, pendingSendId, sentIds, send, follow, claim, cancel, failSend, refuseSend, refusal, takeRefusal, opened, finishSend, close }
+  return { loading, startedAt, stopping, pendingSendId, sentIds, send, follow, claim, cancel, failSend, refuseSend, refusal, takeRefusal, opened, finishSend, close }
 }

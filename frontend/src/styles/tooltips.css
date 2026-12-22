@@ -23,7 +23,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  max-width: 17.5rem;
+  max-width: 30rem;
   padding: 0.25rem 0.5rem;
   border-radius: 0.375rem;
   background: var(--tipbg);

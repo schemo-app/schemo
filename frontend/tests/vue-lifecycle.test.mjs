@@ -275,7 +275,7 @@ test('the collection menu opens sections, shares, imports and duplicates by itse
   ports.workspaces = reactive({ activeId: 'workspace', canWrite: true })
   ports.collections = reactive({
     tree: [], expanded: {},
-    async select(id) { actions.push(['open', id]) },
+    async select(id) { actions.push(['open', id]); return true },
     async duplicate(id) { actions.push(['duplicate', id]) },
   })
   ports.publications = { markOf: () => null, openShare(id) { actions.push(['share', id]) } }
@@ -293,6 +293,12 @@ test('the collection menu opens sections, shares, imports and duplicates by itse
     ['open', 'collection'], ['open', 'collection'], ['share', 'collection'],
     ['import', 'collection'], ['spec', 'collection'], ['duplicate', 'collection'],
   ])
+
+  // Its page did not open: the person kept the edits it would have put aside.
+  ports.collections.pendingSection = null
+  ports.collections.select = async () => false
+  await select('Braces')
+  assert.equal(ports.collections.pendingSection, null)
 })
 
 test('rail collection previews ignore hover and close for the context menu', async (context) => {

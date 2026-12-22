@@ -58,11 +58,10 @@ func (s *Scripts) applyCaptures(
 	return report, true
 }
 
-// keep stores a captured value; secrets go through Capture, which the script store lacks.
+// keep stores a captured value; a script cannot write a secret, and a capture can.
 func (v scriptVariables) keep(rule domain.Capture, value string) error {
 	if rule.Scope != domain.ScopeRun && rule.Secret {
-		err := v.stored.Capture(v.ctx, rule.Scope, rule.Name, value, true)
-		return v.owner.keptForTheRun(v.run, rule.Name, value, err)
+		return v.store(rule.Scope, rule.Name, value, true)
 	}
 	return v.Set(rule.Scope, rule.Name, value)
 }

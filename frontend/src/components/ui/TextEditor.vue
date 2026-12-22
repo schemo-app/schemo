@@ -18,6 +18,9 @@ const { modelValue, language = null, placeholder = '', label, compact = false } 
 
 const emit = defineEmits<{ (e: 'update:modelValue', value: string): void }>()
 
+// ⌘↵ sends the request; the editor's own meaning of it is a new line.
+const editingKeys = defaultKeymap.filter(({ key }) => key !== 'Mod-Enter')
+
 const host = useTemplateRef<HTMLElement>('host')
 
 const { view } = useEditorView({
@@ -29,7 +32,7 @@ const { view } = useEditorView({
     extensions: [
       ...editorLook(language, { ...look, numbers: !compact && look.numbers }),
       history(),
-      keymap.of([...defaultKeymap, ...historyKeymap]),
+      keymap.of([...editingKeys, ...historyKeymap]),
       ...(placeholder ? [placeholderExt(placeholder)] : []),
       EditorView.contentAttributes.of({ spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off', ...(label ? { 'aria-label': label } : {}) }),
       EditorView.updateListener.of((update) => {

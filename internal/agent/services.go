@@ -205,6 +205,9 @@ func (t appTools) Send(ctx context.Context, workspaceID, environment, requestID,
 
 // responseOf bounds the response and masks protected variable values in headers, body and errors.
 func (t appTools) responseOf(ctx context.Context, rec domain.Record) (Response, error) {
+	if rec.Skipped {
+		return Response{Error: "a pre-request script skipped the request, so nothing was sent", Workspace: rec.WorkspaceID}, nil
+	}
 	body, err := t.history.Body(ctx, rec.ID, domain.SideResponse)
 	if err != nil {
 		return Response{}, err

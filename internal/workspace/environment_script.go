@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"context"
-	"fmt"
 
 	"schemo/internal/domain"
 )
@@ -11,18 +10,14 @@ import (
 // mistake.
 //
 //wails:ignore
-func (s *Environments) UnsetVariable(ctx context.Context, scope domain.VarScope, name string) error {
+func (s *Environments) UnsetVariable(ctx context.Context, scope domain.VarScope, collection, name string) error {
 	return s.edit(ctx, func(ctx context.Context, workspace string, state domain.EnvState) error {
-		where := domain.EnvScope{}
-		switch scope {
-		case domain.ScopeEnvironment:
-			if _, ok := state.Find(state.ActiveID); !ok {
-				return nil
-			}
-			where.Environment = state.ActiveID
-		case domain.ScopeGlobals:
-		default:
-			return fmt.Errorf("scope %q: %w", scope, domain.ErrNotAllowed)
+		where, err := placeOf(state, scope, collection, name)
+		if domain.CodeOf(err) == domain.CodeNoEnvironment {
+			return nil
+		}
+		if err != nil {
+			return err
 		}
 		return s.rewrite(ctx, workspace, where, func(vars []domain.Variable) ([]domain.Variable, error) {
 			if at := indexOf(vars, name); at >= 0 {

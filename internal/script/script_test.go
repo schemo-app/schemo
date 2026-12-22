@@ -115,7 +115,7 @@ func (f *fakeVariables) with(scope domain.VarScope, name string, value string) *
 func (f *fakeVariables) Variable(
 	_ context.Context,
 	scope domain.VarScope,
-	name string,
+	_, name string,
 ) (string, bool, error) {
 	value, ok := f.values[scope][name]
 	return value, ok, nil
@@ -124,8 +124,8 @@ func (f *fakeVariables) Variable(
 func (f *fakeVariables) SetVariable(
 	_ context.Context,
 	scope domain.VarScope,
-	name string,
-	value string,
+	_, name, value string,
+	secret bool,
 ) error {
 	if f.readOnly {
 		return domain.Refuse(domain.CodeWorkspaceReadOnly, domain.ErrNotAllowed, nil)
@@ -134,11 +134,11 @@ func (f *fakeVariables) SetVariable(
 		return errors.New(reason)
 	}
 	f.with(scope, name, value)
-	f.writes = append(f.writes, write{scope: scope, name: name, value: value})
+	f.writes = append(f.writes, write{scope: scope, name: name, value: value, secret: secret})
 	return nil
 }
 
-func (f *fakeVariables) UnsetVariable(_ context.Context, scope domain.VarScope, name string) error {
+func (f *fakeVariables) UnsetVariable(_ context.Context, scope domain.VarScope, _, name string) error {
 	delete(f.values[scope], name)
 	return nil
 }
@@ -151,20 +151,6 @@ func (f *fakeVariables) SecretHider(context.Context) (func(string) string, error
 		}
 	}
 	return strings.NewReplacer(secrets...).Replace, nil
-}
-
-func (f *fakeVariables) Capture(
-	ctx context.Context,
-	scope domain.VarScope,
-	name string,
-	value string,
-	secret bool,
-) error {
-	if err := f.SetVariable(ctx, scope, name, value); err != nil {
-		return err
-	}
-	f.writes[len(f.writes)-1].secret = secret
-	return nil
 }
 
 // newTest seeds one collection with another one inside it and a request inside that, plus a

@@ -271,3 +271,22 @@ func TestAMintedTokenCanTravelInTheQuery(t *testing.T) {
 		t.Errorf("query = %+v, want the minted token under the name OAuth 2 gives it", out.Query)
 	}
 }
+
+// An id longer than a float holds is signed as written, and a payload that is no object is refused.
+func TestJWTReadsItsPayloadExactly(t *testing.T) {
+	with := func(payload string) domain.Auth {
+		return domain.NewAuth(domain.AuthJWT).Normalized().With("secret", "s3cret").With("payload", payload)
+	}
+	token := bearerToken(t, materialize(t, with(`{"id":9007199254740993}`)))
+	claims, err := base64.RawURLEncoding.DecodeString(strings.Split(token, ".")[1])
+	if err != nil || !strings.Contains(string(claims), `"id":9007199254740993`) {
+		t.Errorf("claims = %s, %v", claims, err)
+	}
+	for _, payload := range []string{"null", "[]", `{"a":1} {"b":2}`} {
+		_, err := NewAuthorizer(nil, nil).Materialize(t.Context(), with(payload),
+			domain.AuthRequest{Method: "GET", URL: "https://api.example.com/a"})
+		if err == nil {
+			t.Errorf("the payload %s was signed", payload)
+		}
+	}
+}

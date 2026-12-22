@@ -57,7 +57,7 @@ onBeforeUnmount(() => {
       v-for="field in (['name', 'value'] as const)"
       :key="field"
       :class="['cell', field]"
-      :tabindex="locked ? -1 : 0"
+      :tabindex="locked || editor.isEditingCell(variable, field, scope) ? -1 : 0"
       @focus.self="editor.start(variable, field, scope)"
       @click="editor.start(variable, field, scope)"
     >

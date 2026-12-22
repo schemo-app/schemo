@@ -242,8 +242,9 @@ func RecordFromDocument(data []byte, withheld []string) (Record, error) {
 }
 
 type HeaderPair struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
+	Name    string `json:"name"`
+	Value   string `json:"value"`
+	FromJar bool   `json:"fromJar,omitzero"`
 }
 
 // HeaderValue is the first value of a header, matched without regard to case; "" when it is absent.

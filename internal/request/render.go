@@ -169,7 +169,7 @@ func withCookie(headers []domain.HeaderPair, cookie string) []domain.HeaderPair 
 	if cookie == "" {
 		return headers
 	}
-	return append(headers, domain.HeaderPair{Name: "Cookie", Value: cookie})
+	return append(headers, domain.HeaderPair{Name: "Cookie", Value: cookie, FromJar: true})
 }
 
 // withContentType adds the body format's header unless the user wrote one, which is also how a type

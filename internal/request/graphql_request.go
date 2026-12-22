@@ -2,7 +2,6 @@ package request
 
 import (
 	"encoding/json"
-	"errors"
 	"strings"
 
 	"github.com/vektah/gqlparser/v2/ast"
@@ -24,7 +23,7 @@ func graphQLBody(input parts, masked bool) (string, error) {
 		var object map[string]json.RawMessage
 		if err := json.Unmarshal(variables, &object); err != nil || object == nil {
 			if !masked {
-				return "", errors.New("GraphQL variables must be a JSON object")
+				return "", domain.Refuse(domain.CodeGraphQLVariables, domain.ErrNotAllowed, nil)
 			}
 			// A masked token can replace an entire object. Keep it as replayable text.
 			variables, _ = json.Marshal(input.options.Variables)

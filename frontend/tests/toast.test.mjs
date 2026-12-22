@@ -17,6 +17,18 @@ test('a confirmation leaves on its own, and the next one starts its own countdow
   assert.equal(toast.message.value, '')
 })
 
+test('a failure of a request goes away with its tab, and any other stays', () => {
+  const toast = useToast()
+  toast.showInTab('No answer')
+  toast.leaveTab()
+  assert.equal(toast.message.value, '')
+  toast.showInTab('No answer')
+  toast.show('Not saved', 'error')
+  toast.leaveTab()
+  assert.equal(toast.message.value, 'Not saved')
+  toast.clear()
+})
+
 test('a failure and an offer stay until they are closed', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const toast = useToast()

@@ -134,23 +134,24 @@ export const useTabsStore = defineStore('tabs', () => {
   }
 
   /** Opens the thing named, or shows its tab when it is already open. */
-  async function open(input: strip.OpenInput) {
+  async function open(input: strip.OpenInput): Promise<boolean> {
     const at = generation
     const already = strip.indexOfSameThing(tabs.value, input) >= 0
     // A plain open lands in the preview slot, so the preview there now steps aside — and a dirty
     // collection card leaves only after its own dialog.
     if (!input.newTab && input.ref && !already) {
       const preview = tabs.value.find((tab) => tab.preview)
-      if (preview && !(await askUnsaved(preview.id))) return
+      if (preview && !(await askUnsaved(preview.id))) return false
     }
     let draftId = input.draftId
     if (input.kind === TabKind.TabKindRequest && input.record && !draftId && !already) {
       // A record opens as a request laid out from it: the draft is written before the tab exists.
       draftId = strip.mintDraftId()
-      if (!(await runOrToast(Drafts.FromRecord(draftId, input.record), 'errors.tabsFailed'))) return
+      if (!(await runOrToast(Drafts.FromRecord(draftId, input.record), 'errors.tabsFailed'))) return false
     }
-    if (at !== generation) return
+    if (at !== generation) return false
     apply(strip.open(state.value, { ...input, draftId }))
+    return true
   }
 
   /** A blank request tab at the end — the strip's "+". */
@@ -184,13 +185,13 @@ export const useTabsStore = defineStore('tabs', () => {
   }
 
   /** Opens a collection's page. */
-  async function openCollection(id: string, keep = false, background = false) {
-    await open({ kind: TabKind.TabKindCollections, ref: id, newTab: keep, background })
+  function openCollection(id: string, keep = false, background = false) {
+    return open({ kind: TabKind.TabKindCollections, ref: id, newTab: keep, background })
   }
 
   /** Opens a saved request to edit, with the edits left in it; a plain click is a preview. */
-  async function openNode(id: string, keep = false, background = false) {
-    await open({ kind: TabKind.TabKindRequest, ref: id, draftId: id as DraftID, newTab: keep, background })
+  function openNode(id: string, keep = false, background = false) {
+    return open({ kind: TabKind.TabKindRequest, ref: id, draftId: id as DraftID, newTab: keep, background })
   }
 
   async function openNodeWithUrl(id: string, url: string) {
@@ -304,9 +305,7 @@ export const useTabsStore = defineStore('tabs', () => {
   }
 
   async function closeRight(id: string) {
-    const at = tabs.value.findIndex((tab) => tab.id === id)
-    if (at < 0) return
-    const closing = tabs.value.slice(at + 1).filter((one) => !one.pinned).map((closed) => closed.id)
+    const closing = strip.onTheRight(tabs.value, id).map((closed) => closed.id)
     await closeTabs(closing, () => strip.closeRight(state.value, id))
   }
 

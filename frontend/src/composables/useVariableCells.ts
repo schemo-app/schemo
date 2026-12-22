@@ -5,7 +5,7 @@ import { useSheetNotice } from './useSheetNotice'
 import { t } from '../i18n'
 import { failureMessage } from '../lib/calls'
 import { isVariableName } from '../lib/vars'
-import { isComposing } from '../lib/keys'
+import { isComposing, passFocus } from '../lib/keys'
 
 type Field = 'name' | 'value'
 export type VariableEntry = { scope: string | null; variable: Variable }
@@ -26,7 +26,8 @@ export function useVariableCells(options: {
     let opening = 0
 
     function setCellInput(element: Element | ComponentPublicInstance | null) {
-        input.value = element as HTMLInputElement | null
+        // The cell left may go after the one entered was drawn, and must not take its field along.
+        if (element) input.value = element as HTMLInputElement
     }
 
     function isEditingCell(variable: Variable, field: Field, scope: string | null): boolean {
@@ -125,17 +126,22 @@ export function useVariableCells(options: {
                 if (commit() && field === 'name') void start(variable, 'value', scope)
                 break
             case 'Tab': {
-                if (event.shiftKey) return
-                event.preventDefault()
-                if (!commit()) return
-                if (field === 'name') {
-                    void start(variable, 'value', scope)
-                    return
+                if (event.shiftKey) {
+                    passFocus(event)
+                    break
                 }
                 const rows = options.rows()
                 const index = rows.findIndex(row => row.scope === scope && row.variable.id === variable.id)
-                const next = rows[index + 1]
-                if (next) void start(next.variable, 'name', next.scope)
+                const next = field === 'name' ? rows[index] : rows[index + 1]
+                // Leaving the last value saves it.
+                if (field === 'value' && !next) {
+                    passFocus(event)
+                    break
+                }
+                event.preventDefault()
+                if (!commit()) return
+                if (field === 'name') void start(variable, 'value', scope)
+                else if (next) void start(next.variable, 'name', next.scope)
                 break
             }
         }

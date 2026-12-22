@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/text/encoding/htmlindex"
 
@@ -72,8 +73,11 @@ func (s *History) SaveResponseBody(ctx context.Context, title, id string) (bool,
 }
 
 // decodedText turns a text into UTF-8 from the charset its content type names, and leaves the bytes of
-// anything else.
+// anything else. A text in UTF-8 already is taken as it is, whatever it is said to be.
 func decodedText(contentType, content string) string {
+	if utf8.ValidString(content) {
+		return content
+	}
 	_, params, err := mime.ParseMediaType(contentType)
 	if err != nil || params["charset"] == "" {
 		return content

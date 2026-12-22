@@ -22,7 +22,7 @@ func answered(body string) *domain.Response {
 
 // valueOf is what a variable holds, as the next request would find it.
 func valueOf(vars *fakeVariables, scope domain.VarScope, name string) string {
-	value, _, _ := vars.Variable(context.Background(), scope, name)
+	value, _, _ := vars.Variable(context.Background(), scope, "", name)
 	return value
 }
 

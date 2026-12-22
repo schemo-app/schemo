@@ -147,6 +147,12 @@ function onRecordKey(event: KeyboardEvent): void {
 }
 
 useEventListener(window, 'keydown', onRecordKey, { capture: true })
+
+// Keys pressed after going elsewhere are not the ones being recorded.
+useEventListener(window, 'pointerdown', (event) => {
+  if (recording.value && !(event.target as Element).closest('.combo.rec')) cancel()
+}, { capture: true })
+useEventListener(window, 'blur', () => recording.value && cancel())
 </script>
 
 <template>

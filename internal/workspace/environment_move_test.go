@@ -102,3 +102,37 @@ func TestMoveVariablePreservesSecretsAndRefusesReadOnlyScopes(t *testing.T) {
 		t.Errorf("Reveal(moved secret) = %q, %v; want original value", value, err)
 	}
 }
+
+// A collection put into another one keeps the values environments hold for it: requests look them up at
+// the top-level collection.
+func TestACollectionTakesItsEnvironmentValuesAlong(t *testing.T) {
+	environments, store := newEnvironments(t)
+	collections := NewCollections(store, domain.WorkspaceScope(domain.WorkspacePersonalID), platform.NewIDGen())
+	ctx := t.Context()
+	for at, id := range []string{"api", "users"} {
+		if err := store.SaveCollection(ctx, domain.WorkspacePersonalID,
+			domain.Collection{ID: id, Name: id, Position: int64(at)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := mustUse(t, environments, "Local")
+	for _, held := range []struct{ collection, name, value string }{
+		{"api", "host", "api.test"}, {"users", "host", "users.test"}, {"users", "token", "s3cret"},
+	} {
+		if _, err := environments.SetInScope(ctx, domain.EnvScope{Environment: env, Collection: held.collection},
+			held.name, held.value, held.name == "token"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := collections.Move(ctx, "users", "api", 0); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"host": "api.test", "token": "s3cret"} {
+		if value, _, err := environments.Variable(ctx, domain.ScopeEnvironment, "api", name); err != nil || value != want {
+			t.Errorf("%s = %q, %v; want %q", name, value, err, want)
+		}
+	}
+	if left := mustState(t, environments).Environments[0].Block("users"); len(left) != 0 {
+		t.Errorf("left behind = %+v", left)
+	}
+}

@@ -222,19 +222,17 @@ export const useCollectionsStore = defineStore('collections', () => {
   }
 
   // A plain click previews, ⌘-click keeps a tab, and `background` stages one without switching to it.
+  // Answers false when the person kept the edits it would have put aside.
   async function select(id: string, keep = false, background = false): Promise<boolean> {
     if (id === selectedId.value && !keep && !background) return true
-    if (findCollection(tree.value, id)) {
-      await tabs.openCollection(id, keep, background)
-    } else {
-      await tabs.openNode(id, keep, background)
-    }
-    return true
+    return findCollection(tree.value, id)
+      ? tabs.openCollection(id, keep, background)
+      : tabs.openNode(id, keep, background)
   }
 
   /** Opens a collection's Variables section, filtered by an environment. */
   async function openVariables(id: string, envId = '') {
-    await select(id)
+    if (!(await select(id))) return
     varsFilter.value = envId
     pendingSection.value = 'vars'
   }
@@ -312,8 +310,9 @@ export const useCollectionsStore = defineStore('collections', () => {
   }
 
   function applyRunFinished(finished: CollectionRun) {
-    if (!findCollection(tree.value, finished.collectionId)) return
+    // The run is over even when its collection was removed meanwhile.
     running.value = null
+    if (!findCollection(tree.value, finished.collectionId)) return
     keepRun(finished)
   }
 

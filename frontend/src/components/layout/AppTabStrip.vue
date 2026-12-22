@@ -8,6 +8,7 @@ import { findCollection } from '../../lib/collectionTree'
 import { useCommands } from '../../composables/useCommands'
 import { useTabRow } from '../../composables/useTabRow'
 import { useTabView } from '../../composables/useTabView'
+import { inRow, isCompact } from '../../lib/strip'
 import { tabLabels } from '../../lib/tabLabels'
 import type { TabView } from '../../lib/tabView'
 import { useInlineName } from '../../composables/useTreeEdits'
@@ -45,11 +46,7 @@ function updateTabMenu(id: string, open: boolean) {
   }
 }
 
-const isCompactTab = (tab: (typeof tabs.tabs)[number]) => tab.pinned || tab.kind === TabKind.TabKindCollections
-const ordered = computed(() => [
-  ...tabs.tabs.filter(isCompactTab),
-  ...tabs.tabs.filter((tab) => !isCompactTab(tab)),
-])
+const ordered = computed(() => inRow(tabs.tabs))
 // What each tab shows, apart from the views below: the row sizes tabs by it, and the views read the row.
 const describeTab = useTabView()
 const described = computed(() => {
@@ -63,7 +60,7 @@ const row = useTabRow({
   tabs: () =>
     described.value.map(({ tab, view, label }) => ({
       id: tab.id,
-      compact: isCompactTab(tab),
+      compact: isCompact(tab),
       title: label.text,
       method: view.method,
     })),
@@ -110,7 +107,7 @@ const allViews = computed(() =>
     const over = hovered.value === tab.id && !carrying
     const dirty = request?.draft.changed.value ?? false
     const outdated = request?.draft.outdated.value ?? false
-    const fixed = isCompactTab(tab)
+    const fixed = isCompact(tab)
     const slot = fixed ? undefined : row.slotOf(tab.id)
     const tiny = !!slot?.tiny
     // The shown tab gives its close button up to the title until the pointer comes, when both do not fit.
@@ -130,7 +127,7 @@ const allViews = computed(() =>
       hint: hintOf(view, dirty, outdated),
       said: outdated ? t('tabs.outdatedName', { name: view.title })
         : dirty ? t('tabs.unsavedName', { name: view.title }) : view.title,
-      pinEnd: fixed && !isCompactTab(ordered.value[position + 1] ?? { pinned: false, kind: TabKind.TabKindRequest }),
+      pinEnd: fixed && !(ordered.value[position + 1] && isCompact(ordered.value[position + 1])),
       pill: over && !active,
       tiny,
       cut: !!slot?.cut && !(slot.whole && !showX && !showDot),

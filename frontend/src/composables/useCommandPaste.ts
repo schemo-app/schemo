@@ -18,7 +18,7 @@ export function useCommandPaste(source: RequestSource, pasted: () => void) {
     const reading = read?.reading
     if (!reading || (reading.kind !== Kind.KindOK && reading.kind !== Kind.KindError)) return false
     if (reading.kind === Kind.KindError) {
-      toast.show(t('request.pasteFailed', { reason: textOf(`request.parseError.${reading.reason}`) }), 'error')
+      toast.showInTab(t('request.pasteFailed', { reason: textOf(`request.parseError.${reading.reason}`) }))
       return true
     }
     pasted()

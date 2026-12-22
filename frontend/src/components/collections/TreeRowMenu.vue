@@ -65,13 +65,11 @@ function open() {
 
 // Sending, sections and sharing belong to the row's own page, so the row is shown first.
 async function send() {
-  await collections.select(row.id)
-  void sendRequest.trigger()
+  if (await collections.select(row.id)) sendRequest(row.id)
 }
 
 async function openSection(section: CollectionSection) {
-  await collections.select(row.id)
-  collections.pendingSection = section
+  if (await collections.select(row.id)) collections.pendingSection = section
 }
 
 // A request is copied with its unsaved edits, and reading a closed one does not change the tab strip.
@@ -91,8 +89,7 @@ const sharing = ref(false)
 async function afterClose() {
   if (!sharing.value) return
   sharing.value = false
-  await collections.select(row.id)
-  publications.openShare(row.id)
+  if (await collections.select(row.id)) publications.openShare(row.id)
 }
 
 const removeLabel = computed(() =>

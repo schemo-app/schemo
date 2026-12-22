@@ -1,10 +1,10 @@
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import type { RequestSource } from '../lib/requestSource'
 import { useCommands } from './useCommands'
 import { useToast } from './useToast'
 import { useLiveMessage } from './useLiveMessage'
-import { pickOperation, sendRequest } from '../lib/intents'
+import { pickOperation, registerRequestSender } from '../lib/intents'
 import { describeFailure, formatNumber, t } from '../i18n'
 import { protocolOf } from '../lib/protocol'
 
@@ -13,18 +13,19 @@ export function useRequestSend(source: RequestSource) {
   const { hint } = useCommands()
 
   const elapsed = ref(0)
-  let startedAt = 0
-  const ticker = useIntervalFn(() => (elapsed.value = Date.now() - startedAt), 100, { immediate: false })
+  const count = () => (elapsed.value = Date.now() - source.startedAt)
+  const ticker = useIntervalFn(count, 100, { immediate: false })
 
   watch(
     () => source.loading,
     (loading) => {
       ticker.pause()
       if (!loading) return
-      elapsed.value = 0
-      startedAt = Date.now()
+      count()
       ticker.resume()
-    }
+    },
+    // A tab turned back to finds its request already running.
+    { immediate: true }
   )
 
   const protocol = computed(() => protocolOf(source.protocol))
@@ -55,14 +56,14 @@ export function useRequestSend(source: RequestSource) {
     const missingOperation = protocol.value.operationRequired?.(source.options)
     if (missingOperation) {
       void pickOperation.trigger()
-      toast.show(t(missingOperation), 'error')
+      toast.showInTab(t(missingOperation))
       return
     }
     try {
       await source.send()
     } catch (error) {
       source.failSend()
-      toast.show(t('request.sendFailed', { error: describeFailure(error) }), 'error')
+      toast.showInTab(t('request.sendFailed', { error: describeFailure(error) }))
     }
   }
 
@@ -84,7 +85,14 @@ export function useRequestSend(source: RequestSource) {
     if (source.loading && source.pendingSendId) void source.cancel()
   }
 
-  onScopeDispose(sendRequest.on(send).off)
+  // Asked for once the operation picker is there to be opened by a send that has no operation.
+  let unregister = () => {}
+  onMounted(() => {
+    unregister = registerRequestSender((id) => {
+      if (id === source.draftId) void send()
+    })
+  })
+  onBeforeUnmount(() => unregister())
 
   return { label, key, disabled, messaging, submit, press, cancel }
 }

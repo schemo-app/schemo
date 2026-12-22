@@ -10,7 +10,9 @@ import (
 
 	"github.com/icholy/digest"
 
+	"schemo/internal/db/dbtest"
 	"schemo/internal/domain"
+	"schemo/internal/platform"
 )
 
 // challenge is what a Digest server says to a request that arrived without a credential. It is
@@ -222,5 +224,58 @@ func TestDigestAnswersOverTheAddressThatIsSent(t *testing.T) {
 	})
 	if res.Status != http.StatusOK {
 		t.Fatalf("status = %d, want the answer to the challenge", res.Status)
+	}
+}
+
+// The challenge is answered where it was asked: at the address a redirect led to, with the cookies the
+// refusal set. Another host is not given the credentials.
+func TestDigestAnswersWhereARedirectLed(t *testing.T) {
+	var answered, elsewhere atomic.Int32
+	refuse := func(w http.ResponseWriter) {
+		w.Header().Set("WWW-Authenticate", challenge)
+		w.WriteHeader(http.StatusUnauthorized)
+	}
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			elsewhere.Add(1)
+		}
+		refuse(w)
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/start":
+			http.Redirect(w, r, "/end", http.StatusFound)
+		case "/away":
+			http.Redirect(w, r, other.URL, http.StatusFound)
+		case "/end":
+			credentials, err := digest.ParseCredentials(r.Header.Get("Authorization"))
+			if err != nil {
+				http.SetCookie(w, &http.Cookie{Name: "nonce", Value: "one", Path: "/"})
+				refuse(w)
+				return
+			}
+			if cookie, err := r.Cookie("nonce"); err != nil || cookie.Value != "one" || credentials.URI != "/end" {
+				t.Errorf("the answer is for %q with cookies %v", credentials.URI, r.Cookies())
+			}
+			answered.Add(1)
+		}
+	}))
+	defer srv.Close()
+
+	store := dbtest.New(t)
+	engine := NewEngine(EngineConfig{Requests: domain.DefaultRequests()},
+		NewCookies(store, domain.WorkspaceScope(personal), platform.NewIDGen()))
+	ask := func(path string) *domain.Response {
+		return engine.Do(t.Context(), Request{
+			Method: "GET", URL: srv.URL + path, Workspace: personal,
+			Digest: &domain.DigestCredentials{Username: "user", Password: "pass"},
+		})
+	}
+	if res := ask("/start"); res.Status != http.StatusOK || answered.Load() != 1 {
+		t.Errorf("answer = %d %q after %d answers", res.Status, res.Error, answered.Load())
+	}
+	if res := ask("/away"); res.Status != http.StatusUnauthorized || elsewhere.Load() != 0 {
+		t.Errorf("answer = %d, and the other host got credentials %d times", res.Status, elsewhere.Load())
 	}
 }

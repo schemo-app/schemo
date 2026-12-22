@@ -70,6 +70,7 @@ const load = await vite({
       globalThis.notices.push(text);
       globalThis.toastAction = action;
     },
+    showInTab: (text) => { globalThis.notices.push(text); },
     withdraw: () => { globalThis.toastAction = null; },
   })`,
 })
@@ -430,6 +431,10 @@ test('finished collection runs supersede old reads and ignore other workspaces',
   assert.equal(store.lastRuns.current.id, 'finished')
   store.applyRunFinished({ id: 'one', collectionId: 'current', nodeId: 'request', results: [] })
   assert.equal(store.lastRuns.current.id, 'finished')
+  // Its collection was removed while it went.
+  store.running = { done: 0, total: 1, name: 'Removed' }
+  store.applyRunFinished({ id: 'removed', collectionId: 'deleted', results: [] })
+  assert.equal(store.running, null)
   store.reset()
   store.applyRunFinished({ id: 'late', collectionId: 'current' })
   assert.deepEqual(store.lastRuns, {})
@@ -829,6 +834,18 @@ test('an empty stored strip opens on a blank request tab', async () => {
   assert.equal(store.activeTab.kind, 'request')
   await settle()
   assert.deepEqual(written, [['save', [store.activeId], store.activeId]])
+})
+
+test('a tab that did not open because the edits were kept says so', async () => {
+  setupTabs()
+  globalThis.workspaceServices.Tabs = () => CancellablePromise.resolve(strip('current', [
+    { id: 'current', kind: 'request', preview: true, draftId: 'tab:current' },
+  ]))
+  await store.load()
+  globalThis.tabContent.askUnsaved = async () => false
+  assert.equal(await store.openNode('other'), false)
+  globalThis.tabContent.askUnsaved = async () => true
+  assert.equal(await store.openNode('other'), true)
 })
 
 for (const operation of ['close', 'closeOthers', 'closeRight', 'openNode']) {

@@ -125,3 +125,69 @@ func TestFollowingALinkCarriesTheCredentialsHomeOnly(t *testing.T) {
 		t.Errorf("another origin was given %v", r.Header)
 	}
 }
+
+// A request reopened from history leaves the cookie to the jar, so it goes out with today's one.
+func TestAReopenedRequestTakesTheCookieOfTheJar(t *testing.T) {
+	seen := make(chan string, 2)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- r.Header.Get("Cookie")
+	}))
+	defer api.Close()
+	device, ctx := newDevice(t), t.Context()
+	keep := func(value string) {
+		if err := device.Cookies.Save(ctx, domain.JarCookie{ID: "session", Domain: "127.0.0.1", Name: "session", Value: value}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep("old")
+	draft := domain.NewDraft()
+	draft.ID, draft.URL = "tab:one", api.URL
+	record := send(t, device, draft)
+	if got := <-seen; got != "session=old" {
+		t.Fatalf("cookie = %q", got)
+	}
+	if err := device.Drafts.FromRecord(ctx, "tab:again", record.ID); err != nil {
+		t.Fatal(err)
+	}
+	keep("new")
+	again, err := device.Drafts.Open(ctx, "tab:again")
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(t, device, again.Draft)
+	if got := <-seen; got != "session=new" || len(again.Draft.Headers) != len(draft.Headers) {
+		t.Errorf("cookie = %q with the rows %+v", got, again.Draft.Headers)
+	}
+}
+
+func TestScriptsReadAnswersInTheirCharset(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=windows-1251")
+		_, _ = w.Write([]byte{0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2})
+	}))
+	defer api.Close()
+	device, ctx := newDevice(t), t.Context()
+	collection, err := device.Collections.CreateCollection(ctx, "API", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := domain.NewDraft()
+	draft.ID, draft.URL = "tab:one", api.URL
+	node, err := device.Drafts.SaveAsNode(ctx, collection.ID, "Text", draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := device.Scripts.SaveScripts(ctx, node.ID,
+		&domain.Scripts{Post: "pm.globals.set('said', pm.response.text())"}); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := device.Drafts.Open(ctx, domain.DraftID(node.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(t, device, opened.Draft)
+	device.eventually("the script's variable", func() bool {
+		value, _, err := device.Environments.Variable(ctx, domain.ScopeGlobals, "", "said")
+		return err == nil && value == "Привет"
+	})
+}

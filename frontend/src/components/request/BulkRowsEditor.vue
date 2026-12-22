@@ -32,9 +32,9 @@ const lineCount = computed(() => Math.max(5, lines.value.length))
 onMounted(() => editor.value?.focus())
 watch(text, () => apply(false))
 // Rows changed elsewhere, as the address does to the parameters, are what the text stands for now.
-// A line still being typed is not taken away.
+// While the person is in the text, they are its own edits coming back, a secret among them as dots.
 watch(() => rows, (now) => {
-    if (invalid.value || rowsToText(now) === rowsToText(appliedRows)) return
+    if (invalid.value || document.activeElement === editor.value || rowsToText(now) === rowsToText(appliedRows)) return
     appliedRows = now
     appliedText = text.value = rowsToText(now)
 })

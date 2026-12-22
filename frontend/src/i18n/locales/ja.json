@@ -734,7 +734,7 @@
     "cookies": {
       "manager": "すべての Cookie",
       "none": "レスポンスは Cookie を設定しませんでした。",
-      "saved": "レスポンスにより {host} の Cookie が {n} 個変更されました。表には次のリクエストで送信される内容が表示されています。",
+      "saved": "レスポンスにより {host} の Cookie が {n} 個変更されました。表には次のリクエストで送信される内容が表示されています。 | レスポンスにより {host} の Cookie が {n} 個変更されました。表には次のリクエストで送信される内容が表示されています。",
       "untouched": "レスポンスは Cookie を設定しませんでした。以下はこのホストについてストアに保存されている内容です。",
       "keptOut": "ストアには何も保存されませんでした。ストアはこのアプリが送信したリクエストの Cookie のみを保存し、送信先が所有していないドメインはスキップします。また、このドメインでは保存がオフになっている可能性があります。",
       "name": "名前",
@@ -1711,6 +1711,7 @@
       "certificateExpired": "証明書が期限切れまたは有効期間前: {host}",
       "certificateWrongHost": "別のホストの証明書: {host}",
       "invalidAddress": "無効なアドレス",
+      "graphqlVariables": "GraphQL 変数は JSON オブジェクトにしてください",
       "tooManyRedirects": "リダイレクトが多すぎます ({count}): {host}",
       "proxyFailed": "プロキシエラー: {proxy}",
       "notEventStream": "イベントストリームではありません: {contentType}",

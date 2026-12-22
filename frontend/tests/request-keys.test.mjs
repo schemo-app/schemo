@@ -67,6 +67,7 @@ const MissingVarsPopover = await component('request/MissingVarsPopover')
 const AppTabStrip = await component('layout/AppTabStrip')
 const ShortcutsPane = await component('settings/ShortcutsPane')
 const { useAppMenu } = await load('/src/composables/useAppMenu.ts')
+const { sendRequest } = await load('/src/lib/intents.ts')
 const { useCollectionKeys } = await load('/src/composables/useTreeNavigation.ts')
 
 const tick = () => new Promise((done) => setTimeout(done, 5))
@@ -82,7 +83,7 @@ beforeEach(() => {
 function sourceOf(fields = {}) {
   const calls = []
   return reactive({
-    calls, url: 'https://a.test', method: 'GET', protocol: '', options: null, loading: false, stopping: false, pendingSendId: null,
+    calls, url: 'https://a.test', method: 'GET', protocol: '', options: null, loading: false, startedAt: 0, stopping: false, pendingSendId: null,
     params: [], pathParams: [], headers: [], form: [], body: '', auth: { type: '', fields: {} }, missing: [], bound: true, dirty: false, refusal: null, record: null, draftId: 'tab:1',
     async send() { calls.push('send'); this.loading = true; this.pendingSendId = 'one' },
     async cancel() { calls.push('cancel') },
@@ -111,6 +112,31 @@ test('Enter and the shortcut never cancel a running request; the button and Esca
   window.dispatchEvent(keyEvent('Escape'))
   await tick()
   assert.deepEqual(source.calls, ['send', 'cancel', 'cancel'])
+})
+
+test('the keys of the request do nothing under a dialog', async (context) => {
+  const source = sourceOf()
+  draw(context, { render: () => h(RequestBuilder, { source }) })
+  layer = {}
+  window.dispatchEvent(keyEvent('Enter', { ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }))
+  await tick()
+  assert.deepEqual(source.calls, [])
+})
+
+test('a send asked for from the tree waits for the editor of that request', async (context) => {
+  const [before, asked] = [sourceOf(), sourceOf({ draftId: 'saved' })]
+  const shown = ref(before)
+  draw(context, { render: () => h(RequestBuilder, { source: shown.value, key: shown.value.draftId }) })
+  sendRequest('saved')
+  shown.value = asked
+  await tick()
+  assert.deepEqual([before.calls, asked.calls], [[], ['send']])
+})
+
+test('a tab turned back to goes on counting from when its request was sent', (context) => {
+  const source = sourceOf({ loading: true, pendingSendId: 'one', startedAt: Date.now() - 4200 })
+  const view = draw(context, { render: () => h(RequestBuilder, { source }) })
+  assert.match(view.textOf(view.withClass('send-hint')[0]), /4.?[23]\d\d/)
 })
 
 test('Escape leaves a request running while there is something else for it to close', async (context) => {
@@ -236,6 +262,19 @@ test('a shortcut goes back to its default, and asks first when another command w
   view.withClass('act')[0].props.onClick()
   await tick()
   assert.deepEqual(ports.written, [{ shortcuts: { newTab: null, closeTab: 'none' } }])
+})
+
+test('recording a shortcut ends when the person goes elsewhere', async (context) => {
+  const view = draw(context, { render: () => h(ShortcutsPane) })
+  const recording = () => view.withClass('pressing').length
+  view.withClass('combo')[0].props.onClick()
+  await nextTick()
+  assert.equal(recording(), 1)
+  const press = new Event('pointerdown')
+  Object.defineProperty(press, 'target', { value: { closest: () => null } })
+  window.dispatchEvent(press)
+  await nextTick()
+  assert.equal(recording(), 0)
 })
 
 test('the menu saves a changed saved request and reopens a closed tab, and is off with nothing to do', (context) => {

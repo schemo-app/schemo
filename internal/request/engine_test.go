@@ -306,19 +306,22 @@ func TestTrustLocalhostTakesASelfSignedCertificate(t *testing.T) {
 // Trusting localhost gives this machine's names their own transport, and only them: names that
 // merely look local do not get it, and nothing gets it unless the setting is on.
 func TestTrustLocalhostIsOnlyForThisMachine(t *testing.T) {
+	given := func(transport *netTransport, host string) *http.Transport {
+		return transport.snapshot().transportFor(&url.URL{Scheme: "https", Host: net.JoinHostPort(host, "443")})
+	}
 	trusting := newNetTransport(EngineConfig{TrustLocalhost: true})
 	for _, host := range []string{"127.evil.com", "127.0.0.1.nip.io", "localhost.evil.com", "10.0.0.1"} {
-		if trusting.snapshot().forHost(host) != trusting.snapshot().forHost("example.com") {
+		if given(trusting, host) != given(trusting, "example.com") {
 			t.Errorf("%s was given the transport that waives certificates", host)
 		}
 	}
 	for _, host := range []string{"127.0.0.1", "::1", "localhost", "api.localhost"} {
-		if trusting.snapshot().forHost(host) == trusting.snapshot().forHost("example.com") {
+		if given(trusting, host) == given(trusting, "example.com") {
 			t.Errorf("%s was not given the local transport", host)
 		}
 	}
 	strict := newNetTransport(EngineConfig{})
-	if strict.snapshot().forHost("127.0.0.1") != strict.snapshot().forHost("example.com") {
+	if given(strict, "127.0.0.1") != given(strict, "example.com") {
 		t.Error("the local exception is on without anybody asking for it")
 	}
 }
@@ -387,6 +390,21 @@ func TestRedirects(t *testing.T) {
 		res := send(newTestEngine(t, short), http.MethodGet, srv.URL, nil, "")
 		if !strings.Contains(res.Error, "3 redirects") {
 			t.Errorf("error = %q, want the redirect limit named", res.Error)
+		}
+	})
+
+	t.Run("as many redirects as the limit names are followed", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if len(r.URL.Path) < len("/123") {
+				http.Redirect(w, r, r.URL.Path+"1", http.StatusFound)
+			}
+		}))
+		defer srv.Close()
+
+		exact := EngineConfig{Requests: domain.DefaultRequests()}
+		exact.Requests.MaxRedirects = 3
+		if res := send(newTestEngine(t, exact), http.MethodGet, srv.URL, nil, ""); res.Status != http.StatusOK {
+			t.Errorf("answer = %d %q, want the page behind three redirects", res.Status, res.Error)
 		}
 	})
 }
@@ -1306,5 +1324,20 @@ func TestCancellingAnEventStreamEndsIt(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the cancelled stream never returned")
+	}
+}
+
+// A proxy set by hand is asked for this machine too, so waiving the certificate must not go around it.
+func TestTrustLocalhostKeepsTheProxySetByHand(t *testing.T) {
+	proxy := domain.ProxySettings{Mode: domain.ProxyManual, Host: "proxy.corp", Port: 8080, Bypass: []string{"127.0.0.1"}}
+	policy := newNetTransport(EngineConfig{TrustLocalhost: true, Proxy: proxy}).snapshot()
+	for address, waived := range map[string]bool{"https://localhost": false, "https://127.0.0.1": true} {
+		target, err := url.Parse(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := policy.transportFor(target) == policy.local; got != waived {
+			t.Errorf("%s goes by the waiving transport = %v, want %v", address, got, waived)
+		}
 	}
 }

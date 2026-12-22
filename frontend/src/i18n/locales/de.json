@@ -734,7 +734,7 @@
     "cookies": {
       "manager": "Alle Cookies",
       "none": "Die Antwort hat keine Cookies gesetzt.",
-      "saved": "Die Antwort hat {n} Cookie für {host} geändert: Die Tabelle zeigt, was die nächste Anfrage sendet.",
+      "saved": "Die Antwort hat {n} Cookie für {host} geändert: Die Tabelle zeigt, was die nächste Anfrage sendet. | Die Antwort hat {n} Cookies für {host} geändert: Die Tabelle zeigt, was die nächste Anfrage sendet.",
       "untouched": "Die Antwort hat keine Cookies gesetzt. Unten steht, was der Speicher für diesen Host enthält.",
       "keptOut": "Der Speicher hat keines davon übernommen. Er speichert nur Cookies von Anfragen dieser App, überspringt Domains, die der Zeile nicht gehören, und das Speichern kann für diese Domain ausgeschaltet sein.",
       "name": "Name",
@@ -1711,6 +1711,7 @@
       "certificateExpired": "Zertifikat abgelaufen oder noch nicht gültig: {host}",
       "certificateWrongHost": "Zertifikat gilt für einen anderen Host: {host}",
       "invalidAddress": "Ungültige Adresse",
+      "graphqlVariables": "GraphQL-Variablen müssen ein JSON-Objekt sein",
       "tooManyRedirects": "Zu viele Weiterleitungen ({count}): {host}",
       "proxyFailed": "Proxy-Fehler: {proxy}",
       "notEventStream": "Kein Ereignisstrom: {contentType}",

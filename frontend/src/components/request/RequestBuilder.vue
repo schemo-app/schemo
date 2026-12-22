@@ -96,12 +96,12 @@ function onWindowKeydown(e: KeyboardEvent) {
   if (matches('save', e)) {
     if (!saveBound.value && !canSaveNow.value) return
     e.preventDefault()
-    if (!e.repeat) void saveShortcut()
+    if (!e.repeat && !isCovered()) void saveShortcut()
     return
   }
   if (matches('send', e)) {
     e.preventDefault()
-    if (!e.repeat) void unlessCommand(submit)
+    if (!e.repeat && !isCovered()) void unlessCommand(submit)
     return
   }
   if (e.key === 'Escape' && source.loading && !live.value && !isComposing(e) && cancelsFrom(e.target) && !isCovered()) {

@@ -258,3 +258,20 @@ func TestEditingToolsRequireOptInAndRecheckWorkspacePolicy(t *testing.T) {
 		t.Fatalf("editing without sending = %d tools, want 19", got)
 	}
 }
+
+// A script may stop a request on purpose, and the agent is told so.
+func TestASendAScriptSkippedSaysSo(t *testing.T) {
+	app, ctx := newApp(t), t.Context()
+	id := app.request(t, personal, app.users, domain.CollectionNode{Name: "Skipped", URL: "https://api.example/x"})
+	if err := app.store.SaveScripts(ctx, personal, id, &domain.Scripts{Pre: "pm.execution.skipRequest()"}); err != nil {
+		t.Fatal(err)
+	}
+	server := start(t, app, on(), newRecorder())
+	result := call(t, dial(t, server, "Claude"), "send_request", map[string]any{"request": id})
+	if text := structured(t, result); !strings.Contains(text, "script skipped the request") {
+		t.Errorf("result = %s", text)
+	}
+	if sent := app.wire.urls(); len(sent) != 0 {
+		t.Errorf("sent = %v", sent)
+	}
+}

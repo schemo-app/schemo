@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptrace"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -28,6 +29,8 @@ type transportPolicy struct {
 	cfg   EngineConfig
 	plain *http.Transport
 	local *http.Transport
+	// proxied is whether a proxy set by hand takes an address.
+	proxied func(*url.URL) bool
 	// certified are copies of the two for hosts that are shown a client certificate.
 	certified *certified
 }
@@ -37,13 +40,13 @@ func newNetTransport(cfg EngineConfig) *netTransport {
 }
 
 func newPolicy(cfg EngineConfig) transportPolicy {
-	policy := transportPolicy{cfg: cfg, plain: newTransport(cfg), certified: &certified{}}
+	policy := transportPolicy{cfg: cfg, plain: newTransport(cfg), certified: &certified{}, proxied: proxiedByHand(cfg.Proxy)}
 	if cfg.TrustLocalhost && !cfg.SkipTLSVerify {
 		relaxed := cfg
 		relaxed.SkipTLSVerify = true
 		policy.local = newTransport(relaxed)
-		// A waived certificate is for this machine only, so the dial is checked to land here; proxies
-		// are off for it.
+		// A waived certificate is for this machine only, so the dial is checked to land here. A local
+		// address a proxy set by hand asks for goes by the plain transport.
 		policy.local.Proxy = nil
 		policy.local.DialContext = loopbackDial
 	}
@@ -55,7 +58,7 @@ func (t *netTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func (p transportPolicy) RoundTrip(req *http.Request) (*http.Response, error) {
-	transport, err := p.certified.transport(p.cfg, p.forHost(req.URL.Hostname()), req)
+	transport, err := p.certified.transport(p.cfg, p.transportFor(req.URL), req)
 	if err != nil {
 		if req.Body != nil {
 			_ = req.Body.Close()
@@ -69,8 +72,8 @@ func (p transportPolicy) RoundTrip(req *http.Request) (*http.Response, error) {
 	return res, nil
 }
 
-func (p transportPolicy) forHost(host string) *http.Transport {
-	if p.local != nil && domain.LocalName(host) {
+func (p transportPolicy) transportFor(target *url.URL) *http.Transport {
+	if p.local != nil && domain.LocalName(target.Hostname()) && !p.proxied(target) {
 		return p.local
 	}
 	return p.plain
@@ -206,19 +209,25 @@ func (e *Engine) answerChallenge(
 	ctx context.Context,
 	client *http.Client,
 	spec Request,
-	cfg EngineConfig,
+	hops *hopJar,
 	refused *http.Response,
 ) (*http.Response, []domain.HeaderPair, error) {
 	challenge, err := digest.FindChallenge(refused.Header)
 	if err != nil {
 		return nil, nil, err
 	}
-	retry, err := e.newRequest(ctx, spec, cfg)
-	if err != nil {
-		return nil, nil, err
+	// Asked again where the challenge came from: a redirect may have led there.
+	retry := refused.Request.Clone(ctx)
+	if retry.GetBody != nil {
+		if retry.Body, err = retry.GetBody(); err != nil {
+			return nil, nil, err
+		}
+	}
+	if hops != nil {
+		hops.carry(retry)
 	}
 	credentials, err := digest.Digest(challenge, digest.Options{
-		Method:   spec.Method,
+		Method:   retry.Method,
 		URI:      retry.URL.RequestURI(),
 		GetBody:  retry.GetBody,
 		Count:    1,
@@ -302,16 +311,18 @@ func (e *Engine) roundTrip(
 		return failed(res, causeOr(ctx, err)), nil, line
 	}
 
-	if spec.Digest != nil && resp.StatusCode == http.StatusUnauthorized {
-		answered, sent, answerErr := e.answerChallenge(ctx, client, spec, policy.cfg, resp)
+	hops.keep(resp)
+	// The credentials are for the host the request was written to, not for one it was sent on to.
+	if spec.Digest != nil && resp.StatusCode == http.StatusUnauthorized && resp.Request.URL.Host == req.URL.Host {
+		answered, sent, answerErr := e.answerChallenge(ctx, client, spec, hops, resp)
 		if answerErr == nil {
 			resp.Body.Close()
 			resp = answered
 			res.SentHeaders = sent
+			hops.keep(resp)
 		}
 	}
 	if hops != nil {
-		hops.write(resp.Request.URL.String(), headerPairs(resp.Header))
 		res.CookieWrites = hops.writes
 	}
 

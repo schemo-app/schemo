@@ -298,3 +298,37 @@ func TestSchemaSourcesSurviveSaving(t *testing.T) {
 		t.Fatalf("saved node = %+v, %v", saved.Draft.Options, err)
 	}
 }
+
+// Close frames without a code are what a browser's bare close() sends: the exchange ended, not failed.
+func TestAWebSocketClosedWithoutAReasonIsNoFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_ = conn.Close(websocket.StatusNoStatusRcvd, "")
+	}))
+	defer server.Close()
+	device := newDevice(t)
+	draft := domain.NewDraft()
+	draft.ID, draft.Protocol, draft.URL = "tab:ws", domain.ProtocolWebSocket, "ws"+strings.TrimPrefix(server.URL, "http")
+	if record := send(t, device, draft); record.Error != "" {
+		t.Errorf("record = %+v", record)
+	}
+}
+
+func TestGraphQLVariablesThatAreNoObjectAreNamed(t *testing.T) {
+	device := newDevice(t)
+	draft := domain.NewDraft()
+	draft.ID, draft.Protocol, draft.URL = "tab:gql", domain.ProtocolGraphQL, "http://127.0.0.1:1"
+	draft.Body, draft.Options = "{ me }", &domain.ProtocolOptions{Variables: "[1]"}
+	if _, err := device.Drafts.Send(t.Context(), draft); err != nil {
+		t.Fatal(err)
+	}
+	device.eventually("the refusal", func() bool { return device.events.count(request.TopicRequestFailed) > 0 })
+	failed := device.events.last(request.TopicRequestFailed).(request.RequestFailed)
+	if failed.Failure == nil || failed.Failure.Code != domain.CodeGraphQLVariables {
+		t.Errorf("failed = %+v", failed)
+	}
+}

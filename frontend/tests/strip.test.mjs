@@ -75,6 +75,13 @@ test('closing the others and the right keeps the pinned tabs and shows the named
   assert.deepEqual(strip.closeRight(s, 'missing'), { tabs: s.tabs, active: 'c', dropped: [] })
 })
 
+test('the right of a tab is what the row draws there: a collection stands before the requests', () => {
+  const card = { id: 'card', kind: 'collections', ref: 'card', pinned: false, preview: false }
+  const s = { tabs: [request('a'), card, request('b')], active: 'a' }
+  assert.deepEqual(ids(strip.closeRight(s, 'a')), ['a', 'card'])
+  assert.deepEqual(ids(strip.closeRight(s, 'card')), ['card'])
+})
+
 test('a pin stands first and is never a preview', () => {
   const s = { tabs: [request('a'), request('b', { preview: true })], active: 'a' }
   const change = strip.pin(s, 'b', true)

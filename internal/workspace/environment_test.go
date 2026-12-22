@@ -233,7 +233,7 @@ func TestAClosedEnvironmentTakesNoVariableChanges(t *testing.T) {
 	if err := s.Update(ctx, id, EnvironmentPatch{Readonly: &readonly}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetVariable(ctx, domain.ScopeEnvironment, "token", "from-script"); err != nil {
+	if err := s.SetVariable(ctx, domain.ScopeEnvironment, "", "token", "from-script", false); err != nil {
 		t.Errorf("SetVariable(readonly script) = %v; want success", err)
 	}
 }
@@ -336,20 +336,20 @@ func TestEnsureDefaultsSeedsOnlyAnEmptyWorkspace(t *testing.T) {
 func TestScriptsReadAndWriteByName(t *testing.T) {
 	s, _ := newEnvironments(t)
 	ctx := t.Context()
-	if err := s.SetVariable(ctx, domain.ScopeEnvironment, "token", "x"); code(err) != domain.CodeNoEnvironment {
+	if err := s.SetVariable(ctx, domain.ScopeEnvironment, "", "token", "x", false); code(err) != domain.CodeNoEnvironment {
 		t.Errorf("a write with no environment = %v", err)
 	}
 	mustUse(t, s, "Local")
-	if err := s.SetVariable(ctx, domain.ScopeEnvironment, "token", "one"); err != nil {
+	if err := s.SetVariable(ctx, domain.ScopeEnvironment, "", "token", "one", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Capture(ctx, domain.ScopeEnvironment, "token", "two", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetVariable(ctx, domain.ScopeEnvironment, "token", "three"); err != nil {
+	if err := s.SetVariable(ctx, domain.ScopeEnvironment, "", "token", "three", false); err != nil {
 		t.Fatal(err)
 	}
-	value, ok, err := s.Variable(ctx, domain.ScopeEnvironment, "token")
+	value, ok, err := s.Variable(ctx, domain.ScopeEnvironment, "", "token")
 	if err != nil || !ok || value != "three" {
 		t.Errorf("Variable = %q %v %v", value, ok, err)
 	}
@@ -360,13 +360,13 @@ func TestScriptsReadAndWriteByName(t *testing.T) {
 	if err := s.SaveVariables(ctx, domain.EnvScope{}, []domain.Variable{{ID: "off", Name: "off", Value: "old", Kind: domain.VariableText}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetVariable(ctx, domain.ScopeGlobals, "off", "new"); err != nil {
+	if err := s.SetVariable(ctx, domain.ScopeGlobals, "", "off", "new", false); err != nil {
 		t.Fatal(err)
 	}
-	if value, ok, err := s.Variable(ctx, domain.ScopeGlobals, "off"); err != nil || !ok || value != "new" {
+	if value, ok, err := s.Variable(ctx, domain.ScopeGlobals, "", "off"); err != nil || !ok || value != "new" {
 		t.Errorf("a switched-off variable reads %q %v %v after a write", value, ok, err)
 	}
-	if err := s.SetVariable(ctx, domain.ScopeGlobals, "bad name", "x"); !errors.Is(err, domain.ErrNotAllowed) {
+	if err := s.SetVariable(ctx, domain.ScopeGlobals, "", "bad name", "x", false); !errors.Is(err, domain.ErrNotAllowed) {
 		t.Errorf("a name no token can carry = %v", err)
 	}
 }
@@ -417,5 +417,44 @@ func TestTheMaskIsNeverTakenAsAValue(t *testing.T) {
 	}
 	if value, err := s.Reveal(t.Context(), "tok"); err != nil || value != "s3cret" {
 		t.Errorf("the secret is %q, %v after the refusals", value, err)
+	}
+}
+
+// A value an environment holds for the collection of the request wins over its own for a script as well.
+func TestScriptsUseTheValuesOfTheirCollection(t *testing.T) {
+	s, store := newEnvironments(t)
+	ctx := t.Context()
+	if err := store.SaveCollection(ctx, domain.WorkspacePersonalID, domain.Collection{ID: "api", Name: "API"}); err != nil {
+		t.Fatal(err)
+	}
+	id := mustUse(t, s, "Local")
+	block := domain.EnvScope{Environment: id, Collection: "api"}
+	for scope, value := range map[domain.EnvScope]string{{Environment: id}: "own", block: "block"} {
+		if _, err := s.SetInScope(ctx, scope, "token", value, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(collection string) string {
+		value, _, err := s.Variable(ctx, domain.ScopeEnvironment, collection, "token")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	if err := s.SetVariable(ctx, domain.ScopeEnvironment, "api", "token", "new", false); err != nil {
+		t.Fatal(err)
+	}
+	if inside, outside := read("api"), read(""); inside != "new" || outside != "own" {
+		t.Errorf("token = %q in the collection and %q outside", inside, outside)
+	}
+	if err := s.SetVariable(ctx, domain.ScopeEnvironment, "api", "fresh", "1", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UnsetVariable(ctx, domain.ScopeEnvironment, "api", "token"); err != nil {
+		t.Fatal(err)
+	}
+	env := mustState(t, s).Environments[0]
+	if len(env.Block("api")) != 0 || len(env.Vars) != 2 || read("api") != "own" {
+		t.Errorf("environment = %+v, want the new name and the old value in the environment itself", env)
 	}
 }

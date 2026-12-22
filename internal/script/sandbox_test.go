@@ -621,3 +621,26 @@ func TestAByteBodyIsNotShownToAScript(t *testing.T) {
 		}
 	}
 }
+
+func TestDatesAreComparedByTheirTime(t *testing.T) {
+	report, _, _ := run(t, domain.ScriptPost, `
+		pm.test('same', function () { pm.expect(new Date(5)).to.eql(new Date(5)); });
+		pm.test('different', function () { pm.expect(new Date(5)).to.eql(new Date(6)); });
+	`)
+	if len(report.Tests) != 2 || !report.Tests[0].Passed || report.Tests[1].Passed {
+		t.Errorf("tests = %+v", report.Tests)
+	}
+}
+
+// The transport writes the code into the reason; a script reads the reason alone, as in Postman.
+func TestTheStatusOfAnAnswerIsItsReason(t *testing.T) {
+	response := answer()
+	response.StatusText = "200 OK"
+	report := NewEngine().Run(t.Context(), domain.ScriptInput{
+		Scope: domain.ScriptPost, Request: request(), Response: response, Variables: newFakeVars(),
+		Source: `pm.test('reason', function () { pm.expect(pm.response.status).to.equal('OK'); });`,
+	})
+	if len(report.Tests) != 1 || !report.Tests[0].Passed {
+		t.Errorf("report = %+v", report)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -33,11 +34,9 @@ func jwtBearer(auth domain.Auth, _ domain.AuthRequest) (domain.AuthOutput, error
 		return domain.AuthOutput{}, err
 	}
 
-	claims := jwt.MapClaims{}
-	if payload := strings.TrimSpace(auth.Answer("payload")); payload != "" {
-		if err := json.Unmarshal([]byte(payload), &claims); err != nil {
-			return domain.AuthOutput{}, fmt.Errorf("reading the claims of a JWT: %w", err)
-		}
+	claims, err := jwtClaims(auth.Answer("payload"))
+	if err != nil {
+		return domain.AuthOutput{}, fmt.Errorf("reading the claims of a JWT: %w", err)
 	}
 	// The two claims a token needs to be accepted and to expire, added only where the user left them
 	// out: a call that wants its own `exp`, or none at all, has said so by writing one.
@@ -60,6 +59,26 @@ func jwtBearer(auth domain.Auth, _ domain.AuthRequest) (domain.AuthOutput, error
 		return domain.AuthOutput{}, fmt.Errorf("signing a JWT: %w", err)
 	}
 	return carry(auth, signed), nil
+}
+
+// jwtClaims reads the payload with its numbers as written: an id may be longer than a float holds.
+func jwtClaims(payload string) (jwt.MapClaims, error) {
+	claims := jwt.MapClaims{}
+	if strings.TrimSpace(payload) == "" {
+		return claims, nil
+	}
+	if !json.Valid([]byte(payload)) {
+		return nil, json.Unmarshal([]byte(payload), &claims)
+	}
+	decoder := json.NewDecoder(strings.NewReader(payload))
+	decoder.UseNumber()
+	if err := decoder.Decode(&claims); err != nil {
+		return nil, err
+	}
+	if claims == nil {
+		return nil, errors.New("the payload must be a JSON object")
+	}
+	return claims, nil
 }
 
 // signingKey is the key and method for the algorithm: HMAC uses the secret's bytes, RSA a parsed key.

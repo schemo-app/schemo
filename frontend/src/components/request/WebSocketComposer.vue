@@ -42,7 +42,7 @@ function selectMessage(message: SavedMessage) {
 function saveMessage() {
   const message = { data: source.body.trim(), format: format.value }
   if (!message.data) {
-    toast.show(t('request.protocol.enterMessage'), 'error')
+    toast.showInTab(t('request.protocol.enterMessage'))
     return
   }
   source.setOptions({ messages: [message, ...saved.value.filter(row => !sameMessage(row, message))].slice(0, 6) })

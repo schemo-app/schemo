@@ -211,8 +211,45 @@ func (s *Collections) Move(ctx context.Context, id, parentID string, position in
 				return domain.Refuse(domain.CodeIntoItself, domain.ErrNotAllowed, nil)
 			}
 		}
-		return s.store.Move(ctx, workspace, kind, id, parentID, position)
+		if err := s.store.Move(ctx, workspace, kind, id, parentID, position); err != nil {
+			return err
+		}
+		if parentID == "" || !slices.ContainsFunc(tree, func(root domain.Collection) bool { return root.ID == id }) {
+			return nil
+		}
+		parent, _ := findCollection(tree, parentID)
+		return s.moveBlocks(ctx, workspace, id, parent.Root())
 	})
+}
+
+// moveBlocks gives the values environments hold for a collection to the one it now stands in, where its
+// requests look them up. A name that one already has keeps its value.
+func (s *Collections) moveBlocks(ctx context.Context, workspace, from, to string) error {
+	state, err := s.store.EnvState(ctx, workspace)
+	if err != nil {
+		return err
+	}
+	for _, env := range state.Environments {
+		moved := env.Block(from)
+		if len(moved) == 0 {
+			continue
+		}
+		vars := slices.Clone(env.Block(to))
+		for _, one := range moved {
+			if indexOf(vars, one.Name) < 0 {
+				one.ID = s.ids()
+				vars = append(vars, one)
+			}
+		}
+		if err := s.store.SaveScope(ctx, workspace, domain.EnvScope{Environment: env.ID, Collection: from}, nil); err != nil {
+			return err
+		}
+		if err := s.store.SaveScope(ctx, workspace, domain.EnvScope{Environment: env.ID, Collection: to},
+			numberedVariables(vars)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Update changes the fields the patch carries on a collection or a request, which share one id space.

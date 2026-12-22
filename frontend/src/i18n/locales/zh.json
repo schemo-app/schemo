@@ -734,7 +734,7 @@
     "cookies": {
       "manager": "所有 Cookie",
       "none": "响应未设置任何 Cookie。",
-      "saved": "响应更改了 {host} 的 {n} 个 Cookie：表格显示下一个请求将发送的内容。",
+      "saved": "响应更改了 {host} 的 {n} 个 Cookie：表格显示下一个请求将发送的内容。 | 响应更改了 {host} 的 {n} 个 Cookie：表格显示下一个请求将发送的内容。",
       "untouched": "响应未设置任何 Cookie。下方是存储中该主机的 Cookie。",
       "keptOut": "存储未保留其中任何一个。它只保存本应用发出的请求所收到的 Cookie，会跳过该行不拥有的域名，并且可能已对此域名关闭保存。",
       "name": "名称",
@@ -1711,6 +1711,7 @@
       "certificateExpired": "证书已过期或尚未生效：{host}",
       "certificateWrongHost": "证书属于其他主机：{host}",
       "invalidAddress": "地址无效",
+      "graphqlVariables": "GraphQL 变量必须是 JSON 对象",
       "tooManyRedirects": "重定向过多（{count}）：{host}",
       "proxyFailed": "代理出错：{proxy}",
       "notEventStream": "不是事件流：{contentType}",

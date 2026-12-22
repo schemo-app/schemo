@@ -112,14 +112,14 @@ func socketWriter(conn *websocket.Conn, stream *Stream, limit int64) func(contex
 }
 
 // readSocket records incoming messages until the connection ends. A close the user asked for, or a
-// normal close by the server, is not an error.
+// normal close by the server, with no reason given as well, is not an error.
 func readSocket(ctx context.Context, conn *websocket.Conn, stream *Stream) error {
 	for {
 		kind, payload, err := conn.Read(ctx)
 		if err != nil {
 			code := websocket.CloseStatus(err)
 			if ctx.Err() == nil && code != websocket.StatusNormalClosure && code != websocket.StatusGoingAway &&
-				!errors.Is(err, context.Canceled) {
+				code != websocket.StatusNoStatusRcvd && !errors.Is(err, context.Canceled) {
 				return err
 			}
 			return nil

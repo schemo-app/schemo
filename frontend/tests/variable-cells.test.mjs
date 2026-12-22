@@ -88,3 +88,19 @@ test('disposing an editor prevents a pending secret read from reopening a cell',
     assert.equal(cells.isEditingCell(variable, 'value', 'local'), false)
     assert.equal(cells.draft.value, '')
 })
+
+test('Tab on the last value lets the focus go on', async context => {
+    const variable = {id: 'one', name: 'host', value: 'a', kind: VariableKind.VariableText}
+    const {cells, writes} = editor(context, [{scope: null, variable}])
+    await cells.start(variable, 'value', null)
+    cells.draft.value = 'b'
+    const passed = []
+    const stop = name => ({tabIndex: 0, offsetParent: {}, matches: () => false, focus() {passed.push(name)}})
+    const field = {closest: () => ({querySelectorAll: () => [stop('before'), field, stop('after')]})}
+    for (const shiftKey of [false, true]) {
+        cells.onCellKeydown({key: 'Tab', shiftKey, target: field, preventDefault() {}}, variable, 'value', null)
+    }
+    assert.deepEqual(passed, ['after', 'before'])
+    cells.commitFrom(variable, 'value')
+    assert.deepEqual(writes.map(write => write.patch), [{value: 'b'}])
+})

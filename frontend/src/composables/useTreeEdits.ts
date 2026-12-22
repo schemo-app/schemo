@@ -124,7 +124,7 @@ export function useTreeEdits(
   }
 
   async function runNode(row: Row): Promise<void> {
-    await collections.select(row.id)
+    if (!(await collections.select(row.id))) return
     await collections.run(collections.runNodeId, row.name)
   }
 
@@ -164,6 +164,15 @@ export function useTreeEdits(
     return false
   }
 
+  // A key names a row that may be folded away. It is unfolded to; one that is still not there, as under a
+  // search, is not asked about later.
+  function unfoldTo(id: string, pending: 'pendingRename' | 'pendingRemove'): void {
+    collections.reveal(id)
+    void nextTick(() => {
+      if (collections[pending] === id) collections[pending] = null
+    })
+  }
+
   // Handle actions requested by the store.
   watch(
       [() => collections.pendingRename, rows],
@@ -171,7 +180,7 @@ export function useTreeEdits(
         if (!id || !canWrite()) return
 
         const row = findRow(id)
-        if (!row) return
+        if (!row) return unfoldTo(id, 'pendingRename')
 
         collections.pendingRename = null
         startRename(row)
@@ -196,7 +205,7 @@ export function useTreeEdits(
         if (!id || !canWrite()) return
 
         const row = findRow(id)
-        if (!row) return
+        if (!row) return unfoldTo(id, 'pendingRemove')
 
         collections.pendingRemove = null
         askRemove(row)

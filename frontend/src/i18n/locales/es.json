@@ -734,7 +734,7 @@
     "cookies": {
       "manager": "Todas las cookies",
       "none": "La respuesta no estableció cookies.",
-      "saved": "La respuesta cambió cookies de {host} ({n}): la tabla muestra lo que enviará la próxima solicitud.",
+      "saved": "La respuesta cambió {n} cookie de {host}: la tabla muestra lo que enviará la próxima solicitud. | La respuesta cambió {n} cookies de {host}: la tabla muestra lo que enviará la próxima solicitud.",
       "untouched": "La respuesta no estableció cookies. Abajo se muestra lo que el almacén guarda para este host.",
       "keptOut": "El almacén no conservó ninguna. Solo guarda cookies de solicitudes enviadas por esta aplicación, omite los dominios que no corresponden al host, y el guardado puede estar desactivado para este dominio.",
       "name": "Nombre",
@@ -1711,6 +1711,7 @@
       "certificateExpired": "Certificado caducado o aún no válido: {host}",
       "certificateWrongHost": "El certificado es de otro host: {host}",
       "invalidAddress": "Dirección no válida",
+      "graphqlVariables": "Las variables GraphQL deben ser un objeto JSON",
       "tooManyRedirects": "Demasiadas redirecciones ({count}): {host}",
       "proxyFailed": "Error del proxy: {proxy}",
       "notEventStream": "No es un flujo de eventos: {contentType}",

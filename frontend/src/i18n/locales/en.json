@@ -734,7 +734,7 @@
     "cookies": {
       "manager": "All cookies",
       "none": "The response set no cookies.",
-      "saved": "The response changed {n} cookie for {host}: the table shows what the next request sends.",
+      "saved": "The response changed {n} cookie for {host}: the table shows what the next request sends. | The response changed {n} cookies for {host}: the table shows what the next request sends.",
       "untouched": "The response set no cookies. Below is what the store holds for this host.",
       "keptOut": "The store kept none of them. It saves cookies only from requests this app sent, skips a domain the line doesn’t own, and saving may be off for this domain.",
       "name": "Name",
@@ -1711,6 +1711,7 @@
       "certificateExpired": "Certificate expired or not valid yet: {host}",
       "certificateWrongHost": "Certificate is for another host: {host}",
       "invalidAddress": "Invalid address",
+      "graphqlVariables": "GraphQL variables must be a JSON object",
       "tooManyRedirects": "Too many redirects ({count}): {host}",
       "proxyFailed": "Proxy failed: {proxy}",
       "notEventStream": "Not an event stream: {contentType}",

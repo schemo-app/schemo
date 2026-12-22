@@ -150,7 +150,7 @@ func (s *History) executeAttempt(
 	// The second half of the pass runs after the record is written and not before it: its reports hang
 	// off that record, and the reports of the first half are carried in the pass for the same reason.
 	if s.screen != nil {
-		pass.Response = resp
+		pass.Response = readable(resp)
 		s.screen.After(ctx, workspace, pass)
 	}
 	s.offer(ctx, workspace, rec.ID)
@@ -173,7 +173,7 @@ func (s *History) scriptTools(workspace, run string, out Outgoing, address strin
 				Method: in.Method, URL: in.URL, Headers: in.Headers, Body: in.Body, Workspace: workspace,
 			})
 			hideFailure(response, in.values)
-			return response, nil
+			return readable(response), nil
 		},
 		Cookies: func(ctx context.Context) ([]domain.HeaderPair, error) {
 			held, err := s.jar.matchingCookies(ctx, workspace, cookieURL(out.Protocol, address))
@@ -194,6 +194,13 @@ func cancelledRecord(id string, protocol domain.Protocol) domain.Record {
 		RecordSummary: domain.RecordSummary{ID: id, ProtocolRecord: domain.ProtocolRecord{Protocol: protocol}},
 		Cancelled:     true,
 	}
+}
+
+// readable is an answer as scripts read it, with its body in the charset it names.
+func readable(response *domain.Response) *domain.Response {
+	read := *response
+	read.Body = decodedText(read.ContentType, read.Body)
+	return &read
 }
 
 // scriptRequest is a resolved request as the scripts around it see it.
@@ -220,6 +227,7 @@ func skippedRecord(active *attempt, in SendInput, pass domain.ScriptPass) domain
 		RecordSummary: domain.RecordSummary{
 			ProtocolRecord: domain.ProtocolRecord{Protocol: in.Protocol},
 			ID:             active.id,
+			WorkspaceID:    active.workspace,
 			Source:         domain.SourceManual,
 			Method:         pass.Request.Method,
 			URL:            in.Stored.URL,

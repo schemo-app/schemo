@@ -107,3 +107,13 @@ test('blur while creation is pending does not create the row twice', async conte
     release(true)
     await pending
 })
+
+test('Tab with no name typed goes past the row', async context => {
+    const view = mount(context)
+    await view.start()
+    let passed = false
+    const after = {tabIndex:0,offsetParent:{},matches:()=>false,focus(){passed = true}}
+    const target = {closest:()=>({querySelectorAll:()=>[target,after]})}
+    for (const keydown of view.input().props.onKeydown) keydown({key:'Tab',target,preventDefault(){}})
+    assert.equal(passed,true)
+})

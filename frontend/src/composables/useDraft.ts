@@ -446,7 +446,7 @@ export function useDraft(target: DraftTarget) {
   }
 
   const sending = useDraftSend({ current, remember, finished: target.finished })
-  const { loading, stopping, pendingSendId, sentIds, send, follow, claim, cancel, failSend, refuseSend, refusal, takeRefusal, opened, finishSend } = sending
+  const { loading, startedAt, stopping, pendingSendId, sentIds, send, follow, claim, cancel, failSend, refuseSend, refusal, takeRefusal, opened, finishSend } = sending
 
   const {
     scriptsFor, scripts, chain, captures, loadScripts, saveScripts, appendPostScript, saveCaptures, inheritedScript, copyScripts,
@@ -511,6 +511,7 @@ export function useDraft(target: DraftTarget) {
     moveRow,
     pasteCommand,
     loading,
+    startedAt,
     stopping,
     pendingSendId,
     sentIds,

@@ -129,6 +129,7 @@ test('text mode follows rows changed elsewhere and leaves an unfinished line alo
     const {source, writes, mode, editor} = mount(context)
     mode('text').props.onClick()
     await nextTick()
+    globalThis.document.activeElement = null
     source.headers = [{...source.headers[0], value: 'text/html'}]
     await nextTick()
     await nextTick()
@@ -140,6 +141,18 @@ test('text mode follows rows changed elsewhere and leaves an unfinished line alo
     await nextTick()
     await nextTick()
     assert.equal(editor().value, 'Accept: text/html\nhalf')
+})
+
+test('text being typed is not replaced by its own edit coming back', async context => {
+    const {source, mode, editor} = mount(context)
+    mode('text').props.onClick()
+    await nextTick()
+    editor().props['onUpdate:modelValue']('Accept: s3cret')
+    await nextTick()
+    source.headers = [{...source.headers[0], value: '••••'}]
+    await nextTick()
+    await nextTick()
+    assert.equal(editor().value, 'Accept: s3cret')
 })
 
 test('the request remembers a shared row editing mode across parameters, headers and other sections', async context => {

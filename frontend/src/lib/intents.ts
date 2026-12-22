@@ -1,10 +1,7 @@
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { createEventHook } from '@vueuse/core'
 
 // A menu names the act and the open pane carries it out, so the answer lands in the right tab.
-
-/** Sends the request selected by the tree menu. */
-export const sendRequest = createEventHook<void>()
 
 /** A gRPC call sent without a method opens the method picker in the address bar. */
 export const pickOperation = createEventHook<void>()
@@ -57,6 +54,7 @@ export interface BodySpan {
 
 const addressField = deferred()
 const bodyEditor = deferred<BodySpan>()
+const requestSender = deferred<string>()
 
 /** Asks for the caret in the address field, or keeps the request until the field is drawn. */
 export function focusUrlField(): void {
@@ -64,6 +62,13 @@ export function focusUrlField(): void {
 }
 
 export const registerUrlField = addressField.register
+
+/** Sends a request that was just opened, once its editor is drawn in place of the one before it. */
+export function sendRequest(id: string): void {
+  void nextTick(() => requestSender.request(id))
+}
+
+export const registerRequestSender = requestSender.register
 
 /** Selects a stretch of the request body and brings it into view, once the editor is drawn. */
 export function focusBodyRange(span: BodySpan): void {

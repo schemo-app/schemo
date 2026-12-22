@@ -117,6 +117,15 @@ func bypassOf(proxy domain.ProxySettings) func(target *url.URL) bool {
 	}
 }
 
+// proxiedByHand is whether a proxy set by hand takes an address.
+func proxiedByHand(proxy domain.ProxySettings) func(target *url.URL) bool {
+	if proxy.Mode != domain.ProxyManual || proxy.Address() == "" {
+		return func(*url.URL) bool { return false }
+	}
+	bypassed := bypassOf(proxy)
+	return func(target *url.URL) bool { return !bypassed(target) }
+}
+
 // listsLoopback reads the list for a local address itself: httpproxy sends every one of them straight
 // out without looking, and a debugging proxy is there to see just those requests.
 func listsLoopback(bypass []string, target *url.URL) bool {
@@ -267,7 +276,7 @@ func redirectPolicy(sent domain.Requests) func(*http.Request, []*http.Request) e
 		}
 	}
 	return func(_ *http.Request, via []*http.Request) error {
-		if len(via) >= sent.MaxRedirects {
+		if len(via) > sent.MaxRedirects {
 			return failure{
 				error: fmt.Errorf("stopped after %d redirects", sent.MaxRedirects),
 				code:  domain.CodeTooManyRedirects, args: domain.Args{"count": strconv.Itoa(sent.MaxRedirects)},

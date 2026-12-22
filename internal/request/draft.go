@@ -585,6 +585,9 @@ func (s *Drafts) rowIDs(rows []domain.Row) []domain.Row {
 func (s *Drafts) rowsFromHeaders(headers []domain.HeaderPair) []domain.Row {
 	rows := []domain.Row{}
 	for _, header := range headers {
+		if header.FromJar {
+			continue
+		}
 		rows = append(rows,
 			domain.Row{ID: s.ids(), Name: header.Name, Value: header.Value, Enabled: true})
 	}

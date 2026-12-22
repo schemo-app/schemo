@@ -232,15 +232,13 @@ type Runner interface {
 	Run(ctx context.Context, in domain.ScriptInput) domain.ScriptRun
 }
 
-// Variables is the stored scopes a script reads and writes: the active environment and the globals.
+// Variables is the stored scopes a script reads and writes: the active environment, with the values it
+// holds for the collection of the request, and the globals.
 type Variables interface {
-	Variable(ctx context.Context, scope domain.VarScope, name string) (string, bool, error)
-	SetVariable(ctx context.Context, scope domain.VarScope, name string, value string) error
-	UnsetVariable(ctx context.Context, scope domain.VarScope, name string) error
+	Variable(ctx context.Context, scope domain.VarScope, collection, name string) (string, bool, error)
+	// SetVariable can also make the variable a secret one.
+	SetVariable(ctx context.Context, scope domain.VarScope, collection, name, value string, secret bool) error
+	UnsetVariable(ctx context.Context, scope domain.VarScope, collection, name string) error
 	// SecretHider hides the secret values of the scopes in a text.
 	SecretHider(ctx context.Context) (func(text string) string, error)
-	// Capture is SetVariable that can also hide the value.
-	Capture(
-		ctx context.Context, scope domain.VarScope, name string, value string, secret bool,
-	) error
 }

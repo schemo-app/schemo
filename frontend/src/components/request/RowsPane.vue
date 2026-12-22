@@ -77,14 +77,14 @@ async function onPaste(event: ClipboardEvent) {
       const result = await Drafts.Paste(text)
       if (version !== pasteVersion || source !== current || kind !== section || rows.value !== before) return
       if (result.reading.kind !== Kind.KindOK || !result.draft) {
-        toast.show(t('request.pane.pasteFailed'), 'error')
+        toast.showInTab(t('request.pane.pasteFailed'))
         return
       }
       pasted = section === 'headers' ? result.draft.headers ?? [] : paramsFromUrl(result.draft.url)
     } else {
       const result = parsePastedRows(text, section)
       if (result.errorLine !== null) {
-        toast.show(t('request.pane.bulkError', {line: result.errorLine}), 'error')
+        toast.showInTab(t('request.pane.bulkError', {line: result.errorLine}))
         return
       }
       pasted = result.rows
@@ -96,7 +96,7 @@ async function onPaste(event: ClipboardEvent) {
     source.replaceRows(rowKind.value, updated)
     toast.show(t(section === 'headers' ? 'request.pane.pastedHeaders' : 'request.pane.pastedParams', pasted.length))
   } catch {
-    toast.show(t('request.pane.pasteFailed'), 'error')
+    toast.showInTab(t('request.pane.pasteFailed'))
   }
 }
 
