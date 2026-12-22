@@ -458,6 +458,74 @@ func TestAnUpdateKeepsTheScriptsOfRequestsAndCollections(t *testing.T) {
 	}
 }
 
+func TestAnUpdateMovesARequestToTheFolderOfItsTag(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "shop.yaml")
+	files := strings.Replace(linkedSpec, "summary: Upload file\n", "summary: Upload file\n      tags: [Files]\n", 1)
+	writeImportFile(t, path, files)
+	d := newDevice(t)
+	ctx := t.Context()
+	collection := importSpec(t, d, path)
+	upload := requestNamed(t, d, collection.ID, "Upload file")
+	if _, err := d.Scripts.SaveScripts(ctx, upload.ID, &domain.Scripts{Post: "// mine"}); err != nil {
+		t.Fatal(err)
+	}
+
+	writeImportFile(t, path, strings.Replace(files, "tags: [Files]", "tags: [Products]", 1))
+	review, err := d.Specs.ReviewLinked(ctx, collection.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "request:" + upload.ID + " [folder Products : Files -> Products]\n"; describe(review.Review) != want {
+		t.Fatalf("review = %q, want %q", describe(review.Review), want)
+	}
+	if _, err := d.Specs.Apply(ctx, review.Token, chosen(review.Review)); err != nil {
+		t.Fatal(err)
+	}
+
+	full, _, err := d.Collections.Full(ctx, collection.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(full.Children) != 1 || full.Children[0].Name != "Products" {
+		t.Fatalf("folders = %+v, want Products alone", full.Children)
+	}
+	moved := full.Children[0].Items[len(full.Children[0].Items)-1]
+	if moved.ID != upload.ID || moved.Scripts == nil || moved.Scripts.Post != "// mine" {
+		t.Errorf("last of Products = %+v, want the same request with its script", moved)
+	}
+	again, err := d.Specs.ReviewLinked(ctx, collection.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left := describe(again.Review); left != "" {
+		t.Errorf("review after the update = %q, want nothing", left)
+	}
+}
+
+// Deleting a folder deletes what is in it, so a request that came in after the review keeps it.
+func TestAFolderToldEmptyStaysWhileItHoldsSomething(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "shop.yaml")
+	writeImportFile(t, path, linkedSpec)
+	d := newDevice(t)
+	ctx := t.Context()
+	collection := importSpec(t, d, path)
+	workspace, err := d.Collections.Open(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	update := domain.TreeUpdate{
+		Emptied: []string{requestNamed(t, d, collection.ID, "List products").CollectionID},
+		Link:    domain.SpecLink{CollectionID: collection.ID},
+	}
+	if err := d.Collections.WriteUpdate(ctx, workspace, update); err != nil {
+		t.Fatal(err)
+	}
+	requestNamed(t, d, collection.ID, "List products")
+}
+
 func TestAnExistingCollectionLinksByAddress(t *testing.T) {
 	t.Parallel()
 	served := linkedSpec

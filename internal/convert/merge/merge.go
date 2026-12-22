@@ -176,6 +176,8 @@ type run struct {
 	theirs   side
 	folders  folderMap
 	recorded map[string]*Request
+	// left counts what this update takes out of each saved folder.
+	left map[string]int
 }
 
 func newRun(in Input, choices *Choices) *run {
@@ -186,6 +188,7 @@ func newRun(in Input, choices *Choices) *run {
 		result:  Result{Snapshot: Snapshot{Requests: []Request{}}},
 		mine:    flatten(in.Mine),
 		theirs:  flatten(in.Theirs),
+		left:    map[string]int{},
 	}
 }
 
@@ -195,6 +198,7 @@ func (r *run) do() {
 	applied := r.settings()
 	r.requests(pairs)
 	r.dropped(gone)
+	r.emptied()
 	r.environments()
 	r.rememberFolders(applied)
 }

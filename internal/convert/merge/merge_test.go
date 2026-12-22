@@ -161,8 +161,18 @@ func (c *collection) update(spec string, choices merge.Choices) merge.Result {
 			level.Items = append(level.Items, node)
 		}
 	}
+	for _, move := range result.Update.Moves {
+		c.place(*c.node(&c.mine, move.ID), move.ParentID)
+	}
 	for _, id := range result.Update.Deleted {
 		c.remove(&c.mine, id)
+	}
+	for _, id := range result.Update.Emptied {
+		if level := c.level(&c.mine, id); level == nil || len(level.Items)+len(level.Children) > 0 {
+			c.t.Fatalf("emptied = %+v, want a folder with nothing in it", level)
+		}
+		parent := c.level(&c.mine, c.level(&c.mine, id).ParentID)
+		parent.Children = slices.DeleteFunc(parent.Children, func(one domain.Collection) bool { return one.ID == id })
 	}
 	for _, draft := range result.Environments {
 		at := slices.IndexFunc(c.held, func(one domain.Environment) bool { return one.Name == draft.Name })
@@ -193,6 +203,28 @@ func (c *collection) remove(from *domain.Collection, id string) {
 	for at := range from.Children {
 		c.remove(&from.Children[at], id)
 	}
+}
+
+func (c *collection) node(from *domain.Collection, id string) *domain.CollectionNode {
+	for at := range from.Items {
+		if from.Items[at].ID == id {
+			return &from.Items[at]
+		}
+	}
+	for at := range from.Children {
+		if found := c.node(&from.Children[at], id); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+// place puts a request into a level, taking it out of the one that held it.
+func (c *collection) place(node domain.CollectionNode, level string) {
+	c.remove(&c.mine, node.ID)
+	node.CollectionID = level
+	into := c.level(&c.mine, level)
+	into.Items = append(into.Items, node)
 }
 
 func find(from *domain.Collection, name string) *domain.CollectionNode {
@@ -550,6 +582,156 @@ func TestARenamedTagRenamesTheFolder(t *testing.T) {
 		t.Errorf("folders = %+v, want the same folder renamed", c.mine.Children)
 	}
 	nothingToApply(t, c.review(v2))
+}
+
+func TestAnOperationFollowsItsTag(t *testing.T) {
+	c := imported(t, shopV1)
+	id := c.folder("Products").ID
+	v2 := with(t, shopV1, "tags: [Orders]", "tags: [Products]")
+
+	review := c.review(v2)
+	if len(review.Changed) != 1 || !review.Changed[0].Selected ||
+		!slices.Equal(changes(review.Changed[0]), []string{"folder Products"}) {
+		t.Fatalf("changed = %+v, want only the move", review.Changed)
+	}
+	if move := review.Changed[0].Changes[0]; move.Mine != "Orders" || move.Theirs != "Products" {
+		t.Errorf("move = %+v, want it from Orders to Products", move)
+	}
+	c.update(v2, merge.Choices{})
+	if again := c.review(v2); len(again.Changed) != 1 || c.request("List orders").CollectionID == id {
+		t.Fatalf("changed = %+v, want the refused move offered again", again.Changed)
+	}
+	result := c.update(v2, defaults(review))
+
+	if node := c.request("List orders"); result.Updated != 1 || node.CollectionID != id {
+		t.Errorf("updated %d, node = %+v, want it in Products", result.Updated, node)
+	}
+	if c.folder("Orders") != nil {
+		t.Error("the folder the tag left empty is still there")
+	}
+	nothingToApply(t, c.review(v2))
+}
+
+func TestAnOperationFollowsItsTagToANewFolder(t *testing.T) {
+	c := imported(t, shopV1)
+	v2 := with(t, shopV1, "summary: Get product\n      tags: [Products]", "summary: Get product\n      tags: [Catalog]")
+
+	c.update(v2, defaults(c.review(v2)))
+
+	catalog, products := c.folder("Catalog"), c.folder("Products")
+	if catalog == nil || len(catalog.Items) != 1 || catalog.Items[0].Name != "Get product" ||
+		products == nil || len(products.Items) != 2 {
+		t.Errorf("folders = %+v, want one request in the new folder and two in the old", c.mine.Children)
+	}
+	nothingToApply(t, c.review(v2))
+}
+
+func TestAnOperationThatLosesItsTagMovesToTheTop(t *testing.T) {
+	c := imported(t, shopV1)
+	v2 := with(t, shopV1, "summary: List orders\n      tags: [Orders]\n", "summary: List orders\n")
+
+	review := c.review(v2)
+	if len(review.Changed) != 1 || !slices.Equal(changes(review.Changed[0]), []string{"folder Shop API"}) {
+		t.Fatalf("changed = %+v, want the move to the collection itself", review.Changed)
+	}
+	c.update(v2, defaults(review))
+
+	if node := c.request("List orders"); node.CollectionID != c.mine.ID {
+		t.Errorf("node = %+v, want it at the top", node)
+	}
+	nothingToApply(t, c.review(v2))
+
+	c.update(shopV1, defaults(c.review(shopV1)))
+	if orders := c.folder("Orders"); orders == nil || len(orders.Items) != 1 {
+		t.Errorf("folders = %+v, want it back in Orders with its tag", c.mine.Children)
+	}
+}
+
+func TestARequestThePersonMovedStaysUnlessChosen(t *testing.T) {
+	moved := func() (*collection, string) {
+		c := imported(t, shopV1)
+		own := domain.Collection{ID: c.id(), Name: "Own", ParentID: c.mine.ID}
+		c.mine.Children = append(c.mine.Children, own)
+		c.place(*c.request("List orders"), own.ID)
+		return c, own.ID
+	}
+	c, own := moved()
+	nothingToApply(t, c.review(shopV1))
+
+	v2 := with(t, shopV1, "tags: [Orders]", "tags: [Products]")
+	review := c.review(v2)
+	if len(review.Changed) != 1 || !slices.Equal(changes(review.Changed[0]), []string{"folder Products !"}) {
+		t.Fatalf("changed = %+v, want a conflict", review.Changed)
+	}
+	c.update(v2, defaults(review))
+	if node := c.request("List orders"); node.CollectionID != own {
+		t.Errorf("node = %+v, want it where the person put it", node)
+	}
+	nothingToApply(t, c.review(v2))
+
+	c, _ = moved()
+	review = c.review(v2)
+	choices := defaults(review)
+	choices.Theirs = []string{review.Changed[0].Changes[0].ID}
+	c.update(v2, choices)
+	if node := c.request("List orders"); node.CollectionID != c.folder("Products").ID {
+		t.Errorf("node = %+v, want it in the chosen folder", node)
+	}
+}
+
+func TestARenamedTagMovesNothingThePersonMoved(t *testing.T) {
+	c := imported(t, shopV1)
+	c.place(*c.request("Get product"), c.folder("Orders").ID)
+
+	review := c.review(with(t, shopV1, "tags: [Orders]", "tags: [Purchases]"))
+	if len(review.Changed) != 0 {
+		t.Errorf("changed = %+v, want only the folder renamed", review.Changed)
+	}
+}
+
+func TestAnEmptiedFolderOfThePersonsOwnStays(t *testing.T) {
+	v2 := with(t, shopV1, "tags: [Orders]", "tags: [Products]")
+	for name, own := range map[string]func(*domain.Collection){
+		"name":        func(folder *domain.Collection) { folder.Name = "My orders" },
+		"description": func(folder *domain.Collection) { folder.Description = "Ours" },
+		"auth":        func(folder *domain.Collection) { folder.Auth = &domain.Auth{Type: domain.AuthNone} },
+		"variables":   func(folder *domain.Collection) { folder.Variables = []domain.Variable{{Name: "shop"}} },
+		"scripts":     func(folder *domain.Collection) { folder.Scripts = &domain.Scripts{Pre: "1"} },
+		"request": func(folder *domain.Collection) {
+			folder.Items = append(folder.Items, domain.CollectionNode{ID: "own", CollectionID: folder.ID, Name: "Own"})
+		},
+		"folder": func(folder *domain.Collection) {
+			folder.Children = append(folder.Children, domain.Collection{ID: "inner", ParentID: folder.ID, Name: "Inner"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := imported(t, shopV1)
+			folder := c.folder("Orders")
+			id := folder.ID
+			own(folder)
+
+			c.update(v2, defaults(c.review(v2)))
+
+			if c.level(&c.mine, id) == nil {
+				t.Error("the folder is gone")
+			}
+		})
+	}
+}
+
+func TestAnEmptiedFolderTakesItsEmptyParentWithIt(t *testing.T) {
+	v1 := with(t, shopV1, "openapi: 3.0.3\n", "openapi: 3.0.3\nx-hoppscotch-folder-tags: slash\n")
+	nested := with(t, v1, "tags: [Orders]", "tags: [Sales/Orders]")
+	c := imported(t, nested)
+	if sales := c.folder("Sales"); sales == nil || len(sales.Children) != 1 {
+		t.Fatalf("folders = %+v, want Orders inside Sales", c.mine.Children)
+	}
+
+	c.update(with(t, v1, "tags: [Orders]", "tags: [Products]"), defaults(c.review(with(t, v1, "tags: [Orders]", "tags: [Products]"))))
+
+	if len(c.mine.Children) != 1 || len(c.folder("Products").Items) != 4 {
+		t.Errorf("folders = %+v, want only Products", c.mine.Children)
+	}
 }
 
 func TestCollectionValuesFollowUntilThePersonSetsThem(t *testing.T) {

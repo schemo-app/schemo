@@ -6,6 +6,7 @@ package workspace
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"strings"
 
 	"schemo/internal/domain"
@@ -56,9 +57,9 @@ func (s *Collections) SpecSnapshot(ctx context.Context, id string) (json.RawMess
 	return s.store.SpecSnapshot(ctx, id)
 }
 
-// WriteUpdate writes an update from a description whole: new folders
-// parents first, changed levels, requests, deletions, what the description said and where this device
-// reads it.
+// WriteUpdate writes an update from a description whole: new folders parents first, changed levels,
+// requests, their moves, deletions, folders left empty, what the description said and where this
+// device reads it.
 //
 //wails:ignore
 func (s *Collections) WriteUpdate(
@@ -90,8 +91,28 @@ func (s *Collections) WriteUpdate(
 				return err
 			}
 		}
+		for _, move := range update.Moves {
+			err := s.store.Move(ctx, workspace, domain.EntityRequest, move.ID, move.ParentID, math.MaxInt64)
+			if err != nil {
+				return err
+			}
+		}
 		for _, id := range update.Deleted {
 			if err := s.store.DeleteNode(ctx, id); err != nil {
+				return err
+			}
+		}
+		for _, id := range update.Emptied {
+			tree, err := s.store.Collections(ctx, workspace)
+			if err != nil {
+				return err
+			}
+			// Deleting a folder takes all it holds, so one that got something meanwhile stays.
+			folder, ok := findCollection(tree, id)
+			if !ok || len(folder.Collection.Items)+len(folder.Collection.Children) > 0 {
+				continue
+			}
+			if err := s.store.DeleteCollection(ctx, workspace, id); err != nil {
 				return err
 			}
 		}

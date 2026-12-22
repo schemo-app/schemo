@@ -28,16 +28,25 @@ type SpecLink struct {
 	Source       SpecSource `json:"source"`
 }
 
-// TreeUpdate is written whole or not at all; Levels are new folders, parents first. Snapshot is what
-// the description said, kept with Link's collection so that it syncs. Link is kept when it has a
-// location to read again.
+// TreeUpdate is written whole or not at all; Levels are new folders, parents first. Requests keep the
+// folders they are in, and Moves take them to others. Emptied are folders the update leaves nothing
+// in, inner ones first. Snapshot is what the description said, kept with Link's collection so that it
+// syncs. Link is kept when it has a location to read again.
 type TreeUpdate struct {
 	Levels   []Collection
 	Patches  []LevelPatch
 	Requests []CollectionNode
+	Moves    []RequestMove
 	Deleted  []string
+	Emptied  []string
 	Link     SpecLink
 	Snapshot json.RawMessage
+}
+
+// RequestMove takes a saved request to the end of another folder.
+type RequestMove struct {
+	ID       string
+	ParentID string
 }
 
 // LevelPatch is what a saved collection or folder answers for after an update.

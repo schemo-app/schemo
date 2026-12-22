@@ -21,6 +21,7 @@ func (r *run) requests(pairs []pair) {
 			Path: domain.AddressPath(theirs.URL), Folder: one.mine.folder, Selected: true,
 		}
 		merged := r.request(item, one.base(), mine, theirs)
+		moved := r.moved(item, one)
 		if len(item.Changes) > 0 {
 			r.review.Changed = append(r.review.Changed, *item)
 		}
@@ -32,8 +33,14 @@ func (r *run) requests(pairs []pair) {
 			merged = mine
 		}
 		merged = documented(merged, theirs)
-		if r.choices != nil && !r.linking && !same(merged, mine) {
-			r.result.Update.Requests = append(r.result.Update.Requests, merged)
+		changed := !same(merged, mine)
+		if r.choices != nil && !r.linking && (changed || moved) {
+			if changed {
+				r.result.Update.Requests = append(r.result.Update.Requests, merged)
+			}
+			if moved {
+				r.move(mine, one.theirs.folder)
+			}
 			if len(item.Changes) > 0 {
 				r.result.Updated++
 			}
@@ -88,6 +95,7 @@ func (r *run) dropped(gone []Request) {
 		if r.choices != nil && !r.linking && r.selected(item) {
 			r.result.Update.Deleted = append(r.result.Update.Deleted, was.ID)
 			r.result.Removed++
+			r.left[mine.node.CollectionID]++
 			continue
 		}
 		was.Gone = true

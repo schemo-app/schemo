@@ -1,6 +1,8 @@
 package merge
 
 import (
+	"cmp"
+	"maps"
 	"slices"
 	"strings"
 
@@ -288,6 +290,69 @@ func renamedFrom(pairs []pair, key string, recorded map[string]Folder, named map
 	return was, ok && count > 0 && from != "" && !named[from]
 }
 
+// moved offers the folder the description now files an operation under, and answers whether its
+// request goes there. With no record of the folder before, where a request lies is the person's own.
+func (r *run) moved(item *Item, one pair) bool {
+	if one.was == nil || slices.Equal(one.was.Folder, one.theirs.folder) {
+		return false
+	}
+	before := r.in.Mine.ID
+	if len(one.was.Folder) > 0 {
+		before = r.recordedFolders()[pathKey(one.was.Folder)].ID
+	}
+	if before == "" {
+		return false
+	}
+	key := pathKey(one.theirs.folder)
+	// A folder still to be made has no id, and its path is no other folder's.
+	after := cmp.Or(r.folders.ids[key], key)
+	change := Change{
+		Field: FieldFolder, Name: r.label(one.theirs.folder),
+		Mine: r.label(one.mine.folder), Theirs: r.label(one.theirs.folder),
+	}
+	return r.weigh(item, change, "", &before, one.mine.node.CollectionID, after)
+}
+
+// move takes a saved request to a folder of the description.
+func (r *run) move(node domain.CollectionNode, path []string) {
+	r.result.Update.Moves = append(r.result.Update.Moves, domain.RequestMove{ID: node.ID, ParentID: r.ensure(path)})
+	r.left[node.CollectionID]++
+}
+
+// label is a folder as the review draws it; the top level goes by the collection's name.
+func (r *run) label(path []string) string {
+	return cmp.Or(strings.Join(path, " / "), r.in.Mine.Name)
+}
+
+// emptied removes the folders the description made, names no more and this update leaves nothing in,
+// inner ones first. A folder that holds anything of the person's own stays.
+func (r *run) emptied() {
+	if r.in.Base == nil {
+		return
+	}
+	named := slices.Collect(maps.Values(r.folders.ids))
+	for _, was := range slices.Backward(r.in.Base.Folders) {
+		held := r.folders.saved[was.ID]
+		if held == nil || slices.Contains(named, was.ID) || !asDescribed(held.collection, was) {
+			continue
+		}
+		folder := held.collection
+		if r.left[folder.ID] == 0 || r.left[folder.ID] < len(folder.Items)+len(folder.Children) {
+			continue
+		}
+		r.result.Update.Emptied = append(r.result.Update.Emptied, folder.ID)
+		r.left[folder.ParentID]++
+	}
+}
+
+// asDescribed is whether a saved folder has only what the description gave it.
+func asDescribed(folder domain.Collection, was Folder) bool {
+	return folder.Name == was.Path[len(was.Path)-1] &&
+		strings.TrimSpace(folder.Description) == strings.TrimSpace(was.Description) &&
+		authForm(folder.Auth) == string(domain.AuthInherit) &&
+		len(folder.Variables) == 0 && folder.Scripts.Empty()
+}
+
 // ensure is the saved folder for a folder of the description, made when there is none.
 func (r *run) ensure(path []string) string {
 	key := pathKey(path)
@@ -327,7 +392,8 @@ func (f *folderMap) position(level string) int64 {
 }
 
 // rememberFolders records the description's folders. A description the person did not take stays as
-// recorded, so it is offered again.
+// recorded, so it is offered again, and so does a folder no longer named that is still there: a
+// request the person kept in it is offered its move again.
 func (r *run) rememberFolders(applied bool) {
 	recorded := r.recordedFolders()
 	for _, theirs := range r.theirs.folders[1:] {
@@ -337,5 +403,15 @@ func (r *run) rememberFolders(applied bool) {
 			folder.Description = was.Description
 		}
 		r.result.Snapshot.Folders = append(r.result.Snapshot.Folders, folder)
+	}
+	if r.in.Base == nil {
+		return
+	}
+	named := slices.Collect(maps.Values(r.folders.ids))
+	for _, was := range r.in.Base.Folders {
+		if r.folders.saved[was.ID] != nil && !slices.Contains(named, was.ID) &&
+			!slices.Contains(r.result.Update.Emptied, was.ID) {
+			r.result.Snapshot.Folders = append(r.result.Snapshot.Folders, was)
+		}
 	}
 }
